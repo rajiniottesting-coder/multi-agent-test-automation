@@ -247,6 +247,32 @@ def main() -> int:
         counts, live_test_ids, reachable = resolve_selectors(
             page, url, list(selectors.values()), test_attrs, detail=reach
         )
+        try:   # THROW-AWAY PROBE (branch test/ad-probe): where does "Learn more" live?
+            found = page.evaluate("""() => {
+              const out = [];
+              const walk = (root, host) => {
+                for (const el of root.querySelectorAll('*')) {
+                  if (el.shadowRoot) walk(el.shadowRoot, (host ? host + ' >> ' : '') + el.tagName.toLowerCase() + (el.id ? '#' + el.id : ''));
+                  const t = (el.innerText || el.textContent || '').trim();
+                  const isBtn = el.tagName === 'BUTTON' || el.getAttribute('role') === 'button';
+                  if (isBtn && /learn more/i.test(t) && t.length < 40) {
+                    const chain = [];
+                    for (let a = el; a && chain.length < 12; a = a.parentElement) {
+                      chain.push(a.tagName.toLowerCase() + (a.id ? '#' + a.id : '') +
+                        (typeof a.className === 'string' && a.className.trim() ? '.' + a.className.trim().split(/\s+/).slice(0, 3).join('.') : '') +
+                        [...a.attributes].filter(x => /^(data-|aria-label|role)/.test(x.name)).slice(0, 3).map(x => `[${x.name}=${String(x.value).slice(0, 30)}]`).join(''));
+                    }
+                    out.push({host, visible: !!(el.offsetWidth || el.offsetHeight), chain: chain.join(' < ')});
+                  }
+                }
+              };
+              walk(document, '');
+              return out;
+            }""")
+            for f in found or []:
+                print(f"  PROBE [{name}] learn-more host={f.get('host')!r} visible={f.get('visible')} chain: {f.get('chain')}")
+        except Exception as e:  # noqa: BLE001
+            print(f"  PROBE [{name}] failed: {e}")
 
         def _redirected() -> bool:
             # A page that REDIRECTED was not measured - it was measured
