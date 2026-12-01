@@ -152,3 +152,24 @@ class ProductsPage(BasePage):
         """
         self.wait_for_any(self.sel("product_cards"), present=False)
         return True
+
+    # ── sidebar queries ──────────────────────────────────────
+    def has_category_panel(self, timeout_ms: Optional[int] = None) -> bool:
+        """True once the sidebar's 'Category' panel heading is on screen. WAITS.
+
+        The Category panel is a permanent part of the Products sidebar, so this
+        is a presence assertion: it uses the waiting probe and will time out
+        rather than return False if the heading never appears. Call it only
+        where the panel is expected to be shown.
+        """
+        return self.is_showing(self.sel("category_heading"), timeout_ms=timeout_ms)
+
+    def has_brands_panel(self, timeout_ms: Optional[int] = None) -> bool:
+        """True once the sidebar's 'Brands' panel heading is on screen. WAITS.
+
+        The Brands panel is a permanent part of the Products sidebar, so this
+        is a presence assertion: it uses the waiting probe and will time out
+        rather than return False if the heading never appears. Call it only
+        where the panel is expected to be shown.
+        """
+        return self.is_showing(self.sel("brands_heading"), timeout_ms=timeout_ms)
