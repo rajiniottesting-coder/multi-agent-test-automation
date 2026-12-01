@@ -940,7 +940,7 @@ applications:
 - `inventory_tools/introspect.py`, `inventory_tools/browser.py`
 - `scripts/generate_inventory.py`, `scripts/check_inventory_staleness.py`
 - `agents/app_context.py :: filter_inventory_by_components` (now `core/app_context.py`)
-- REUSE_FOR_NEW_PROJECT.md → App inventory JSON schema
+- docs/INVENTORY.md (the inventory JSON, formerly in REUSE_FOR_NEW_PROJECT.md)
 
 ---
 
