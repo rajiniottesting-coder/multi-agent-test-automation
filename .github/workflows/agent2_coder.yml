@@ -113,7 +113,7 @@ jobs:
           # Agent 2 reads reference test files from the working tree, so we
           # checkout main (the latest reviewed code base) as the source-of-truth
           # for what "good" Playwright code looks like.
-          ref: main
+          ref: test/e163-setup-fails   # throw-away: this branch's broken requirements
 
       - name: Agent identity (the GitHub App's token, else GH_PAT)
         id: identity
