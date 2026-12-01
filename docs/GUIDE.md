@@ -2027,9 +2027,11 @@ the `triage` job (`scripts/triage_failures.py`, `core/defects.py`):
   request) - `healed` in the triage's output. A key nothing on the page
   matches is raised as a defect: the element may really be gone. Its defect
   says what the live check found ("Live check after the failure"), and one
-  whose element matches nothing on its page and was confirmed as no live
-  element reads `element not on the live page` - not a guess from the error
-  text such as "probably the wrong page". Close the pull
+  whose element matches nothing on its page, with no live element found for
+  it, reads `element not on the live page` - not a guess from the error text
+  such as "probably the wrong page". A live element found but not used (a heal
+  a person closed, a family rule) is named in that line with its reason, and
+  is not called gone. Close the pull
   request if a new selector names another element: that heal is never
   proposed again, and the next failure is a defect. The nightly inventory update leaves a key an open heal pull request
   changes alone ("a selector-heal pull request proposes its new selector");
