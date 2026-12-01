@@ -119,6 +119,7 @@ def heal(root, *, s: dict, run_url: str, dry_run: bool, host=None,
     template = (PROJECT_ROOT / "prompts" / "heal_selector.md").read_text(encoding="utf-8")
     stale_all: set = set()
     fixed: dict = {}
+    declined: dict = {}       # (page, key): why a live element found for it was not used
     heals: list = []
     wanted = {k for keys in reached.values() for k in keys}
     checked: set = set()
@@ -151,17 +152,21 @@ def heal(root, *, s: dict, run_url: str, dry_run: bool, host=None,
                 if (page, key, cands[name]) in rejected else "")
             if why_not:
                 logger.info("%s.%s: %s not used - %s", page, key, name, why_not)
+                declined[(page, key)] = (f"the live element {name} ({cands[name]}) was found "
+                                         f"but not used - {why_not}")
                 continue
             heals.append({"page": page, "key": key, "old": old, "new": cands.pop(name),
                           "how": how})
     new, refused = sh.apply(inventory, heals)
-    gone = {(r["page"], r["key"]) for r in refused}
+    not_applied = {(r["page"], r["key"]) for r in refused}
     for r in refused:
         logger.info("%s.%s: not healed - %s", r["page"], r["key"], r["why"])
-    heals = [h for h in heals if (h["page"], h["key"]) not in gone]
+        declined[(r["page"], r["key"])] = (f"the live element ({r['new']}) was found but not "
+                                           f"used - {r['why']}")
+    heals = [h for h in heals if (h["page"], h["key"]) not in not_applied]
     for h in heals:
         fixed[(h["page"], h["key"])] = "this pull request"
-    healed, not_healed, gone = sh.assess(reached, stale_all, fixed, checked)
+    healed, not_healed, gone = sh.assess(reached, stale_all, fixed, checked, declined)
     out.update(heals=heals, not_healed=not_healed, gone=gone)
     if not heals:
         # Every stale key is fixed by a pull request already open (or none is).

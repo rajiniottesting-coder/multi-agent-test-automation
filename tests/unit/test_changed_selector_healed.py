@@ -186,9 +186,12 @@ def test_assess_names_the_keys_no_live_element_was_confirmed_as():
     fixed = {("orders", "save_button"): "pr"}
     healed, not_healed, gone = sh.assess(reached, stale, fixed, checked={"orders"})
     assert (healed, not_healed) == sh.healed_tests(reached, stale, fixed, checked={"orders"})
-    # only a stale key nothing was confirmed as - not an unread page, not a
+    # only a stale key no live element was found for - not an unread page, not a
     # test whose keys all match live
     assert gone == {"b": ["orders.total"]}
+    declined = {("orders", "total"): "the live element t (#t) was found but not used - x"}
+    _h, not_healed, gone = sh.assess(reached, stale, fixed, {"orders"}, declined)
+    assert gone == {} and not_healed["b"] == "orders.total: " + declined[("orders", "total")]
 
 
 def test_the_findings_round_trip_and_an_older_report_has_no_gone_keys(tmp_path):
@@ -325,6 +328,7 @@ def test_a_model_that_finds_none_leaves_the_failure_to_the_triage(world):
     out, host = _heal(report, _LLM({"element": "", "why": "none is the Save button"}))
     assert out["healed"] == {} and not host.prs
     assert "no live element found for orders.save_button" in out["not_healed"][T1]
+    assert out["gone"] == {T1: ["orders.save_button"]}
 
 
 def test_no_live_element_leaves_the_failure_to_the_triage(world):
@@ -463,6 +467,12 @@ def test_a_heal_a_person_closed_is_never_proposed_again(world):
                                                        "body": body}]
     out, host = go(_case("test_save_an_order"), host=host)
     assert out["heals"] == [] and not host.prs and out["healed"] == {}
+    # Found live 1 Dec 2026 (main run 46581101112): the element WAS on the page,
+    # so it is not reported gone - the defect says why it was not used.
+    assert out["gone"] == {}
+    assert out["not_healed"][T1] == ("orders.save_button: the live element save_button "
+                                     "(#save) was found but not used - a person closed the "
+                                     "pull request that proposed it")
     merged = _Host()
     merged.list_closed_prs = lambda prefix, limit=100: [{"number": 3, "merged": True,
                                                          "body": body}]
