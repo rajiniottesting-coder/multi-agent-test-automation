@@ -128,6 +128,11 @@ def main(argv=None) -> int:
           f"refused {len(upd.refused)}; planned confirmed {len(upd.confirmed)}, "
           f"planned waiting {len(upd.planned_waiting)} (pages {len(upd.planned_pages_waiting)}), "
           f"shared {len(upd.shared)}, unlisted pages {len(upd.unlisted_paths)}")
+    # Each refusal says why, here too: a pull request's body lists them, but a
+    # night with nothing to change opens none and the reasons were never shown.
+    for r in upd.refused:
+        where = f" ({r['selector']})" if r.get("selector") else ""
+        print(f"  refused: {r['page']}.{r['element']}{where} - {r['refused']}")
 
     if not write:
         # Agent 0's shadow mode reports and writes nothing - the drift
