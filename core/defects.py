@@ -252,6 +252,8 @@ def render(tracker, state: dict) -> str:
         "**Test case:** " + _traced_line(state),
         f"**Cause ({state['cause']}):** {state['cause_text']}",
         f"**Fix:** {state['remedy']}",
+        *([f"**Live check after the failure:** {state['live_check']} (the page read live, "
+           "signed in as the tests are)"] if state.get("live_check") else []),
         *([f"**Causes seen before:** {', '.join(state['earlier_causes'])} - the same test, "
            "read differently on another run"] if state.get("earlier_causes") else []),
         *([f"**Recurs:** its earlier defect {state['recurs']} was closed - the same test "
@@ -294,6 +296,27 @@ def state_of(description: str) -> dict | None:
 def _failure_excerpt(case) -> str:
     lines = jm.failure_text(case).strip().splitlines()
     return "\n".join(lines[:15])[:1500] or "(no message)"
+
+
+GONE_LABEL = "element not on the live page"
+
+
+def lived_diagnosis(keys) -> "Diagnosis":
+    """The diagnosis of a failure whose element the heal read live and found
+    matching nothing on its page, with no live element confirmed as it. It
+    replaces a guess from the error text ("probably the wrong page"): the page
+    was read, and the element is not on it under that selector."""
+    from core.failure_diagnosis import Diagnosis
+    names = ", ".join(f"`{k}`" for k in keys)
+    return Diagnosis(
+        GONE_LABEL,
+        f"Read live after the failure: the inventory selector of {names} matches nothing on "
+        "its page, and no element there was confirmed as it. The element is gone, or changed "
+        "past recognition - not a page the test failed to reach.",
+        "Open the page. If the application removed or replaced the element on purpose, a "
+        "change story updates the test case and the inventory; if a person closed a heal pull "
+        "request for it, that was their judgement it is a different element; otherwise this "
+        "is a defect in the application.")
 
 
 def _diagnosis(case):
@@ -663,7 +686,7 @@ def defect_fields(tracker, test: str, traced: dict, features_dir: Path, s: dict)
 
 def triage(tracker, root, run_url: str, features_dir: Path, now: _dt.datetime | None = None,
            dry_run: bool = False, source: dict | None = None,
-           healed: dict | None = None) -> dict:
+           healed: dict | None = None, live: dict | None = None) -> dict:
     """Raise, update and flag defects for one run on main. Returns what it did:
     {"raised", "updated", "passing", "failing_again", "capped", "outages", "flaky",
     "not_retried", "unmapped", "stale_trace", "errors"} - `not_retried` lists
@@ -682,7 +705,13 @@ def triage(tracker, root, run_url: str, features_dir: Path, now: _dt.datetime | 
     healed: PW2 - {test: {"keys", "pr"}} whose failure a changed selector
     explains and whose new selector is proposed in a pull request
     (scripts/heal_selectors.py, core/selector_heal.py). No defect is raised or
-    updated for them while the fix is in review (`healed` in the result)."""
+    updated for them while the fix is in review (`healed` in the result).
+
+    live: PW2 - {test: {"why", "gone"}} for failures the heal read live and did
+    not heal (core.selector_heal.read_findings). The defect carries what the
+    live check found; when it found the test's element matching nothing on its
+    page (`gone`), that replaces the diagnosis's guess from the error text
+    (lived_diagnosis)."""
     s = settings()
     now = now or _dt.datetime.now(_dt.timezone.utc)
     today = now.date().isoformat()
@@ -734,6 +763,10 @@ def triage(tracker, root, run_url: str, features_dir: Path, now: _dt.datetime | 
             failing_tests.setdefault(test, None)
             continue
         d = _diagnosis(case)
+        found = (live or {}).get(test) or {}
+        if found.get("gone"):
+            d = lived_diagnosis(found["gone"])
+        live_check = {"live_check": found["why"]} if found.get("why") else {}
         label = defect_label(test, d.label, s)
         failing_labels.add(label)
         failing_tests.setdefault(test, None)
@@ -751,10 +784,11 @@ def triage(tracker, root, run_url: str, features_dir: Path, now: _dt.datetime | 
                     if state["cause"] not in seen:
                         seen.append(state["cause"])
                     state["earlier_causes"] = [c for c in seen if c != d.label]
+                state.pop("live_check", None)        # this run's finding, or none
                 state.update(test=test, cause=d.label, cause_text=d.cause, remedy=d.remedy,
                              failure=_failure_excerpt(case), last_seen=today, last_run=run_url,
                              times=int(state.get("times", 1)) + 1,
-                             **trace_of(test, features_dir, tracker, s))
+                             **trace_of(test, features_dir, tracker, s), **live_check)
                 state.setdefault("first_seen", today)
                 if not dry_run:
                     tracker.set_description(issue["key"], render(tracker, state))
@@ -792,7 +826,7 @@ def triage(tracker, root, run_url: str, features_dir: Path, now: _dt.datetime | 
                 failing_tests[test] = covering["key"]
                 continue
             state = {"test": test, **traced, "cause": d.label,
-                     "cause_text": d.cause, "remedy": d.remedy,
+                     "cause_text": d.cause, "remedy": d.remedy, **live_check,
                      "failure": _failure_excerpt(case), "first_seen": today,
                      "last_seen": today, "last_run": run_url, "times": 1}
             if s.get("link_recurrences", True):

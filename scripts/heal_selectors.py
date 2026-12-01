@@ -84,7 +84,7 @@ def heal(root, *, s: dict, run_url: str, dry_run: bool, host=None,
     failing = sh.healable(root, s.get("heal_failure_kinds") or [],
                           bool(defect_settings().get("only_after_retry", True)))
     tests = [t for t, _label, _text in failing]
-    out = {"healed": {}, "not_healed": {}, "pr": "", "heals": []}
+    out = {"healed": {}, "not_healed": {}, "gone": {}, "pr": "", "heals": []}
     if not tests:
         return out
     ctx = AppContext.load()
@@ -161,8 +161,8 @@ def heal(root, *, s: dict, run_url: str, dry_run: bool, host=None,
     heals = [h for h in heals if (h["page"], h["key"]) not in gone]
     for h in heals:
         fixed[(h["page"], h["key"])] = "this pull request"
-    healed, not_healed = sh.healed_tests(reached, stale_all, fixed, checked)
-    out.update(heals=heals, not_healed=not_healed)
+    healed, not_healed, gone = sh.assess(reached, stale_all, fixed, checked)
+    out.update(heals=heals, not_healed=not_healed, gone=gone)
     if not heals:
         # Every stale key is fixed by a pull request already open (or none is).
         return {**out, "healed": healed,
@@ -267,7 +267,8 @@ def main(argv=None) -> int:
         logger.error("healing failed: %s - the triage raises every failure as before", e)
         sh.write_report(report_file, {}, {}, {})
         return 1
-    sh.write_report(report_file, out["healed"], out["not_healed"], out.get("prs") or {})
+    sh.write_report(report_file, out["healed"], out["not_healed"], out.get("prs") or {},
+                    out.get("gone") or {})
     for h in out["heals"]:
         print(f"healed: {h['page']}.{h['key']}: {h['old']} -> {h['new']} ({h['how']})")
     for t, keys in out["healed"].items():
