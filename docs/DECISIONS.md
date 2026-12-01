@@ -439,7 +439,9 @@ person to run scripts by hand.
    `conditional` - without them an added family reads as ambiguous and a hidden
    element as stale the next night), capped per page. Elements the generator
    flags for review (no durable handle, `>> nth=` members, hidden when crawled)
-   are listed, never added.
+   are listed, never added; so is an element gone when the crawl reads the page
+   a second time (content that rotates per visit, such as an ad slot - added 1 Dec
+   2026 after one such button was proposed on a different page each night).
 5. **One proposal at a time, never by deleting branches.** An untouched
    proposal is closed (`RepoHost.close_pull_request`, a new operation) when a
    fresher one replaces it or nothing is left; each proposal has its own dated
