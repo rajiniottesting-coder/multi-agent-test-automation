@@ -358,19 +358,13 @@ def run(story_id: str, dry_run: bool = False, replay: bool = False) -> dict:
     # the same costed story, and their usage SHOULD accumulate.
     # Best-effort — never fails the run.
     if not dry_run:
-        from core.usage_ledger import (
-            IMPACT_ANALYST,
-            TEST_DESIGNER,
-            has_usage,
-            post_reset_to_story,
-        )
+        from core.usage_ledger import drafting_starts_a_new_attempt, post_reset_to_story
         try:
             # Agent 0's entries belong to THIS attempt of a change story (it
             # runs first), so they do not make the story "already costed".
             # A failed Agent 1 run wrote nothing: retrying it is the same
             # attempt, its cost stays counted (observation O3).
-            if has_usage(story_id, jira, ignore_agents=(IMPACT_ANALYST,),
-                         same_attempt_if_failed=(TEST_DESIGNER,)):
+            if drafting_starts_a_new_attempt(story_id, jira):
                 logger.info(
                     f"{story_id} already has usage entries from a previous run — "
                     "posting ledger reset boundary."
@@ -771,6 +765,11 @@ def main():
             except BudgetExceeded as stop:
                 # F-24: a held story needs a person (red once, then no longer
                 # selected); the daily budget stops the scan until tomorrow.
+                # Preflight: a story today's budget cannot cover waits for
+                # tomorrow (not red); the next one may still fit.
+                if getattr(stop, "waits", False):
+                    logger.warning(f"{story['key']}: {stop}")
+                    continue
                 logger.error(f"{story['key']}: {stop}")
                 if stop.stops_the_run:
                     print(f"[BUDGET] {stop} The remaining stories wait for the next scan.")
@@ -805,9 +804,10 @@ def main():
         clean = print_summary(results)
 
     except BudgetExceeded as stop:
-        # --story mode (a scan handles it per story above).
+        # --story mode (a scan handles it per story above). Waiting for
+        # tomorrow's budget is not a failure: the story says why.
         logger.error(f"[BUDGET] {stop}")
-        sys.exit(1)
+        sys.exit(0 if getattr(stop, "waits", False) else 1)
     except Exception as e:
         logger.error(f"Agent 1 (Test Designer) failed: {type(e).__name__}: {e}", exc_info=True)
         sys.exit(1)

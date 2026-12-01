@@ -230,6 +230,9 @@ def post_usage_to_story(story_key: str, agent_name: str, usage: dict, jira=None)
         return False
     try:
         jira = _tracker_or_default(jira)
+        # A successful run's cost feeds the budget preflight's estimates.
+        from core import spend_budget
+        spend_budget.record_stage_cost(jira, agent_name, _entry(agent_name, usage)["cost_usd"])
         if mode(jira) == "properties":
             entry = _entry(agent_name, usage)
             entry["at"] = _now().isoformat()
@@ -335,6 +338,16 @@ def has_usage_comments(comment_bodies: list[str], ignore_agents=(),
     """
     return _any_other(_entries_from_comments(comment_bodies or []), ignore_agents,
                       same_attempt_if_failed)
+
+
+def drafting_starts_a_new_attempt(story_key: str, tracker) -> bool:
+    """True when Agent 1 drafting `story_key` now restarts its ledger (posts
+    a reset): the story already carries usage from a previous attempt.
+    Agent 0's entries belong to THIS attempt of a change story (it runs
+    first), and a failed Agent 1 run wrote nothing - retrying it is the same
+    attempt (observation O3). Agent 1 and the budget preflight ask this."""
+    return has_usage(story_key, tracker, ignore_agents=(IMPACT_ANALYST,),
+                     same_attempt_if_failed=(TEST_DESIGNER,))
 
 
 def has_usage(story_key: str, tracker, ignore_agents=(), same_attempt_if_failed=()) -> bool:
@@ -833,12 +846,23 @@ def story_usage(story_key: str, agent_name: str, *, jira=None, dry_run: bool = F
     from core import spend_budget
     from core.llm_client import get_usage_summary, log_usage_summary, reset_usage
     reset_usage()
-    if not dry_run:
-        # F-24: the story's budget counts its ledger and this run's calls.
-        spend_budget.begin_story(story_key, jira)
     failed = False
     try:
+        if not dry_run:
+            # F-24: the story's budget counts its ledger and this run's calls.
+            spend_budget.begin_story(story_key, jira)
+            # Before a step that drafts or codes (Agent 1, Agent 2), the step and
+            # the rest of the story must fit what is left - or it is not started.
+            stage = spend_budget.stage_of(agent_name)
+            if stage in spend_budget.AFTER:
+                spend_budget.preflight(story_key, stage, jira)
         yield
+    except spend_budget.BudgetPreflight as stop:
+        failed = True
+        if not dry_run:
+            spend_budget.stop_for_preflight(
+                jira if jira is not None else spend_budget.current_tracker(), stop)
+        raise
     except spend_budget.BudgetExceeded as stop:
         failed = True
         if not dry_run:

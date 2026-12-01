@@ -2190,6 +2190,44 @@ stop says which limit, how much and what to do.
 - The values grow with the repository and the stories: raise them in
   `config.yaml`, nowhere else.
 
+#### Budget preflight: does the story fit before it starts?
+
+The limits above stop a run at the model call that crosses them - in the middle
+of the work. So **before Agent 1 drafts a story's test cases and before Agent 2
+codes it** (initial, `ai-regenerate`, `ai-update`), the step is estimated
+together with everything after it until the pull request is reported:
+
+| Step about to start | Estimated now | Must fit the story's budget |
+|---|---|---|
+| Agent 1 drafting | Agent 1 | Agent 1 + Agent 2 coding + Agent 3 + Agent 5 |
+| Agent 2 coding / regenerating / updating | that run | it + Agent 3 + Agent 5 |
+
+Each step's estimate is the **75th percentile of its last
+`budget.preflight_samples` successful runs** (every successful run records its
+cost on the pipeline health issue, `runcost.*`), or `budget.estimates_usd`
+until `budget.preflight_min_samples` runs exist. Then:
+
+- **Not enough left of the story's budget** - the story is **not started**
+  (nothing is spent) and is held: `budget.hold_label` and one
+  `[budget:preflight]` comment with each step's estimate, what is left and what
+  to do. Removing the label allows one more `per_story_usd`, as for any hold;
+  when even one budget is less than the story needs from here, the comment says
+  to raise `per_story_usd` to at least the estimate first.
+- **Not enough left of today's budget for the step** - the story **waits for
+  tomorrow**: not held, not red; one `[budget:preflight]` comment a day on the
+  story and one pipeline health alert (`budget-preflight-<day>`). The scan goes
+  on to the next story, which may be cheaper; the first scan after the day ends
+  takes it.
+- Drafting a story that was costed before starts a new attempt (Agent 1 resets
+  its ledger), so the preflight counts it from zero with one budget.
+- Off with `budget.preflight: false`; a limit set to `.inf` always fits; a dry
+  run and runs without pricing are not checked.
+
+**Ask before a story is approved:** `python -m scripts.budget_estimate --story
+PRJ-12` prints each remaining step's estimate, what is left of the story's and
+today's budget, and whether it fits (exit `0` fits, `1` does not) - it only
+reads. `--stage` names the step; otherwise the story's labels choose it.
+
 ### Reports: history, dashboard, traceability, PDF (RP1-RP4, RP6, RP8)
 
 Agent 4's report artifact is kept 3 days and Agent 5 reports one story at a
@@ -3333,7 +3371,7 @@ The one reference of every label the pipeline reads or writes (configuration:
 | `impact-reverted` | terminal marker | reconcile | human (to retry) | "The PR closed unmerged; the change was undone" - the card moves to To Do |
 | `ai-retired` | test-case marker | hand-over / reconcile | reconcile on undo | (on a Test Case) "Retired by a change; not run" |
 | `inventory-drift` | sticky marker | Agent 0 drift job (live) | never (the story keeps it for life) | (on the drift maintenance story) "Selectors stopped matching; these tests are affected" - the next night reuses the story |
-| `budget-hold` | gate marker | any agent stopped by the story's budget (F-24) | human (allows one more `per_story_usd`), or a new attempt's ledger reset - the story re-processed from `ai-ready`, or a change story analysed again after later agents worked on it (its budget starts from zero) | "This story reached its model budget; no agent works on it" - every selection excludes it |
+| `budget-hold` | gate marker | any agent stopped by the story's budget (F-24), or the budget preflight before Agent 1 or Agent 2 starts a story that cannot finish within what is left | human (allows one more `per_story_usd`), or a new attempt's ledger reset - the story re-processed from `ai-ready`, or a change story analysed again after later agents worked on it (its budget starts from zero) | "This story reached its model budget; no agent works on it" - every selection excludes it |
 | `pipeline-health` | identity | the first alert / the health check | never | (on the one pipeline health issue) "Watch this for alerts" (F-23) - finds that issue |
 | `ai-defect` | identity | defect triage | never | (on a defect) "Raised by the defect triage" (F-22). The triage finds it again by the test and cause in its triage data: `defect_label(test, cause)` is its fingerprint, computed again from the triage data (`fingerprint_of()`). A defect raised before #250 may still carry an `ai-defect-<hash>` code label - the fallback, removed on its next update or by `scripts.tidy_defect_labels` |
 | `ai-defect-passing` | state marker | defect triage (test passes on `main`) | defect triage (fails again) | (on a defect) "Its test passes on `main` again; a person may close it" |

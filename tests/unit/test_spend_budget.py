@@ -233,7 +233,7 @@ def _story_run(jira, usd):
 
 def test_a_story_over_its_budget_is_held_once(monkeypatch, world):
     fake, jira = world
-    _limits(monkeypatch, per_story_usd=8.0, per_day_usd=1000.0)
+    _limits(monkeypatch, per_story_usd=8.0, per_day_usd=1000.0, preflight=False)
     _ledger(fake, 5.0)
     _story_run(jira, 2.0)                                    # 7.0: fine
     with pytest.raises(sb.BudgetExceeded) as stop:
@@ -252,7 +252,7 @@ def test_a_story_over_its_budget_is_held_once(monkeypatch, world):
 
 def test_removing_the_label_allows_one_more_budget(monkeypatch, world):
     fake, jira = world
-    _limits(monkeypatch, per_story_usd=8.0, per_day_usd=1000.0)
+    _limits(monkeypatch, per_story_usd=8.0, per_day_usd=1000.0, preflight=False)
     _ledger(fake, 9.0)
     with pytest.raises(sb.BudgetExceeded):
         _story_run(jira, 0.0)
@@ -569,7 +569,7 @@ def test_a_reset_takes_the_hold_label_with_it(monkeypatch, world):
     """E138: the hold belongs to the attempt it stopped. A reset restarted the
     budget but left the label, so every selection kept skipping the story."""
     fake, jira = world
-    _limits(monkeypatch, per_story_usd=1.0, per_day_usd=1000.0)
+    _limits(monkeypatch, per_story_usd=1.0, per_day_usd=1000.0, preflight=False)
     _ledger(fake, 3.0)
     with pytest.raises(sb.BudgetExceeded):
         _story_run(jira, 0.0)

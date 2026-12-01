@@ -151,6 +151,13 @@ DEFAULTS: dict = {
         # A story stopped by its budget carries this label; every agent's
         # selection excludes it. Removing it allows the story one more budget.
         "hold_label": "budget-hold",
+        # Preflight: estimate a story's next step (and the rest of its
+        # pipeline) and start it only if it fits what is left (see config.yaml).
+        "preflight": True,
+        "preflight_samples": 20,
+        "preflight_min_samples": 3,
+        "estimates_usd": {"agent1": 0.15, "agent2_initial": 1.10, "agent2_regenerate": 1.10,
+                          "agent2_update": 0.80, "agent3": 0.20, "agent5": 0.02},
     },
     # Agent 3's review (X7): the whole prompt is capped; a larger change is
     # reviewed in parts (more calls), at most `max_parts`; files beyond them
