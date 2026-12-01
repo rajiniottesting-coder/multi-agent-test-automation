@@ -177,6 +177,33 @@ def test_a_test_is_healed_only_when_every_stale_key_it_reaches_is_fixed():
     assert "not read live" in not_healed["d"]
 
 
+def test_assess_names_the_keys_no_live_element_was_confirmed_as():
+    reached = {"a": {("orders", "save_button")},
+               "b": {("orders", "save_button"), ("orders", "total")},
+               "c": {("orders", "cancel_button")},
+               "d": {("cart", "x")}}
+    stale = {("orders", "save_button"), ("orders", "total")}
+    fixed = {("orders", "save_button"): "pr"}
+    healed, not_healed, gone = sh.assess(reached, stale, fixed, checked={"orders"})
+    assert (healed, not_healed) == sh.healed_tests(reached, stale, fixed, checked={"orders"})
+    # only a stale key nothing was confirmed as - not an unread page, not a
+    # test whose keys all match live
+    assert gone == {"b": ["orders.total"]}
+
+
+def test_the_findings_round_trip_and_an_older_report_has_no_gone_keys(tmp_path):
+    path = tmp_path / "heal.json"
+    sh.write_report(path, {"t1": ["orders.save_button"]},
+                    {"t2": "no live element found for orders.total", "t3": "why"}, {"t1": "u/1"},
+                    {"t2": ["orders.total"]})
+    assert sh.read_findings(path) == {
+        "t2": {"why": "no live element found for orders.total", "gone": ["orders.total"]},
+        "t3": {"why": "why", "gone": []}}
+    path.write_text(json.dumps({"healed": {}, "not_healed": {"t": "why"}}))   # before `gone`
+    assert sh.read_findings(path) == {"t": {"why": "why", "gone": []}}
+    assert sh.read_findings(tmp_path / "none.json") == {}
+
+
 def test_the_body_lists_each_key_and_is_read_back():
     heals = [{"page": "orders", "key": "save_button", "old": "#save-btn", "new": "#save",
               "how": "the live element has the key's name"}]
@@ -464,3 +491,86 @@ def test_claims_carry_the_selector_each_open_pull_request_gives():
     host = _Host({("p/", "p/x"): json.dumps(theirs)})
     assert iu.claims_in_open_prs(host, "p/", "inv.json", INV) == {
         ("orders", "save_button"): {"url": "https://host.example/pr/1", "selector": "#save"}}
+
+
+# ── the triage says what the live check found ──────────────────────────
+
+def _triage_world(monkeypatch, tmp_path):
+    from core import defects
+    from core import pipeline_health as ph
+    from tests.sandbox.fake_jira import FakeJira, jira_client_over
+    ph.reset_cache()
+    fake = FakeJira()
+    fake.add("Story", "Orders", key="SBX-1")
+    jira = jira_client_over(fake, monkeypatch)
+    real = defects.section("defects")
+    monkeypatch.setattr(defects, "settings", lambda: {**real, "max_new_per_run": 10})
+    features = tmp_path / "features"
+    features.mkdir()
+    return fake, jira, features
+
+
+def test_a_defect_whose_element_is_not_on_the_live_page_says_so(monkeypatch, tmp_path):
+    """Found live 1 Dec 2026 (main run 46568619138): the heal read the page and found no
+    element for the key, yet the defect guessed "probably the wrong page" and
+    pointed at an ad interstitial."""
+    from tests.unit.test_defect_triage import _bugs, _case as tcase, _junit
+    from core import defects
+    from scripts import triage_failures as tf
+    fake, jira, features = _triage_world(monkeypatch, tmp_path)
+    never = "TimeoutError: Locator.click: Timeout 30000ms exceeded"
+    junit = _junit(tmp_path, tcase("test_a", "failed", msg=never),
+                   tcase("test_b", "failed", msg=never))
+    live = {"tests.step_defs.test_cart::test_a": {
+                "why": "no live element found for home.promo_player",
+                "gone": ["home.promo_player"]},
+            "tests.step_defs.test_cart::test_b": {
+                "why": "every inventory key it reaches matches on the live page", "gone": []}}
+    out = tf.run(jira, junit, "https://ci.example/1", features, live=live)
+    assert len(out["raised"]) == 2
+    bugs = {d["summary"]: d for d in _bugs(fake).values()}
+    a = next(d for t, d in bugs.items() if "test_a" in t)
+    b = next(d for t, d in bugs.items() if "test_b" in t)
+    state = defects.state_of(a["description"])
+    assert state["cause"] == defects.GONE_LABEL and defects.GONE_LABEL in a["summary"]
+    body = a["description"].split("Triage data")[0]                 # not the data block
+    assert "Live check after the failure:* no live element found for home.promo_player" in body
+    assert "matches nothing on its page" in body and "interstitial" not in body
+    # a page the heal read with every key matching: the diagnosis stands, the
+    # finding is added
+    assert defects.state_of(b["description"])["cause"] != defects.GONE_LABEL
+    assert ("every inventory key it reaches matches on the live page"
+            in b["description"].split("Triage data")[0])
+    from core import pipeline_health as ph
+    ph.reset_cache()
+
+
+def test_a_finding_is_not_kept_on_a_later_run_that_has_none(monkeypatch, tmp_path):
+    from tests.unit.test_defect_triage import _bugs, _case as tcase, _junit
+    from core import defects
+    from scripts import triage_failures as tf
+    fake, jira, features = _triage_world(monkeypatch, tmp_path)
+    never = "TimeoutError: Locator.click: Timeout 30000ms exceeded"
+    test = "tests.step_defs.test_cart::test_a"
+    tf.run(jira, _junit(tmp_path, tcase("test_a", "failed", msg=never)), "https://ci.example/1",
+           features, live={test: {"why": "no live element found for p.k", "gone": ["p.k"]}})
+    out = tf.run(jira, _junit(tmp_path, tcase("test_a", "failed", msg=never)),
+                 "https://ci.example/2", features)
+    assert len(_bugs(fake)) == 1 and out["updated"]
+    desc = next(iter(_bugs(fake).values()))["description"]
+    state = defects.state_of(desc)
+    assert "live_check" not in state and "Live check after the failure" not in desc
+    assert state["earlier_causes"] == [defects.GONE_LABEL]        # one defect, cause revised
+    from core import pipeline_health as ph
+    ph.reset_cache()
+
+
+def test_triage_reads_the_live_findings_from_the_reports_dir(tmp_path, monkeypatch):
+    from scripts import triage_failures as tf
+    sh.write_report(tmp_path / sh.HEAL_FILE, {}, {"t": "no live element found for p.k"}, {},
+                    {"t": ["p.k"]})
+    seen = {}
+    monkeypatch.setattr("integrations.tracker.get_tracker", lambda: object())
+    monkeypatch.setattr(tf, "run", lambda *a, **k: seen.update(k) or {"report": True})
+    assert tf.main(["--reports-dir", str(tmp_path)]) == 0
+    assert seen["live"] == {"t": {"why": "no live element found for p.k", "gone": ["p.k"]}}

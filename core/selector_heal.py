@@ -33,8 +33,10 @@ WHAT
          without merging is never proposed again), a comment on each healed
          test's test case, and reports/heal.json, which the triage reads: no
          defect for a healed test - its fix is in review.
-    A test reaching a stale key nothing matches is raised as a defect, as
-    before: the element may really be gone. Nothing is merged by an agent;
+    A test reaching a stale key nothing matches is raised as a defect: the
+    element may really be gone. Its defect says what the live check found
+    (`gone` and `not_healed` in reports/heal.json, read_findings) instead of a
+    guess from the error text. Nothing is merged by an agent;
     Agent 4 runs the tests the changed keys reach on the pull request.
 
 Pure logic here; the browser, the model, the tracker and the repository host
@@ -207,7 +209,16 @@ def healed_tests(reached: dict, stale: set, fixed: dict, checked=None) -> tuple:
     page it reaches was read (`checked`; None: all were), it reaches a stale
     key, and every stale key it reaches is fixed (here, or by an open pull
     request)."""
-    healed, not_healed = {}, {}
+    healed, not_healed, _gone = assess(reached, stale, fixed, checked)
+    return healed, not_healed
+
+
+def assess(reached: dict, stale: set, fixed: dict, checked=None) -> tuple:
+    """healed_tests' answer and, third, {test: [page.key]} - the keys of each
+    not-healed test whose selector matches nothing on its page, read live, and
+    that no live element was confirmed as: what the triage's defect says was
+    found (`gone` in reports/heal.json)."""
+    healed, not_healed, gone = {}, {}, {}
     for test, keys in reached.items():
         unread = sorted({p for p, _k in keys} - set(checked)) if checked is not None else []
         if unread:
@@ -220,9 +231,10 @@ def healed_tests(reached: dict, stale: set, fixed: dict, checked=None) -> tuple:
         missing = [f"{p}.{k}" for p, k in hit if (p, k) not in fixed]
         if missing:
             not_healed[test] = f"no live element found for {', '.join(missing)}"
+            gone[test] = missing
             continue
         healed[test] = [f"{p}.{k}" for p, k in hit]
-    return healed, not_healed
+    return healed, not_healed, gone
 
 
 def render_body(heals: list, tests: dict, *, inventory_path: str, run_url: str) -> str:
@@ -279,10 +291,12 @@ def test_case_comment(test: str, keys, pr_url: str, run_url: str) -> str:
             f"{pr_url}. No defect is raised for this failure while the fix is in review.")
 
 
-def write_report(path: Path, healed: dict, not_healed: dict, prs: dict) -> None:
-    """reports/heal.json: {"healed": {test: {"keys", "pr"}}, "not_healed": {test: why}}."""
+def write_report(path: Path, healed: dict, not_healed: dict, prs: dict,
+                 gone: dict | None = None) -> None:
+    """reports/heal.json: {"healed": {test: {"keys", "pr"}}, "not_healed": {test: why},
+    "gone": {test: [page.key]}} - `gone` as assess() returns it."""
     data = {"healed": {t: {"keys": keys, "pr": prs.get(t, "")} for t, keys in healed.items()},
-            "not_healed": not_healed}
+            "not_healed": not_healed, "gone": gone or {}}
     Path(path).parent.mkdir(parents=True, exist_ok=True)
     Path(path).write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
 
@@ -295,3 +309,18 @@ def read_report(path: Path) -> dict:
         return {}
     healed = (data or {}).get("healed") if isinstance(data, dict) else None
     return healed if isinstance(healed, dict) else {}
+
+
+def read_findings(path: Path) -> dict:
+    """{test: {"why", "gone"}} for every failing test the heal read live and did
+    not heal: what the live check found, which the triage writes on the test's
+    defect. {} when there is no report."""
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(data, dict) or not isinstance(data.get("not_healed"), dict):
+        return {}
+    gone = data.get("gone") if isinstance(data.get("gone"), dict) else {}
+    return {t: {"why": str(why), "gone": list(gone.get(t) or [])}
+            for t, why in data["not_healed"].items()}
