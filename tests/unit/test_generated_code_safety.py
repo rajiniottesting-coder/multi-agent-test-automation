@@ -346,7 +346,8 @@ def test_agent4_checks_before_any_step_that_has_the_login():
     with_login = [i for i, s in enumerate(steps) if "secrets.APP_PASSWORD" in str(s.get("env", {}))]
     assert with_login and all(i > at for i in with_login)
     for i in with_login:
-        assert "steps.safety.outcome != 'failure'" in steps[i]["if"], steps[i].get("name")
+        assert ("(github.event_name != 'pull_request' || steps.safety.outcome == 'success')"
+                in steps[i]["if"]), steps[i].get("name")
 
 
 def test_a_refusal_is_explained_in_the_run_summary():
