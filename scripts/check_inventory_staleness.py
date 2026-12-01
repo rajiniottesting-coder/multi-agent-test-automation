@@ -190,7 +190,7 @@ def main() -> int:
     unreachable: list[str] = []
     unreachable_reasons: dict[str, dict] = {}   # why each one was not read
     new_by_page: dict[str, dict] = {}   # --compare: {page: {element: selector}}
-    new_declared: dict[str, dict] = {}  # --compare: {page: {"multi_match", "conditional", "unstable"}}
+    new_declared: dict[str, dict] = {}  # --compare: {page: {"multi_match", "conditional", "unstable", "shared", "transient"}}
     # Pages marked `always` (a global menu, a cookie banner, a footer) are
     # rendered on EVERY page. Their elements are covered wherever they appear,
     # so compare marks their selectors on each page it visits. Without this,
@@ -221,6 +221,30 @@ def main() -> int:
     def _path_of(u: str) -> str:
         from urllib.parse import urlparse
         return (urlparse(u).path or "/").rstrip("/") or "/"
+
+    def _read_again(page, url: str, selectors: dict, declared: dict,
+                    new: dict) -> dict:
+        """{name: selector} of the new elements a second load of `url` does
+        not show (introspect.gone_on_reread). Waits as the first reading did
+        for the page to render, and a little more for each missing element,
+        so a slow element is not taken for a gone one. A second load that
+        fails, lands elsewhere or never renders judges nothing: {}."""
+        if not new:
+            return {}
+        wanted = list(selectors.values()) + list(new.values())
+        counts, _ids, reachable = resolve_selectors(page, url, wanted, test_attrs)
+        if not reachable or _path_of(page.url) != _path_of(url):
+            return {}
+        waited = 0
+        while waited < RENDER_WAIT_MS and (
+                not introspect.rendered(selectors, counts, **declared)
+                or introspect.gone_on_reread(new, counts)):
+            page.wait_for_timeout(RENDER_POLL_MS)
+            waited += RENDER_POLL_MS
+            counts, _ids = count_on_page(page, wanted, test_attrs)
+        if not introspect.rendered(selectors, counts, **declared):
+            return {}
+        return introspect.gone_on_reread(new, counts)
 
     def _measure(page, name: str, entry: dict, state: str = "") -> None:
         """Read one page into per_page (or one of the lists beside it)."""
@@ -316,6 +340,12 @@ def main() -> int:
             found = introspect.uncovered_entry(
                 url, title, descriptors,
                 base_url=base_url, test_attrs=test_attrs)
+            # Seen once is not part of the page (L59): read it again and keep
+            # only the new elements that are still there.
+            found["transient"] = _read_again(page, url, selectors, declared,
+                                             found["elements"])
+            for ename in found["transient"]:
+                found["elements"].pop(ename, None)
             new_by_page[name] = found["elements"]
             if args.headings:
                 texts = page_headings(page)
@@ -325,9 +355,10 @@ def main() -> int:
                     texts, heading_counts,
                     set(selectors.values()) | set(always_selectors), set(found["elements"])))
             if (found["multi_match"] or found["conditional"] or found["unstable"]
-                    or found["shared"]):
+                    or found["shared"] or found["transient"]):
                 new_declared[name] = {k: found[k] for k in
-                                      ("multi_match", "conditional", "unstable", "shared")}
+                                      ("multi_match", "conditional", "unstable", "shared",
+                                       "transient")}
         diff = introspect.diff_page(
             name, selectors, counts,
             # An `always` page's keys are read where it is shown; the other
@@ -505,6 +536,9 @@ def main() -> int:
             for ename, row in (dec.get("shared") or {}).items():
                 print(f"    SHARED        {pname}.{ename}: already in the inventory as "
                       f"{row['covered_by']}")
+            for ename, sel in (dec.get("transient") or {}).items():
+                print(f"    TRANSIENT     {pname}.{ename}: {sel} - gone when the page was "
+                      f"read again, not proposed")
         for row in report.get("unlisted_paths") or []:
             print(f"    UNLISTED-PAGE {row['group']} ({row['count']} path(s), e.g. "
                   f"{row['example']}) - linked from {', '.join(row['linked_from'])}")

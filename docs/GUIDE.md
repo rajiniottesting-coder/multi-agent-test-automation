@@ -744,6 +744,7 @@ inventory alone:
 | A stale key an open **selector-heal** pull request changes (PW2) | **Keeps** it and lists it with that pull request - never replaced or removed a second way; the live element that pull request gives the key is **not added** under a second name (refused, naming the key) |
 | A live element no selector covers | **Adds** it - the generator's own name and selector **and its declarations** (a family → `multi_match`, a hidden element → `conditional`), the proposals file's refusal rules, at most `max_additions_per_page` per page |
 | An element the generator flags for review (a css fallback, an index-pinned `>> nth=` member, hidden when crawled) | Listed, **never added** |
+| A new element that is **gone when the crawl reads the page again** (content that rotates per visit, such as an ad or widget slot - L59) | Listed, **never added**: added, it would be stale by the next night |
 | More than `hold_ratio` of a page's selectors stale | **Leaves the page alone** and lists it: an error page, an outage or a redesign is a person's call |
 | A key declared `removed`, still gone, that no code names any more (on `main` or in an open PR) | **Removes** it with its note and its list entries - its absence test is gone |
 | A key declared `removed` that is on the page again | Listed: the removal was undone, or the selector matches something else |
@@ -2727,7 +2728,8 @@ page (login failed, site down) or a report older than
 unreachable. Not applied, and listed in the PR instead: a stale key code
 names (on `main` or in an open PR), every stale key when the open PRs could
 not be read, every page where more than `hold_ratio` of the selectors were
-stale, elements with no durable selector, elements over
+stale, elements with no durable selector, elements gone when the page was
+read again (L59), elements over
 `max_additions_per_page`, refused names or selectors, an element another page's
 key already covers, and a new element found on every page checked (at least
 `layout_min_pages`) - a shared section, to add once to an `always` page. A PR you committed

@@ -1527,6 +1527,18 @@ def shared_descriptors(descriptors: list[dict]) -> list[dict]:
     return out
 
 
+def gone_on_reread(elements: dict[str, str], counts: dict[str, int]) -> dict[str, str]:
+    """The new elements a second reading of the same page no longer finds.
+
+    An element that is there on one load and not on the next is not part of
+    the page: an ad or widget slot whose content rotates per impression, a
+    promotion, a notice shown once. Proposed for the inventory it is stale by
+    the next night - and a different page catches it then - so the update
+    lists it and never adds it. Only a count of 0 says "gone": a selector the
+    browser rejects (INVALID) or one not counted is kept for the usual checks."""
+    return {name: sel for name, sel in elements.items() if counts.get(sel) == 0}
+
+
 def uncovered_entry(url: str, title: str, descriptors: list[dict],
                     base_url: str = "", test_attrs: tuple = TEST_ID_ATTRS) -> dict:
     """The uncovered elements with the generator's declarations about them:
