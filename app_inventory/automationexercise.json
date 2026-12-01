@@ -285,7 +285,7 @@
         "contact_heading": "text=\"Get In Touch\"",
         "contact_name_input": "[data-qa='name']",
         "contact_email_input": "[data-qa='email']",
-        "contact_subject_input": "[data-qa='subject-line']",
+        "contact_subject_input": "[data-qa='subject']",
         "contact_message_input": "[data-qa='message']",
         "contact_submit_button": "[data-qa='submit-button']",
         "contact_success_message": ".status.alert-success",
