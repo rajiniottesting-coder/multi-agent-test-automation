@@ -600,31 +600,13 @@ The gate is between Agents 1 and 2 specifically because that's the highest-lever
 
 ### Label semantics
 
-| Label | Meaning | Set by |
-|---|---|---|
-| `ai-ready` | "Process this story with Agent 1" | Human |
-| `ai-processed` | "Agent 1 finished, Test Cases created" | Agent 1 |
-| `human-approved` | "I reviewed the Test Cases and approve" | Human |
-| `ai-skip` | "Don't process this story (override)" | Human |
-| `ai-coded` | "Agent 2 finished, PR is open" | Agent 2 |
-| `ai-incomplete` | "An approved test case has no scenario of its own; see the `[agent2:incomplete]` comment" | Agent 2 (removed by the run that fills the gap) |
-| `ai-regenerate` | "Regenerate code for this story — full rewrite (one-shot)" | Human |
-| `ai-update` | "Surgically update code for changed/added/deleted Test Cases (one-shot)" | Human |
-| `tests-run` | "Agent 5 posted test results" | Agent 5 |
-| `impact-check` | "Analyse this change story with Agent 0" | Human |
-| `impact-proposed` | "An Impact Review is open; a person decides" | Agent 0 |
-| `impact-applied` | "Approved tests were revised; waiting for the PR to merge or close" | Agent 1 (impact-aware) |
-| `impact-reverted` | "The PR closed unmerged; the revisions were undone" | Agent 0 reconcile |
-| `ai-retired` | (on a Test Case) "Retired by a change; not run" | Agent 0 hand-over / reconcile |
-| `inventory-drift` | (on the drift maintenance story) "Selectors stopped matching; these tests are affected" | Agent 0 drift job |
-| `budget-hold` | "This story reached its model budget; no agent works on it" (F-24) | Any agent; a person removes it to allow one more budget, or a new attempt removes it (the story re-processed from `ai-ready`, or a change story analysed again after later agents worked on it - its budget starts from zero) |
-| `pipeline-health` | (on the one pipeline health issue) "Watch this for alerts" (F-23) | The first alert, or the health check |
-| `ai-defect` | (on a defect) "Raised by the defect triage" (F-22). A defect raised before #250 may still carry an `ai-defect-<hash>` code - removed on its next update or by `scripts.tidy_defect_labels` | Defect triage |
-| `ai-defect-passing` | (on a defect) "Its test passes on `main` again; a person may close it" | Defect triage (removed when it fails again) |
-| `ai-defect-unmapped` | (on a defect) "Nothing traces its test to a test case or a story" | Defect triage (removed once the test is traced) |
-
-For the full lifecycle view (sticky vs one-shot semantics, who removes what),
-see the "Label semantics table" in the State management deep-dive below.
+`ai-ready` starts Agent 1, `human-approved` (a person, after reviewing the Test
+Cases) starts Agent 2, `ai-update` / `ai-regenerate` rework an already-coded
+story, `impact-check` sends a change story to Agent 0, and `ai-skip` hides a
+story from every agent. Every label - what it means, who sets and removes it,
+sticky or one-shot - is in the one
+[Label semantics table](#label-semantics-table) in the State management
+deep-dive below, with the [label state machine](#the-label-state-machine).
 
 ---
 
@@ -3291,26 +3273,67 @@ die mid-run and the next cron tick resumes correctly, because nothing was
 ### The label state machine
 
 ```
-(no labels)
-    │ human adds ai-ready
-    ▼
-[ai-ready] ──Agent 1 runs──► [ai-processed]            ai-ready REMOVED (one-shot consumed)
-    │                            │ human reviews Test Cases, adds human-approved
-    │                            ▼
-    │                    [ai-processed, human-approved]
-    │                            │ Agent 2 runs (normal mode)
-    │                            ▼
-    │            [ai-processed, human-approved, ai-coded]   ← happy-path terminal
-    │                            │
-    │              ┌─────────────┴──────────────┐
-    │              │ TC edited/deleted in Jira  │ want full rewrite
-    │              │ human adds ai-update       │ human adds ai-regenerate
-    │              ▼                            ▼
-    │      run_update() splices          run(is_regenerate=True) rewrites
-    │      ai-update REMOVED             ai-regenerate REMOVED
-    │              └─────────────┬──────────────┘
-    │                            ▼
-    │            [ai-processed, human-approved, ai-coded]   ← back to terminal
+Initial state (story freshly created): no labels
+       │
+       │  human adds
+       ▼
+   [ai-ready]                           ← Agent 1's cron will pick this up
+       │
+       │  Agent 1 runs:
+       │  - creates Test Case issues in Jira
+       │  - adds 'ai-processed'
+       │  - removes 'ai-ready'
+       ▼
+   [ai-processed]                       ← human-review phase
+       │
+       │  human reviews Test Cases, edits any descriptions in Jira
+       │  human adds 'human-approved'
+       ▼
+   [ai-processed, human-approved]       ← Agent 2's cron will pick this up
+       │
+       │  Agent 2 runs (normal mode):
+       │  - LLM plans + generates feature, step_defs, page_objects
+       │  - commits, opens PR
+       │  - adds 'ai-coded'
+       │  - Agents 3, 4, 5 fire on the PR
+       ▼
+   [ai-processed, human-approved, ai-coded]       ← terminal state for "happy path"
+
+──────────── Iteration paths from here ────────────
+
+If a Test Case description was edited in Jira AFTER initial coding:
+       │
+       │  human adds 'ai-update'
+       ▼
+   [ai-processed, human-approved, ai-coded, ai-update]
+       │
+       │  Agent 2 runs run_update():
+       │  - surgical splice of feature file
+       │  - splices new step functions into the step_def file
+       │  - orphan cleanup on page objects
+       │  - opens NEW PR on -update1 branch
+       │  - removes 'ai-update' (one-shot)
+       ▼
+   [ai-processed, human-approved, ai-coded]       ← back to terminal
+
+If you want a FULL rewrite (e.g., framework changes, major redesign):
+       │
+       │  human adds 'ai-regenerate'
+       ▼
+   [ai-processed, human-approved, ai-coded, ai-regenerate]
+       │
+       │  Agent 2 runs run(is_regenerate=True):
+       │  - skips dedup
+       │  - regenerates EVERYTHING
+       │  - branch with -rev2 suffix (preserves original PR)
+       │  - removes 'ai-regenerate' (one-shot)
+       ▼
+   [ai-processed, human-approved, ai-coded]       ← back to terminal
+
+To opt out a story permanently:
+       │  human adds 'ai-skip'
+       ▼
+   [..., ai-skip]                       ← Agent 1 + Agent 2 will skip this story forever
 ```
 
 A change story enters before `ai-ready`:
@@ -3324,27 +3347,32 @@ A change story enters before `ai-ready`:
 
 #### Label semantics table
 
-| Label | Type | Set by | Removed by | Meaning |
+The one reference of every label the pipeline reads or writes (configuration:
+`config/config.yaml` → `agents.agent1_analyst`, `agents.agent2_coder` and
+`agents.agent0_impact.labels`).
+
+| Label | Type | Set by | Removed by | Meaning and effect |
 |---|---|---|---|---|
-| `ai-ready` | one-shot trigger | human | Agent 1 on success | "Agent 1, process this" |
-| `ai-processed` | sticky marker | Agent 1 | never | "Agent 1 is done" — Agent 1 excludes it (idempotency); Agent 2 requires it (prerequisite) |
-| `human-approved` | sticky gate | human | reconcile (a change undone, or a story whose PR closed unmerged) | "a human reviewed the test cases" — Agent 2 requires it |
-| `ai-coded` | sticky marker | Agent 2 | never | "code exists, PR opened" — normal-mode Agent 2 excludes it |
-| `ai-incomplete` | state marker | Agent 2 | Agent 2 - the run (`ai-update`, `ai-regenerate`) that leaves no approved test case without a scenario; reconcile on undo | "an approved test case has no scenario of its own" |
-| `ai-update` | one-shot trigger | human | Agent 2 on success | "do a surgical incremental update" |
-| `ai-regenerate` | one-shot trigger | human | Agent 2 on success | "do a full rewrite on a -revN branch" |
-| `ai-skip` | permanent opt-out | human | human | invisible to all agents |
-| `tests-run` | sticky marker | Agent 5 | reconcile on undo | "test results reported on the story" |
-| `impact-check` | one-shot trigger | human | Agent 0 (analysed) | "Agent 0, analyse this change" |
-| `impact-proposed` | gate marker | Agent 0 | hand-over | "an Impact Review is waiting for a person" |
-| `impact-applied` | sticky marker | Agent 1 impact-aware | reconcile (merged or undone) | "approved tests were revised" |
-| `impact-reverted` | terminal marker | reconcile | human (to retry) | "the change was undone" |
-| `ai-retired` | test-case marker | hand-over / reconcile | reconcile on undo | "this test case is retired" |
-| `inventory-drift` | sticky marker | Agent 0 drift (live) | never (the story keeps it for life) | "the nightly drift maintenance story" - the next night reuses it |
-| `budget-hold` | gate marker | any agent stopped by the story's budget (F-24) | human (allows one more `per_story_usd`), or a new attempt's ledger reset | every selection excludes it |
-| `pipeline-health` | identity | the first alert / health check | never | finds the one pipeline health issue |
-| `ai-defect` | identity | defect triage | never | marks a raised defect; the triage finds it again by the test and cause in its triage data (no code label since #250) |
-| `ai-defect-passing` | state marker | defect triage (test passes on `main`) | defect triage (fails again) | "a person may close this defect" |
+| `ai-ready` | one-shot trigger | human | Agent 1 on success | "Agent 1, process this story" - Agent 1's `--scan` picks it up |
+| `ai-processed` | sticky marker | Agent 1 | reconcile, when it undoes a change story (`reconcile.reset_labels`) - otherwise never | "Agent 1 finished, Test Cases created" - Agent 1 excludes it (idempotency); Agent 2 requires it (prerequisite) |
+| `human-approved` | sticky gate | human | reconcile (a change undone, or a story whose PR closed unmerged) | "I reviewed the Test Cases and approve" - Agent 2 requires it, as proof a human reviewed them |
+| `ai-skip` | permanent opt-out | human | human | "Don't process this story (override)" - excluded by ALL agents, the story is invisible |
+| `ai-coded` | sticky marker | Agent 2 | reconcile (a change undone, or a story whose PR closed unmerged) - otherwise never | "Agent 2 finished, code exists, PR opened" - normal-mode Agent 2 excludes it; implicitly what `ai-update` / `ai-regenerate` work on |
+| `ai-incomplete` | state marker | Agent 2 | Agent 2 - the run (`ai-update`, `ai-regenerate`) that leaves no approved test case without a scenario; reconcile on undo | "An approved test case has no scenario of its own" - the `[agent2:incomplete]` comment says which and why |
+| `ai-update` | one-shot trigger | human | Agent 2 on success | "Surgically update code for changed/added/deleted Test Cases" - Agent 2 runs `run_update()` instead of `run()` |
+| `ai-regenerate` | one-shot trigger | human | Agent 2 on success | "Regenerate code for this story - full rewrite" - Agent 2 runs `run(is_regenerate=True)` on a `-revN` branch |
+| `tests-run` | sticky marker | Agent 5 | reconcile (undo, or a new story's PR closed unmerged) | "Agent 5 posted test results on the story" |
+| `impact-check` | one-shot trigger | human | Agent 0 (analysed) | "Agent 0, analyse this change story" |
+| `impact-proposed` | gate marker | Agent 0 | hand-over | "An Impact Review is open; a person decides" - Agents 1 and 2 exclude the story |
+| `impact-applied` | sticky marker | Agent 1 impact-aware | reconcile (merged or undone) | "Approved tests were revised; waiting for the PR to merge or close" - reconcile watches the PR |
+| `impact-reverted` | terminal marker | reconcile | human (to retry) | "The PR closed unmerged; the change was undone" - the card moves to To Do |
+| `ai-retired` | test-case marker | hand-over / reconcile | reconcile on undo | (on a Test Case) "Retired by a change; not run" |
+| `inventory-drift` | sticky marker | Agent 0 drift job (live) | never (the story keeps it for life) | (on the drift maintenance story) "Selectors stopped matching; these tests are affected" - the next night reuses the story |
+| `budget-hold` | gate marker | any agent stopped by the story's budget (F-24) | human (allows one more `per_story_usd`), or a new attempt's ledger reset - the story re-processed from `ai-ready`, or a change story analysed again after later agents worked on it (its budget starts from zero) | "This story reached its model budget; no agent works on it" - every selection excludes it |
+| `pipeline-health` | identity | the first alert / the health check | never | (on the one pipeline health issue) "Watch this for alerts" (F-23) - finds that issue |
+| `ai-defect` | identity | defect triage | never | (on a defect) "Raised by the defect triage" (F-22). The triage finds it again by the test and cause in its triage data: `defect_label(test, cause)` is its fingerprint, computed again from the triage data (`fingerprint_of()`). A defect raised before #250 may still carry an `ai-defect-<hash>` code label - the fallback, removed on its next update or by `scripts.tidy_defect_labels` |
+| `ai-defect-passing` | state marker | defect triage (test passes on `main`) | defect triage (fails again) | (on a defect) "Its test passes on `main` again; a person may close it" |
+| `ai-defect-unmapped` | state marker | defect triage | defect triage (once the test is traced) | (on a defect) "Nothing traces its test to a test case or a story" |
 
 `ai-processed`, `human-approved`, `ai-coded` and `ai-incomplete` are also removed by reconcile
 when it undoes a change story (`reconcile.reset_labels`), so a retry starts
