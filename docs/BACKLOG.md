@@ -56,7 +56,6 @@ before a real project; P2 and P3 before a wider rollout.
 
 | ID | Item | Today (gap) | Priority | Cost | Was | Status |
 |---|---|---|---|---|---|---|
-| X9 | Inventory Health probes the application and retries once; an unreachable application raises an app-unavailable alert instead of a red run | 12 Nov 10:03 UTC: red because the login form was slow; the re-run was green | P2 | A | | Done (#466) |
 
 ### Coverage
 
@@ -118,6 +117,11 @@ proven live (#514, #515 - removed above): Run Tests is a required check on `main
 X10 is proven live on the scheduled nights of 15 and 16 Nov 2026 (#526, removed
 above); the 16 Nov night showed a page not read for a moment seeding Agent 0,
 fixed in the same pull request (only a page that answers "not found" is a change).
+X9 (Inventory Health probes the application and retries once) proven in full on 1 Dec
+2026 with throw-away branches: a failing first reading read again with the application
+up (Inventory Health 46594206755), and an application not up raising the
+app-unavailable alert instead of a red run, closed by the next run with it up
+(46607989319, 46608728360) - removed (#577).
 D7 and D10 are proven live (#481, removed above). On 14 Nov 2026 RP6, RP8,
 RP11, RP12, RP13, D9 and X8 were proven live too (#490, removed above); D8
 waits for its tracker-component check (the project has no components).
