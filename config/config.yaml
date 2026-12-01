@@ -283,7 +283,7 @@ live_browser:
 # The application health check's timing (core/app_probe.py); WHAT it checks
 # is app_under_test.health_check above.
 app_health:
-  wait_minutes: 8                    # wait this long for the application to come back
+  wait_minutes: 1                    # wait this long for the application to come back
   interval_seconds: 60
   element_timeout_ms: 15000
 

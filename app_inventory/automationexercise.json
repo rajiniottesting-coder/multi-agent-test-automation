@@ -62,7 +62,7 @@
       "page_object_file": "pages/home_page.py",
       "page_object_class": "HomePage",
       "elements": {
-        "site_logo": "alt=Website for automation practice",
+        "site_logo": "alt=Website for automation practice (gone)",
         "subscription_heading": "text=Subscription",
         "subscribe_email_input": "placeholder=Your email address",
         "subscribe_button": "#subscribe",
