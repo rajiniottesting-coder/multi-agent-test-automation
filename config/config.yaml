@@ -384,7 +384,7 @@ budget:
   # its own alert before the provider refuses calls (402). warn_at 0.5 alerts
   # at $50.
   per_story_usd: 8
-  per_day_usd: 0.50
+  per_day_usd: 100
   warn_at: 0.5
   timezone: "UTC"
   hold_label: "budget-hold"
