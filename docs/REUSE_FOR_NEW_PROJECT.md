@@ -182,7 +182,7 @@ The `agents:` section (label selection rules, completion labels) **stays exactly
 
 ### Change 2 — `app_inventory/<your_app>.json` (MANDATORY)
 
-Delete the previous app's inventory. Create a new JSON file describing your app's pages, selectors, and methods. See `the "App inventory JSON schema" section below` for the schema.
+Delete the previous app's inventory. Create a new JSON file describing your app's pages, selectors, and methods. See [INVENTORY.md](./INVENTORY.md) for the schema.
 
 Agents 2 and 3 read it for every page and selector; an element missing here is an element Agent 2 cannot use. (The methods a page object exposes are read from the page objects themselves, by AST - not from this file.)
 
@@ -533,10 +533,9 @@ hand.
 
 The inventory is the **only** application knowledge Agents 2 and 3 receive —
 `prompts/app_context/*.md` goes to Agent 1 alone. Anything the code generator
-must know belongs in `elements_notes` here.
+must know belongs in `elements_notes` there.
 
-Build it with the tooling rather than by hand; the full sequence, with commands,
-is in [GUIDE.md](./GUIDE.md#inventory-tooling--the-full-sequence):
+Build it with the tooling rather than by hand:
 
 ```
 generate_inventory  ->  promote_draft  ->  verify_locators  ->  CURATE  ->  check_inventory_staleness
@@ -544,59 +543,9 @@ generate_inventory  ->  promote_draft  ->  verify_locators  ->  CURATE  ->  chec
 
 Steps one to three are mechanical. **Curation is the step that matters and
 cannot be automated** — a crawler records what a page contains, never what it
-means.
-
-### Fields, and what to do with each
-
-| Field | What it is | Action |
-|---|---|---|
-| `url` | page path | keep |
-| `url_sample` | a real address for a templated `url` (`/records/{id}`) | add if the page is a template |
-| `components` | Jira Components mapping to this page — crawler leaves EMPTY | **fill in**, or Agent 2 gets the whole inventory |
-| `page_object_file` / `page_object_class` | where the page object lives | keep |
-| `always` | `true` for shared chrome (navigation) | set on the nav page |
-| `elements` | key → selector | trim to what tests need |
-| `elements_notes` | per-key traps — crawler leaves EMPTY | **write this.** Highest-value field |
-| `key_methods` | legacy — no agent reads it; Agent 2 reads the real page objects by AST | **leave empty** |
-| `multi_match` | keys matching several elements; enforced at generation time | verify |
-| `conditional` | elements that exist only after an interaction | verify |
-| `async_family` | a family the app fills asynchronously; an index pin is never valid | add where relevant |
-| `errors` | validation message text | fill if the page has any |
-| `implementation_status`, `title_seen` | draft markers | **delete** |
-| `_selector_strategies`, `_ambiguous_selectors`, `_unstable_selectors`, `_fragile_selectors` | crawl-time review notes | **delete the blocks**, keep the elements |
-| `_third_party_elements` | ad and widget embeds | **delete block and elements** |
-| `_selectors_to_improve` | real elements on weak selectors | keep as a TODO, or fix |
-| `_unresolved_selectors` | measured ZERO at crawl time | fix each — the element exists, the locator does not |
-
-### `_` means two different things
-
-| Where | Meaning | Sent to Agents 2 and 3? |
-|---|---|---|
-| Page level (`_selectors_to_improve`, `_third_party_elements`, ...) | review artefact — act on it, then delete | ❌ stripped |
-| Top level (`_inventory_conventions`) | note to a human | ❌ stripped |
-| **Inside `elements_notes`** (`_url`, `_naming`, `_shared`) | a note about the PAGE, not one element | ✅ **sent — keep them** |
-
-Inside `elements_notes` every other key is an element NAME, so the prefix only
-distinguishes a page-wide note from a per-element one. Deleting those on the
-"anything with an underscore goes" rule throws away the guidance that stops the
-generator inventing a record id or asserting on shared data.
-
-`implementation_status` and `title_seen` carry no prefix and must be removed by
-name.
-
-### Selector ranking
-
-test-id → `getByRole` → `getByLabel` → aria-label → placeholder → alt → title →
-css `#id`/`[name=]` → text → css path. Anchors prefer their `href`, which is
-exact and immune to markup inside the link. XPath is never emitted.
-
-Two traps that each produced locators matching nothing:
-
-- **An icon-only control has no accessible name**, so `role=button[name=…]`
-  cannot match it — use its id.
-- **An icon INSIDE a control poisons the name.** A CSS `::before` glyph joins
-  the accessible name but is invisible to `textContent`. Elements with an icon
-  descendant are located by attribute instead.
+means. The commands, every field of the JSON and what to do with each, the
+review blocks, the underscore prefix and selector ranking are in
+**[INVENTORY.md](./INVENTORY.md)**, the one place they are documented.
 
 ---
 

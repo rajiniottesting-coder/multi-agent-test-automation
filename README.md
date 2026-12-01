@@ -13,10 +13,10 @@ A reusable framework where **six AI agents** turn a Jira story into a reviewed, 
 | **[docs/GUIDE.md](./docs/GUIDE.md)** | Architecture (with Mermaid diagrams), Agents 1–5 in depth, change stories (Agent 0), which route a change takes, stories in flight, configuration, sprint scoping, branch naming, human-approval gates, label state machine, onboarding a new app, troubleshooting |
 | [docs/AI_CONCEPTS.md](./docs/AI_CONCEPTS.md) | AI/LLM concepts used (and deliberately not used), guardrails, demo Q&A, the failure catalogue |
 | [docs/DECISIONS.md](./docs/DECISIONS.md) | Architecture Decision Records |
-| [docs/REUSE_FOR_NEW_PROJECT.md](./docs/REUSE_FOR_NEW_PROJECT.md) | Checklist for pointing the framework at a new application, incl. the app-inventory JSON schema and attaching Agent 0 (impact analysis) with its readiness check |
+| [docs/REUSE_FOR_NEW_PROJECT.md](./docs/REUSE_FOR_NEW_PROJECT.md) | Checklist for pointing the framework at a new application, and attaching Agent 0 (impact analysis) with its readiness check (the app-inventory JSON is in INVENTORY.md) |
 | [docs/TECHNICAL_DEEP_DIVE.md](./docs/TECHNICAL_DEEP_DIVE.md) | Function-level walkthrough of the agents and mechanisms |
-| [inventory_tools/inventory_readme.md](./inventory_tools/inventory_readme.md) | Building and maintaining the app inventory (crawl, merge, measure, curate) |
-| [docs/BACKLOG.md](./docs/BACKLOG.md) | Everything still to build (38 items), with priority, estimated model spend and order |
+| [docs/INVENTORY.md](./docs/INVENTORY.md) | The app inventory: building and maintaining it (crawl, merge, measure, curate, the nightly check) and every field of its JSON |
+| [docs/BACKLOG.md](./docs/BACKLOG.md) | Everything still to build, with priority, estimated model spend and order |
 | [docs/KNOWN_LIMITATIONS.md](./docs/KNOWN_LIMITATIONS.md) | Accepted behaviour of the current design, so nobody relies on more |
 | [docs/TEST_TRACK.md](./docs/TEST_TRACK.md) | The live checks still open, and the rows each new change adds (the 254 checks proven in November 2026 are in git history) |
 
@@ -337,8 +337,8 @@ multi-agent-test-automation/
 │   ├── story_done_on_merge.yml      # Only a human merge moves a story to Done; then its notes addition
 │   └── sweeper.yml                  # Re-triggers stalled PRs
 │
-├── docs/                            # GUIDE, TECHNICAL_DEEP_DIVE, REUSE_FOR_NEW_PROJECT, DECISIONS,
-│                                    # AI_CONCEPTS, BACKLOG, KNOWN_LIMITATIONS, TEST_TRACK
+├── docs/                            # GUIDE, TECHNICAL_DEEP_DIVE, REUSE_FOR_NEW_PROJECT, INVENTORY,
+│                                    # DECISIONS, AI_CONCEPTS, BACKLOG, KNOWN_LIMITATIONS, TEST_TRACK
 ├── .env.example
 ├── pytest.ini
 └── requirements.txt                 # the one requirements file (tooling - reports, lint - last)
@@ -441,7 +441,7 @@ In CI the agents run in scan mode (`--scan`) on their schedules. Full lifecycle:
 No Python changes are needed to point the framework at a new app:
 
 1. **`config/config.yaml`** — the `app_under_test` block (name, base URL, inventory path, reference trio, reserved paths) and the Agent 0 mode.
-2. **`app_inventory/<your-app>.json`** — pages and selectors ([schema](./docs/REUSE_FOR_NEW_PROJECT.md#app-inventory-json-schema)). Build it with the tooling — crawl, merge, measure, then curate ([full sequence](./docs/GUIDE.md#inventory-tooling--the-full-sequence)). Curation cannot be automated: a crawler records what a page contains, never what it means.
+2. **`app_inventory/<your-app>.json`** — pages and selectors ([schema and full sequence](./docs/INVENTORY.md)). Build it with the tooling — crawl, merge, measure, then curate. Curation cannot be automated: a crawler records what a page contains, never what it means.
 3. **`prompts/app_context/`** — `core.md` (users by role, known data, page flow, business phrases → real values) plus one `<component>.md` per Jira Component. Agent 1 reads only these modules, never the inventory.
 4. **The reference trio** — replace `features/login.feature`, `tests/step_defs/test_login.py` and `pages/login_page.py` with one well-written test for your app; the model uses them as its style baseline.
 5. **Agent 0 (optional)** — `components` on every inventory page, a `# JIRA:` marker above every scenario (`scripts.backfill_markers` proposes them), the `Impacts` link type, then shadow mode before live. `python -m scripts.onboarding_check` reports what is missing ([docs/REUSE_FOR_NEW_PROJECT.md → Attaching Agent 0](./docs/REUSE_FOR_NEW_PROJECT.md#attaching-agent-0-to-another-application)).

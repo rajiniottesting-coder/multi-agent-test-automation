@@ -13,7 +13,7 @@ Everything you need to operate, configure, extend, and onboard new apps to this 
 7. [Configuration](#configuration)
 8. [Running the pipeline](#running-the-pipeline)
 9. [Operating the pipeline: health, defects, flakes, budgets](#operating-the-pipeline-health-defects-flakes-budgets)
-10. [Inventory tooling — the full sequence](#inventory-tooling--the-full-sequence)
+10. [Inventory tooling — the full sequence](#inventory-tooling--the-full-sequence) (details: [INVENTORY.md](./INVENTORY.md))
 11. [The sweeper (stalled-PR backstop)](#the-sweeper-stalled-pr-backstop)
 12. [Onboarding a new app](#onboarding-a-new-app)
 13. [Diagram reference](#diagram-reference)
@@ -2482,272 +2482,22 @@ it from there when GitHub has dropped the cache (7 days unused).
 
 ## Inventory tooling — the full sequence
 
-`app_inventory/<app>.json` is the map Agents 2 and 3 use to write code. Four
-app-agnostic CLIs build and maintain it (all need `playwright install chromium`).
-
-> **The inventory is the ONLY app knowledge Agents 2 and 3 receive.**
-> `prompts/app_context/*.md` goes to Agent 1 alone. So anything the code
-> generator must know belongs in `elements_notes` here — writing it only in the
-> markdown sends it to the wrong agent.
-
-### The sequence, end to end
+`app_inventory/<app>.json` is the map Agents 2 and 3 use to write code - the
+ONLY app knowledge they receive (`prompts/app_context/*.md` goes to Agent 1
+alone). Four app-agnostic CLIs build and maintain it:
 
 ```
-  1. generate_inventory   crawl the live app         -> one draft per auth state
-  2. promote_draft        merge + strip embeds       -> one clean draft
-  3. verify_locators      measure every selector     -> what does not resolve
-  4. CURATE BY HAND       notes, methods, families   -> a real inventory
+  1. generate_inventory          crawl the live app         -> one draft per auth state
+  2. promote_draft               merge + strip embeds       -> one clean draft
+  3. verify_locators             measure every selector     -> what does not resolve
+  4. CURATE BY HAND              notes, families, meaning   -> a real inventory
   5. check_inventory_staleness   the nightly check (Inventory Health)
 ```
 
-Steps 1–3 are mechanical. **Step 4 is the one that matters** and cannot be
-automated: a crawler records what a page contains, never what it means.
-
-### 1 · Crawl — `generate_inventory`
-
-One run per auth state, because pages differ between them. A sign-in page does
-not exist for an authenticated visitor, and the navigation changes once a
-session exists.
-
-```bash
-# signed OUT — the only state in which a login/signup form exists
-python -m scripts.generate_inventory --no-login \
-  --urls "/login" --output app_inventory/login.draft.json
-
-# signed IN — everything else
-python -m scripts.generate_inventory --login-url /login \
-  --urls "/,/products,/cart,/records/1" \
-  --output app_inventory/main.draft.json
-```
-
-`--login-url` says where to SIGN IN; it does not add that page to the crawl.
-Add `--headed` to watch. `--crawl --max-pages 20` follows links instead of
-taking an explicit list.
-
-Every selector is measured against the page it came from before it is written,
-so a locator that resolves to zero is reported at crawl time rather than
-discovered days later.
-
-### 2 · Merge and strip — `promote_draft`
-
-```bash
-python -m scripts.promote_draft \
-  app_inventory/login.draft.json app_inventory/main.draft.json \
-  -o app_inventory/clean.draft.json
-```
-
-Removes third-party embeds (ad and recommendation widgets, whose text rotates
-per impression) and every review block. **It does not delete anything belonging
-to the application** — an element flagged as having a weak selector is real, and
-a test may need it, so it survives with the warning attached under
-`_selectors_to_improve`. `--drop-fragile` opts into deleting those too;
-`--dry-run` previews.
-
-A page captured in two auth states is kept as `page__login` and `page__main`
-rather than one silently overwriting the other — those are different states of
-one page, not duplicates.
-
-### 3 · Measure — `verify_locators`
-
-```bash
-python -m scripts.verify_locators --login-url /login --only-problems
-python -m scripts.verify_locators --inventory app_inventory/clean.draft.json --only-problems
-```
-
-Runs headed by default and draws a box round every match: green = 1, amber = >1,
-red = 0. `--only-problems` hides the ones that resolve cleanly.
-
-```bash
-# one page while debugging
-python -m scripts.verify_locators --page products --only-problems
-
-# one selector, without touching the inventory
-python -m scripts.verify_locators --selector "a[href='/cart']" --url /products --login-url /login
-```
-
-**The login page is checked signed out.** A signed-in browser is sent away from
-it, so the tool verifies the page at the login path (from the inventory, or
-`--login-url`) *before* signing in, marked `(signed out)`, and not again after.
-Until 28 Oct 2026 it signed in first, and the login page "did not render" every
-night - its selectors were never checked. Another page that only a signed-out
-visitor sees (a sign-up page elsewhere) still needs `--no-login`.
-
-**An unexpected multi-match says what it matched.** Under an `AMBIG(n)` (or
-`BACK(n)`) line the report lists up to five of the matches - tag, id, classes,
-`shown` or `hidden`, and text - e.g.
-
-```
-    AMBIG(2)    <key>                        text=<heading text>
-                1. <h2.title.text-center> shown "<heading text>"
-                2. <a#menu.nav-link> shown "<heading text, other casing>"
-```
-
-so the nightly report is enough to choose the element meant. A key meant to be
-ONE element (a heading, a message) is fixed by tightening its selector - never by
-declaring it `multi_match`, which only silences the drift. Only a key meant to be
-every match (rows, cards, buttons) is a family.
-
-**`text=` selectors: contains vs exact.** In Playwright an unquoted `text=Words`
-is a case-insensitive *substring* match: it also catches "Words Catalog", "words"
-in a menu, a hidden copy - one site change away from two matches (exactly what
-happened on 25 Oct 2026, run #90). The quoted `text="Words"` matches only an
-element whose whole text is exactly that. So for an ambiguous contains-match
-`text=` key the report prints a `fix:` line with the exact form when that resolves
-to one element; and every run lists, as a note (not a failure), the keys whose
-contains-match selector resolves today and whose exact form does too - tighten
-those before the site adds similar words.
-
-Exit codes: `0` clean · `1` drift · `2` login failed.
-
-### 4 · Curate — the part no tool can do
-
-The crawler leaves `components` and `elements_notes` empty. They are what stop
-Agent 2 clicking a 68-match family or reaching for the wrong element. It also
-stubs `key_methods`; leave that empty - no agent reads it any more. See the table
-below.
-
-Trim hard while you are here: a crawl of a content-heavy page can yield 190
-elements, of which a story needs perhaps ten. Every element you keep is prompt
-tokens spent on every generated file.
-
-### 5 · Watch for drift — `check_inventory_staleness`
-
-```bash
-python -m scripts.check_inventory_staleness --fail-on-drift
-```
-
-Diffs the committed inventory against the live DOM: stale selectors, untracked
-test-ids, unreachable pages; `--compare` adds the live elements no selector
-covers. **It is the one nightly crawl (X10, 14 Nov 2026).** The `Inventory
-Health` workflow runs it with `--compare --fail-on-breakage --json`, keeps the
-report (`inventory-drift-report`) and starts the **Agent 0 drift job** with it
-(`mode` = `drift`, `drift_report_run` = its run), which traces the drift to the
-affected tests and proposes the inventory update as a pull request
-(`scripts/propose_inventory_update.py`, see "Inventory update" under Change
-stories). Before X10 the drift job crawled the same pages again, signed out
-(it signed in at the root, where this application has no login form).
-
-It reads the application as the tests use it:
-
-| | |
-|---|---|
-| signed in | at the login page the inventory records (`--login-url` overrides); pages served at that path are read first, signed out. A failed login prints `LOGIN FAILED`, writes no report and exits 2 |
-| every page | `always` pages with an address (a menu on every page) too - their keys are read there, never compared |
-| rendered | a page whose expected keys (not `conditional`, `removed` or `planned`) do not resolve - at least two - within 15 s is listed under *pages not rendered*: not stale, not drift, never proposed for removal |
-| unreachable | a page that does not load is printed with its reason (`[page] not read - HTTP 404`, or `navigation failed: TimeoutError`) and listed as *gone (not found)* - a 404 or 410 - or *not read just now* (a timeout, a refusal, a server error). Only a gone page seeds Agent 0's drift analysis; a page not read just now is reported, and read again the next night |
-| invalid | a selector the browser rejects reads `INVALID`, never stale - a stale key is proposed for removal, an invalid one needs fixing |
-| ambiguous | each `AMBIG` line lists what it matched, and a `fix:` line when the exact `text="..."` form matches one |
-
-Exit codes: `0` clean; `1` under `--fail-on-breakage` when something would break
-a test (stale, ambiguous, invalid or returned selectors, a page unreachable or
-not rendered - a new element alone does not), or under `--fail-on-drift` when
-anything was found; `2` login failed; `3` unknown `--page`. `verify_locators`
-stays the tool to **see** a page's selectors highlighted. Both tools honour
-`multi_match`, `conditional`,
-`removed` and `planned`, so a declared family, an element shown only after a
-click, one a change story removed and one not deployed yet read as expected
-rather than as a fault - a removed element on the page again reads as drift
-(`BACK`), a planned one found as `LIVE`, and a `planned_page` not deployed yet as
-`PLANNED PAGE`. With `--only-problems` none of those expected readings prints a
-line of its own; the summary at the end counts them apart from the keys that
-resolve to one element (*N read as their declaration states: 1 gone, as declared
-removed (page.key); …*), so a removal that has been deployed shows in the nightly
-report.
-
-When the verifier does not pass, `Inventory Health` asks whether the
-application itself was up - the same application health check Agent 4 uses
-(`scripts/app_probe.py`: the pages and elements in
-`app_under_test.health_check`, a browser and no model, so no token is spent).
-Its summary (`scripts/inventory_health_report.py`) then reads:
-
-| Summary | Means | Do |
-|---|---|---|
-| ✅ Inventory healthy | every selector read as expected: one element, or what its declaration states (removed, conditional, planned, a family). The verifier's summary counts the declared readings apart and names each key declared removed and measured gone | nothing |
-| ❌ Selector drift detected | stale, ambiguous, invalid or returned selectors, or a page unreachable or not rendered, on an application that is up (or the check could not run) | a stale or replaced key: the inventory-update pull request proposes it when Agent 0 is on; the rest by hand, as the summary says |
-| ⚠️ Login failed — inventory NOT checked | the verifier could not sign in; the check found the application up | check `APP_USER_REGISTERED` / `APP_PASSWORD` and the login form's selectors |
-| ⚠️ The application is not up — inventory NOT checked | the check found the application not serving its own pages; the summary says what the browser was shown. The run is **not** red: the pipeline health issue gets the alert `application-unavailable-inventory-health` (X9), which the next check with the application up closes. Red only when the alert cannot be posted | **change nothing** - neither drift nor credentials; the next night checks again |
-
-A report read while the application was not up is not kept or handed on (its
-uncovered elements would be the outage page's), nor is a one-page run's.
-
-When the first reading did not pass and the check found the application up,
-the verifier runs **once more** (X9: on 12 Nov 2026 a login form slow to render
-read as a failed login, and the re-run by hand was green). The summary is the
-second reading, with a note quoting what the first one found; both outputs are
-in the run's artifact.
-
-### Every section of the inventory JSON, and what to do with it
-
-| Field | What it is | Action |
-|---|---|---|
-| `url` | page path | **keep** |
-| `url_sample` | a real address for a templated `url` (`/records/{id}`) | **add** if the page is a template |
-| `components` | Jira Components that map to this page — crawler leaves it EMPTY | **fill in.** Without it Agent 2 receives the whole inventory instead of this page |
-| `page_object_file` / `page_object_class` | where the page object lives | **keep**, rename if you prefer |
-| `always` | `true` for shared chrome (navigation) | **set** on the nav page |
-| `elements` | key → selector. The inventory itself | **trim to what tests need** |
-| `elements_notes` | per-key traps — crawler leaves it EMPTY | **write this.** Highest-value field in the file |
-| `key_methods` | legacy field — no agent reads it. Agent 2 reads the real page objects by AST (`_build_sibling_page_object_context()`) instead, so a hand-written list could only drift from the code | **leave empty** |
-| `multi_match` | keys matching several elements | **verify** — measured at crawl time, confirm it is right |
-| `conditional` | elements that exist only after an interaction | **verify** |
-| `removed` | elements a change story removed, kept only because a test asserts they are gone - written by the context update at hand-over | **leave**: missing reads as expected, present again as drift; the nightly inventory update deletes the key once no test names it |
-| `planned` | elements added from the design before deployment (`scripts.plan_inventory`) | **leave**: missing reads as not live yet; the nightly inventory update takes the key off the list once the element is live |
-| `planned_page` | `true` for a page not deployed yet, with at least one `planned` element | **leave**: the page is not touched until a planned element is found, then the flag goes |
-| `async_family` | a family the app fills asynchronously | **add** where index 0 may be a loading row |
-| `errors` | validation message text | **fill** if the page has any |
-| `implementation_status` | draft marker | **delete** |
-| `title_seen` | page title at crawl time | **delete** |
-| `_selector_strategies` | which ranking tier each selector used | **delete** |
-| `_ambiguous_selectors` | crawl-time duplicates, already resolved with `nth` | **delete** |
-| `_unstable_selectors` | no durable handle — a QUALITY warning | **delete the block, keep the elements** |
-| `_fragile_selectors` | located by a structural css path | **delete the block**; fix the selectors |
-| `_third_party_elements` | ad and widget embeds | **delete block and elements** |
-| `_selectors_to_improve` | real elements on weak selectors, kept deliberately | **keep as a TODO**, or fix and delete |
-| `_unresolved_selectors` | measured ZERO at crawl time | **fix each**; the element exists, the locator does not work |
-
-### The underscore prefix means two different things
-
-This trips people up, and deleting the wrong ones costs real guidance.
-
-| Where the key sits | What `_` means | Reaches Agents 2 and 3? |
-|---|---|---|
-| **Page level** — `_selectors_to_improve`, `_third_party_elements`, `_fragile_selectors`, `_unresolved_selectors`, `_families_without_a_shared_handle`, `_unstable_selectors`, `_ambiguous_selectors`, `_selector_strategies` | a REVIEW ARTEFACT — act on it, then delete it | ❌ stripped |
-| **Top level** — `_inventory_conventions`, `_VERIFICATION_STATUS` | a note to a human | ❌ stripped |
-| **Inside `elements_notes`** — `_url`, `_naming`, `_shared`, `_test_owned` | a note about the PAGE rather than about one element | ✅ **sent, and meant to be** |
-
-Inside `elements_notes` every other key is an ELEMENT name, so the prefix is
-just saying "this one is not an element". Those notes are some of the most
-valuable content in the file — that a URL is a template and should be reached
-by clicking a link rather than by inventing an id, or that a cart is private to
-its account and therefore safe to assert on. **Keep them.**
-
-`implementation_status` and `title_seen` are review leftovers that carry no
-prefix at all, so they have to be removed by name.
-
-Only the first two rows are stripped before the prompt, so a half-curated file
-degrades to "fewer notes" rather than "actively misleading".
-
-### Selector ranking, and two traps
-
-Ranked in Playwright's own recommended order: test-id, `getByRole`,
-`getByLabel`, aria-label, placeholder, alt, title, then css `#id` / `[name=]`,
-then text, then a css path. Anchors prefer their `href`, which is exact and
-immune to markup inside the link.
-
-Two traps worth knowing, both of which produced locators that matched nothing:
-
-- **An icon-only control has no accessible name at all**, so `role=button[name=…]`
-  cannot match it. Use its id.
-- **An icon INSIDE a control poisons the name.** A CSS `::before` glyph is folded
-  into the accessible name but is invisible to `textContent`, and an icon font
-  rendering from ligature text prefixes the glyph name onto it. Elements with an
-  icon descendant are located by attribute instead.
-
-Both tools are app-neutral. `--test-attrs` selects the test-id attribute your app
-uses (the default set covers `data-test`, `data-testid`, `data-cy` and more), and
-login fields auto-detect by input type — override with `--login-url`,
-`--username-selector`, `--password-selector`, `--submit-selector`, or skip login
-entirely with `--no-login`.
+Everything about them - flags, examples, the verdicts, the nightly check and
+its summary, every field of the JSON and what to do with it, the review blocks,
+the underscore prefix, selector ranking - is in **[INVENTORY.md](./INVENTORY.md)**,
+the one place it is documented.
 
 ## The sweeper (stalled-PR backstop)
 
@@ -2790,7 +2540,7 @@ app_under_test:
 
 ### Step 2: Create `app_inventory/myshop.json`
 
-Describes the pages, selectors, and methods of your app. Use the inventory named by `app_under_test.inventory_file` in `config.yaml` as the example. The schema is documented in [REUSE_FOR_NEW_PROJECT.md → App inventory JSON schema](./REUSE_FOR_NEW_PROJECT.md). Rather than hand-writing from zero, **bootstrap a draft** with `python -m scripts.generate_inventory --crawl` (see [Inventory tooling](#inventory-tooling--the-full-sequence) above), then hand-review and fill the human-only fields (`elements_notes`, page-level `errors`, `components`).
+Describes the pages, selectors, and methods of your app. Use the inventory named by `app_under_test.inventory_file` in `config.yaml` as the example. The schema is documented in [INVENTORY.md](./INVENTORY.md). Rather than hand-writing from zero, **bootstrap a draft** with `python -m scripts.generate_inventory --crawl` (see [INVENTORY.md](./INVENTORY.md)), then hand-review and fill the human-only fields (`elements_notes`, page-level `errors`, `components`).
 
 ### Step 3: Populate `prompts/app_context/`
 
