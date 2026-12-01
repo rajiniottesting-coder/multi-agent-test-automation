@@ -64,8 +64,14 @@ _STDLIB_MODULES = frozenset(sys.stdlib_module_names)
 _REQUIREMENT_NAME_PATTERN = re.compile(r"^\s*([a-zA-Z0-9_\-\.]+)")
 
 
+# The line in requirements.txt after which every package is tooling (reports,
+# workflow lint): installed by every job, never importable by generated code.
+TOOLING_MARKER = "# @tooling-only"
+
+
 def _read_requirements(project_root: Path) -> set[str]:
-    """Parse requirements.txt and return the set of top-level package names.
+    """Parse requirements.txt and return the set of top-level package names,
+    up to the TOOLING_MARKER line.
 
     These names are normalized to lowercase + dashes-to-underscores so
     `langchain-openai` matches imports like `langchain_openai`.
@@ -80,6 +86,10 @@ def _read_requirements(project_root: Path) -> set[str]:
     pkgs: set[str] = set()
     for raw_line in req_path.read_text(encoding="utf-8").splitlines():
         line = raw_line.strip()
+        if line.startswith(TOOLING_MARKER):
+            # Below it: the reports and lint tooling the one requirements file
+            # also carries - never something a generated test imports.
+            break
         if not line or line.startswith("#"):
             continue
         # Skip pip directives like `-r other.txt`, `--index-url`, etc.

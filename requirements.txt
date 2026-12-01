@@ -1,6 +1,8 @@
 # ╔══════════════════════════════════════════════════════════════════════════╗
 # ║          Multi-Agent Test Automation — Python Dependencies               ║
 # ║  Each section explains WHY the package is needed, not just what it is.   ║
+# ║  The ONE requirements file: every job installs it                        ║
+# ║  (pip install -r requirements.txt).                                      ║
 # ╚══════════════════════════════════════════════════════════════════════════╝
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -140,3 +142,43 @@ pyyaml>=6.0
 #
 # If any of these break, we can pin them explicitly.
 # ─────────────────────────────────────────────────────────────────────────────
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+# @tooling-only - everything below is tooling, never a test dependency.
+# validators/import_validator.py stops reading at this line, so generated test
+# code may not import these packages (they are not what a test drives the
+# application with). Formerly requirements-reports.txt and
+# requirements-unit-tests.txt, merged here so there is one file.
+# ═════════════════════════════════════════════════════════════════════════════
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 📊 REPORTS - the PDF management summary and its charts
+# Used by the Reports workflow (.github/workflows/reports.yml), by Agent 5's
+# trend chart on the story's report (RP10; without Matplotlib the report is
+# posted unchanged), and by the unit tests of both (test_reporting,
+# test_ai_metrics, test_sprint_summary_and_trend).
+# ─────────────────────────────────────────────────────────────────────────────
+
+# ReportLab - writes the PDF management summary (scripts/build_site.py).
+reportlab==5.0.1
+
+# Matplotlib - draws the trend chart embedded in the PDF and on the story's
+# report. The web dashboard uses Plotly from a CDN instead, so nothing extra
+# is installed for it.
+matplotlib==3.11.2
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 🧹 WORKFLOW LINT - for the framework's unit tests
+# Agent 4's unit gate refuses an unexplained skip (tests/unit/conftest.py): a
+# test that never runs in CI tests nothing, so what the tests need is installed.
+# ─────────────────────────────────────────────────────────────────────────────
+
+# actionlint - checks every workflow file (test_workflow_injection) - and
+# shellcheck, which actionlint runs on every workflow's shell scripts. Pinned
+# here, not taken from whatever the runner image ships: the lint must mean the
+# same in CI and on a laptop (14 Nov 2026: the runner's shellcheck found eight
+# issues a run without it never saw).
+actionlint-py==1.7.7.24
+shellcheck-py==0.10.0.1
