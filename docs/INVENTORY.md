@@ -555,6 +555,7 @@ It reads the application as the tests use it:
 | unreachable | a page that does not load is printed with its reason (`[page] not read - HTTP 404`, or `navigation failed: TimeoutError`) and listed as *gone (not found)* - a 404 or 410 - or *not read just now* (a timeout, a refusal, a server error). Only a gone page seeds Agent 0's drift analysis; a page not read just now is reported, and read again the next night |
 | invalid | a selector the browser rejects reads `INVALID`, never stale - a stale key is proposed for removal, an invalid one needs fixing |
 | ambiguous | each `AMBIG` line lists what it matched, and a `fix:` line when the exact `text="..."` form matches one |
+| read again | under `--compare`, a page with uncovered elements is loaded a second time and given up to 15 s, as the first reading is, to render and show each missing element. A new element gone on that load is printed `TRANSIENT`, kept out of `new_elements` and listed under `new_element_declarations.<page>.transient`: never proposed, healed from or hinted (L59). A second load that fails, lands elsewhere or does not render judges nothing |
 
 Exit codes: `0` clean; `1` under `--fail-on-breakage` when something would break
 a test (stale, ambiguous, invalid or returned selectors, a page unreachable or
