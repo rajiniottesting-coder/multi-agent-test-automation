@@ -303,7 +303,8 @@ GONE_LABEL = "element not on the live page"
 
 def lived_diagnosis(keys) -> "Diagnosis":
     """The diagnosis of a failure whose element the heal read live and found
-    matching nothing on its page, with no live element confirmed as it. It
+    matching nothing on its page, with no live element found for it (one found
+    but not used is not `gone`: the live check line says why). It
     replaces a guess from the error text ("probably the wrong page"): the page
     was read, and the element is not on it under that selector."""
     from core.failure_diagnosis import Diagnosis
@@ -311,12 +312,11 @@ def lived_diagnosis(keys) -> "Diagnosis":
     return Diagnosis(
         GONE_LABEL,
         f"Read live after the failure: the inventory selector of {names} matches nothing on "
-        "its page, and no element there was confirmed as it. The element is gone, or changed "
-        "past recognition - not a page the test failed to reach.",
+        "its page, and no live element there was found for it. The element is gone, or "
+        "changed past recognition - not a page the test failed to reach.",
         "Open the page. If the application removed or replaced the element on purpose, a "
-        "change story updates the test case and the inventory; if a person closed a heal pull "
-        "request for it, that was their judgement it is a different element; otherwise this "
-        "is a defect in the application.")
+        "change story updates the test case and the inventory; otherwise this is a defect "
+        "in the application.")
 
 
 def _diagnosis(case):

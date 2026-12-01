@@ -1956,7 +1956,9 @@ reading each branch's inventory) are not healed again and count as fixed.
 reaches fixed. `reports/heal.json` -> `triage_failures --reports-dir` ->
 `defects.triage(healed=...)`, which skips raising or updating a defect for
 those tests. `assess` also returns `gone` ({test: [page.key]} - a stale key no
-live element was confirmed as), written to heal.json beside `not_healed`;
+live element was found for; one found but not used - `declined`, from `fits`,
+a closed heal or `apply` - is named in `not_healed` with its reason instead),
+written to heal.json beside `not_healed`;
 `read_findings` -> `defects.triage(live=...)` puts the finding on the test's
 defect (`live_check`, dropped on a run without one) and replaces the diagnosis
 with `lived_diagnosis` (`GONE_LABEL`) for a `gone` test.

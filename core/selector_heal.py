@@ -213,11 +213,16 @@ def healed_tests(reached: dict, stale: set, fixed: dict, checked=None) -> tuple:
     return healed, not_healed
 
 
-def assess(reached: dict, stale: set, fixed: dict, checked=None) -> tuple:
+def assess(reached: dict, stale: set, fixed: dict, checked=None,
+           declined: dict | None = None) -> tuple:
     """healed_tests' answer and, third, {test: [page.key]} - the keys of each
     not-healed test whose selector matches nothing on its page, read live, and
-    that no live element was confirmed as: what the triage's defect says was
-    found (`gone` in reports/heal.json)."""
+    for which no live element was found: what the triage's defect says was
+    found (`gone` in reports/heal.json). A key whose live element WAS found but
+    not used (`declined`: {(page, key): why} - a person closed its heal, a
+    family rule, a selector another key uses) is not gone: its reason is the
+    finding instead."""
+    declined = declined or {}
     healed, not_healed, gone = {}, {}, {}
     for test, keys in reached.items():
         unread = sorted({p for p, _k in keys} - set(checked)) if checked is not None else []
@@ -228,10 +233,14 @@ def assess(reached: dict, stale: set, fixed: dict, checked=None) -> tuple:
         if not hit:
             not_healed[test] = "every inventory key it reaches matches on the live page"
             continue
-        missing = [f"{p}.{k}" for p, k in hit if (p, k) not in fixed]
+        missing = [(p, k) for p, k in hit if (p, k) not in fixed]
         if missing:
-            not_healed[test] = f"no live element found for {', '.join(missing)}"
-            gone[test] = missing
+            none = [f"{p}.{k}" for p, k in missing if (p, k) not in declined]
+            parts = [f"no live element found for {', '.join(none)}"] if none else []
+            parts += [f"{p}.{k}: {declined[(p, k)]}" for p, k in missing if (p, k) in declined]
+            not_healed[test] = "; ".join(parts)
+            if none:
+                gone[test] = none
             continue
         healed[test] = [f"{p}.{k}" for p, k in hit]
     return healed, not_healed, gone
