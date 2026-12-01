@@ -83,7 +83,6 @@ and a model call is made only when a name match cannot decide.
 | ID | Item | Today (gap) | Priority | Cost | Was | Status |
 |---|---|---|---|---|---|---|
 | PW1 | Explore a page missing from the inventory live (Playwright CLI) and propose its inventory entry, instead of refusing the story | A story needing an unknown page is refused until a person adds the page | P2 | B | | Done (#527) |
-| PW2 | Heal step before raising a defect: when a failure looks like a changed selector, check the live page (Playwright CLI) and propose the corrected selector in a PR | Raised as a defect, or found by the nightly inventory check | P2 | B | | Done (#527) |
 
 ### Rollout
 
@@ -105,7 +104,7 @@ Group B, batch B1 (14 Nov 2026, #491): R1-R5, D1, D2, D4, D5, X5 - all
 proven live the same day with #492, #497, #498 and #500 (removed above).
 Group B, batch B2 (14 Nov 2026, #502): RP5, X1, D6, X4 - all proven live the
 same day with #504, #506 and #508 (removed above).
-B3 (PW1, PW2) built on 17 Nov 2026 (#527); the live run found and fixed five gaps (#528-#530, #532, #536) and proved the rest the same day (#537): a missing page explored and proposed (#531), Agent 2 started again on merge, two changed selectors healed in one pull request (#534) with no defect raised. Their last checks (E246, E254, E255) wait for events.
+B3 (PW1, PW2) built on 17 Nov 2026 (#527); the live run found and fixed five gaps (#528-#530, #532, #536) and proved the rest the same day (#537): a missing page explored and proposed (#531), Agent 2 started again on merge, two changed selectors healed in one pull request (#534) with no defect raised. PW2's last checks proven 1 Dec with throw-away window V (#556, #560): a key no live element matches got a defect, not a heal (E255), and the nightly update left a healed element to its open heal pull request (E254) - PW2 proven in full and removed (#561). PW1's last checks (E246, E257, E270) wait for events.
 S1 built on 17 Nov 2026 (#540): Agent 2's gate and repair, the plan's path rule, Agent 4's check before the browser run, and BasePage's navigation and upload guards; E258 proven live the same day with throw-away #541 (and the run summary's explanation of a refusal, #542, E261); E259 proven by the D3 check's Agent 2 run (#545, 17 Nov); E260's nightly half by the scheduled Agent 4 run of 18 Nov (26/26, no host refused) - S1 proven in full and removed (#554). P1 and P3 on hold (owner).
 C3 and D3 built together on 17 Nov 2026 (#543) and proven live the same day with throw-away bugs (#544 fixed the one gap found: EXP refs unread by the coverage check; evidence #548): D3's prompt change was the first one C3 replayed.
 C4 added on 15 Nov 2026 at the owner's request (old stories showed "not mapped";
