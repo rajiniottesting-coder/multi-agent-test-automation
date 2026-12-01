@@ -642,3 +642,24 @@ def test_an_unreadable_proposal_list_opens_no_duplicate():
     with pytest.raises(RuntimeError):
         _refresh(host, _change())
     assert host.log == [], "nothing created while the open proposals are unknown"
+
+
+def test_a_refusal_is_printed_with_its_reason_when_no_pull_request_opens(script_env, capsys,
+                                                                         monkeypatch):
+    """Found live 1 Dec 2026 (Agent 0 run 46570514211): the nightly update refused
+    the element an open heal pull request gives a stale key - right - but with
+    nothing else to change it opened no pull request, and its log said only
+    "refused 1": the reason was shown nowhere."""
+    run, state = script_env
+    state["settings"]["shadow_mode"] = True          # writes nothing: no pull request
+    state["host"] = FakeHost()
+    monkeypatch.setattr(iu, "claims_in_open_prs", lambda *a, **k: {
+        ("account", "save_button"): {"url": "https://host.example/pr/9",
+                                     "selector": "[data-qa='save']"}})
+    drift = _fresh(new={"account": {"save_changes": "[data-qa='save']"}})
+    assert run(drift) == 0
+    out = capsys.readouterr().out
+    assert "refused 1" in out
+    assert ("  refused: account.save_changes ([data-qa='save']) - a selector-heal pull "
+            "request gives this element to account.save_button (https://host.example/pr/9)"
+            ) in out
