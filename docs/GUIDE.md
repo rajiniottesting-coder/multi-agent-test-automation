@@ -25,51 +25,17 @@ Everything you need to operate, configure, extend, and onboard new apps to this 
 
 ## Architecture
 
-```mermaid
-flowchart TB
-    Change["📋 Change story<br/>label: impact-check"]
-    A0["🤖 Agent 0: Impact Analyst"]
-    H0{{"🛑 Human: Impact Review<br/>approve / reject / retire"}}
-    Story["📋 Story<br/>label: ai-ready"]
-    A1["🤖 Agent 1: Test Designer"]
-    H1{{"🛑 Human: approve test cases<br/>label: human-approved"}}
-    A2["🤖 Agent 2: Coder"]
-    PR["🔀 GitHub PR<br/>label: ai-coded"]
-    A3["🤖 Agent 3: Reviewer"]
-    A4["🤖 Agent 4: Runner"]
-    A5["🤖 Agent 5: Reporter<br/>label: tests-run"]
-    H2{{"🛑 Human: review + merge"}}
-    Done["✅ Story Done"]
-
-    Change --> A0
-    A0 -->|"Impact Review<br/>+ impact-proposed"| H0
-    H0 -->|"hand-over:<br/>ai-ready"| A1
-    Story --> A1
-    A1 -->|"Test cases<br/>+ ai-processed"| H1
-    H1 --> A2
-    A2 --> PR
-    PR --> A3
-    PR --> A4
-    A4 -->|"junit.xml"| A5
-    A3 --> H2
-    A5 --> H2
-    H2 --> Done
-
-    H0 -.->|"hand-over:<br/>context-update PR"| CTX["🔀 Context-update PR<br/>merge after deployment"]
-    PR -.->|"pages/ or app_inventory/ changed:<br/>affected tests on the PR"| A0
-    H2 -.->|"change story closed unmerged:<br/>reconcile undoes the revisions"| A0
-
-    classDef agent fill:#4a90e2,stroke:#2c5aa0,color:#fff
-    classDef human fill:#f5a623,stroke:#b07415,color:#fff
-    class A0,A1,A2,A3,A4,A5 agent
-    class H0,H1,H2 human
-```
+The high-level pipeline diagram (change story → Agents 0-5 → the human
+checkpoints → Done) is in the README's
+[Architecture](../README.md#%EF%B8%8F-architecture) section - one copy, so it
+cannot drift. The detailed views are in [Diagram reference](#diagram-reference)
+at the end of this guide.
 
 Agents 3 and 4 run on the pull request as soon as it opens — not after the
 merge (Agent 4's browser run first waits its turn behind earlier PRs'). Agent 5 is a second job in Agent 4's workflow. Only a human merge moves
 the story to Done.
 
-For more diagrams — component view, Agent 2 sequence, and the labels-as-state-machine — see the "Architecture diagrams" section at the end of this guide.
+For more diagrams — component view, Agent 2 sequence, and the labels-as-state-machine — see [Diagram reference](#diagram-reference) at the end of this guide.
 
 ### Key principles
 
@@ -2980,9 +2946,9 @@ the next one.
 
 ## Diagram reference
 
-The four diagrams below are the detailed views. The high-level one is in
-[Architecture](#architecture) near the top of this file — this section is
-deliberately separate so the overview stays short.
+The four diagrams below are the detailed views. The high-level one is in the
+README's [Architecture](../README.md#%EF%B8%8F-architecture) section — kept
+there once, so the overview stays short and cannot drift.
 
 These render natively on GitHub in the browser, which is the most reliable way
 to read them. In VS Code they need the **Markdown Preview Mermaid Support**
@@ -3251,9 +3217,8 @@ stateDiagram-v2
 2. Preview on [mermaid.live](https://mermaid.live) to verify rendering
 3. GitHub renders Mermaid natively in `.md` files — no extra build step
 
-If you change the high-level pipeline, update the overview in both
-`README.md` (Architecture) and this guide's [Architecture](#architecture), plus
-the detailed views here.
+If you change the high-level pipeline, update the overview in `README.md`
+(Architecture) - its one copy - plus the detailed views here.
 
 ---
 
