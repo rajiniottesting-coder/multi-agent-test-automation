@@ -107,6 +107,28 @@ def test_third_party_embed_is_left_out():
     assert out == {}
 
 
+def test_a_repeated_group_of_third_party_links_is_left_out_as_a_family():
+    """Found live (1 Dec 2026): ad links collapse into one family (`links`) and
+    the collapse renamed them, so the third-party mark - kept by name - was lost
+    and the family was reported as the application's. The mark now travels
+    with the family."""
+    ads = [_desc("a", {"href": f"https://ads.example/{i}"}, text=f"Offer {i}",
+                 thirdParty=True, cssPath=f"#slot > div > a:nth-of-type({i})")
+           for i in range(1, 6)]
+    ads += [_desc("a", {}, thirdParty=True, cssPath=f"#slot > div > a:nth-of-type({i})")
+            for i in range(6, 9)]
+    real = _desc("button", {"id": "save"}, text="Save")
+    entry = introspect.uncovered_entry(URL, "Page", ads + [real])
+    assert list(entry["elements"]) == ["save_button"]
+    assert entry["multi_match"] == []
+
+
+def test_a_family_of_the_applications_own_elements_is_still_reported():
+    rows = [_desc("a", {}, cssPath=f"#list > div > a:nth-of-type({i})") for i in range(1, 6)]
+    entry = introspect.uncovered_entry(URL, "Page", rows)
+    assert entry["elements"], "the application's own repeated links stay"
+
+
 def test_empty_page_reports_nothing():
     assert introspect.uncovered_elements(URL, "Page", []) == {}
 
