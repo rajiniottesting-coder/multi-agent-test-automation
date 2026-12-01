@@ -45,3 +45,4 @@ def assert_still_on_home(home_page):
     assert home_page.is_loaded(), "Expected to stay on the home page"
 
 # throw-away (E278): a comment so this pull request runs the newsletter tests
+# second run (E278): the report after this one carries the trend chart
