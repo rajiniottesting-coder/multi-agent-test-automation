@@ -84,6 +84,10 @@ class HomePage(BasePage):
         self.wait_visible(self.sel("subscribe_success"))
         return self.get_text(self.sel("subscribe_success"))
 
+    def wait_for_promo_video_player(self) -> None:
+        """Wait until the promotional video player is showing. WAITS."""
+        self.wait_visible(self.sel("promo_video_player"))
+
     def has_subscription_success(self) -> bool:
         """True once the subscription success message is showing. WAITS.
 
