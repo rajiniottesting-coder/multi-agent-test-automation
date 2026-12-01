@@ -6454,6 +6454,12 @@ def main():
                 # F-24. A story over its budget is held (labelled) and needs a
                 # person - red once; the next scan no longer selects it. A day
                 # over its budget stops the scan: the rest wait for tomorrow.
+                # Preflight: a story today's budget cannot cover waits for
+                # tomorrow (not red); the next one may still fit.
+                if getattr(stop, "waits", False):
+                    logger.warning(f"{story['key']} ({mode}): {stop}")
+                    deferred.append((mode, story, "it waits for tomorrow's model budget"))
+                    continue
                 logger.error(f"{story['key']} ({mode}): {stop}")
                 if not stop.stops_the_run:
                     results.append({"story_id": story["key"], "status": "failed",
@@ -6499,9 +6505,10 @@ def main():
     except SystemExit:
         raise               # our own exit(1) above - not an unexpected error
     except BudgetExceeded as stop:
-        # --story mode (a scan handles it per story above).
+        # --story mode (a scan handles it per story above). Waiting for
+        # tomorrow's budget is not a failure: the story says why.
         logger.error(f"[BUDGET] {stop}")
-        sys.exit(1)
+        sys.exit(0 if getattr(stop, "waits", False) else 1)
     except Exception as e:
         logger.error(f"Agent 2 failed: {type(e).__name__}: {e}", exc_info=True)
         sys.exit(1)

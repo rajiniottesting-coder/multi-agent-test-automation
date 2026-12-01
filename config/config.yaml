@@ -388,6 +388,31 @@ budget:
   warn_at: 0.5
   timezone: "UTC"
   hold_label: "budget-hold"
+  # Preflight (core/spend_budget.py): before Agent 1 drafts a story's test
+  # cases and before Agent 2 codes it, the run's cost - and the rest of the
+  # story's pipeline - is estimated and compared with what is left:
+  #   story  the step and every later one (Agent 2, Agent 3, Agent 5) must fit
+  #          what is left of the story's budget, or the story is not started:
+  #          it is held (hold_label) with one `[budget:preflight]` comment
+  #          saying the estimate, what is left and what to raise;
+  #   day    the step must fit what is left of today's budget, or it waits for
+  #          tomorrow (not held, not red): one comment a day on the story and
+  #          one pipeline health alert.
+  # The estimate of each step is the 75th percentile of its last
+  # `preflight_samples` successful runs (recorded on the pipeline health
+  # issue), or `estimates_usd` until `preflight_min_samples` runs exist.
+  # Defaults from the spend of 3 Nov - 1 Dec 2026: Agent 1 ~$0.09, Agent 2's
+  # first coding ~$0.84-1.10, a review ~$0.13-0.18, a report ~$0.01.
+  preflight: true
+  preflight_samples: 20
+  preflight_min_samples: 3
+  estimates_usd:
+    agent1: 0.15
+    agent2_initial: 1.10
+    agent2_regenerate: 1.10
+    agent2_update: 0.80
+    agent3: 0.20
+    agent5: 0.02
 
 app_under_test:
   name: "Automation Exercise"
@@ -395,7 +420,7 @@ app_under_test:
 
   # Page inventory: a JSON file describing pages, selectors, methods.
   # See app_inventory/automationexercise.json as the canonical example. The
-  # JSON shape is documented in docs/REUSE_FOR_NEW_PROJECT.md ("App inventory JSON schema").
+  # JSON shape is documented in docs/INVENTORY.md.
   inventory_file: "app_inventory/automationexercise.json"
 
   # The application health check (core/app_probe.py): pages the application
