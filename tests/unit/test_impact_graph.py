@@ -261,6 +261,10 @@ def test_this_repository_builds_without_unparseable_files():
                       for f in (ROOT / "features").glob("*.feature"))
     assert len(g.scenarios) == n_scenarios
     assert all(s.elements for s in g.scenarios), "a scenario reaches no element"
+    # Every step the tests run is read: pytest-bdd resolves them all, so a step
+    # the graph cannot match is the graph misreading it (a wrapped pattern),
+    # and that scenario's elements are silently missing.
+    assert not [x for x in g.gaps if x.kind == "no_step_definition"]
 
 
 def test_the_graph_uses_the_gates_step_matcher(repo, monkeypatch):
@@ -270,3 +274,57 @@ def test_the_graph_uses_the_gates_step_matcher(repo, monkeypatch):
     monkeypatch.setattr(ga, "_phrase_matches", lambda *a, **k: False)
     g = build_impact_graph(repo, inventory_file="inv.json")
     assert all(not s.step_definitions for s in g.scenarios)
+
+
+def test_a_step_pattern_wrapped_over_several_literals_reaches_its_elements(tmp_path):
+    """Found live 1 Dec 2026 (main run 46587830968): a step whose parsers.re
+    pattern was wrapped over three string literals - Python's usual way to wrap
+    a long line - was read from its decorator's source alone, which does not
+    parse, so only the first literal was kept and the step matched nothing. Its
+    page method's elements were missing from both scenarios using it: the
+    selector heal judged a stale input "every key matches", and Agent 0's impact
+    of a change to those inputs left the scenarios out."""
+    _w(tmp_path, "inv.json", json.dumps({"pages": {
+        "form": {"components": ["Form"], "elements": {"name_input": {}, "subject_input": {},
+                                                       "send": {}}}}}))
+    _w(tmp_path, "pages/base_page.py", '''
+        class BasePage:
+            INVENTORY_PAGE = None
+            def sel(self, key): return key
+            def fill(self, locator, value): self.page.fill(locator, value)
+    ''')
+    _w(tmp_path, "pages/form_page.py", '''
+        from pages.base_page import BasePage
+        class FormPage(BasePage):
+            INVENTORY_PAGE = "form"
+            def fill_form(self, name, subject):
+                self.fill(self.sel("name_input"), name)
+                self.fill(self.sel("subject_input"), subject)
+            def send(self):
+                self.page.click(self.sel("send"))
+    ''')
+    _w(tmp_path, "features/form.feature", '''
+        Feature: Form
+
+          Scenario: Fill and send
+            When I fill the form with name "Ann", subject "Hi" and send it
+    ''')
+    _w(tmp_path, "tests/step_defs/test_form.py", '''
+        from pytest_bdd import when, parsers
+        @when(parsers.re(
+            r'I fill the form with name "(?P<name>[^"]*)", '
+            r'subject "(?P<subject>[^"]*)" '
+            r'and send it'
+        ))
+        def fill_and_send(form_page, name, subject):
+            form_page.fill_form(name, subject)
+            form_page.send()
+    ''')
+    g = build_impact_graph(tmp_path, inventory_file="inv.json")
+    assert g.gaps == []
+    (step,) = g.step_definitions
+    assert step.phrase == ('I fill the form with name "(?P<name>[^"]*)", '
+                           'subject "(?P<subject>[^"]*)" and send it')
+    (s,) = g.scenarios
+    assert sorted(s.elements) == [("form", "name_input"), ("form", "send"),
+                                  ("form", "subject_input")]
