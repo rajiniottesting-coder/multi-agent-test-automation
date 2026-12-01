@@ -719,6 +719,16 @@ def split_unnameable(elements: dict, keep: set = frozenset()) -> tuple:
     return named, unnameable
 
 
+def _with_members_flags(entry: dict, members: list, elements: dict) -> dict:
+    """`entry` (a family built from `members`) marked third-party when any
+    member was. A collapse renames its members, so a flag kept by name was
+    lost: a group of ad links became a `links` family read as the application
+    (found live on 1 Dec 2026). The flag travels on the entry instead."""
+    if any((elements.get(m) or {}).get("third_party") for m in members):
+        return {**entry, "third_party": True}
+    return entry
+
+
 def collapse_structural_siblings(elements: dict, min_family: int = _MIN_COLLAPSE
                                  ) -> tuple:
     """Collapse N siblings of one repeated widget into a single family key.
@@ -803,9 +813,10 @@ def collapse_structural_siblings(elements: dict, min_family: int = _MIN_COLLAPSE
 
         for m in members:
             out.pop(m, None)
-        out[key] = {"selector": handle, "strategy": "structural-family",
-                    "framed": first.get("framed", False),
-                    "reveals": first.get("reveals")}
+        out[key] = _with_members_flags(
+            {"selector": handle, "strategy": "structural-family",
+             "framed": first.get("framed", False), "reveals": first.get("reveals")},
+            members, elements)
         families.append(key)
         report[key] = {
             "count": len(members),
@@ -866,10 +877,11 @@ def collapse_indexed_families(elements: dict[str, dict],
         family_name = _plural(stem)
         if len(bases) == 1:
             base = bases.pop()
-            out[family_name] = {**entry, "selector": base}
+            out[family_name] = _with_members_flags({**entry, "selector": base},
+                                                   members, elements)
             families.append(family_name)
         else:
-            out[family_name] = dict(entry)
+            out[family_name] = _with_members_flags(dict(entry), members, elements)
             families.append(family_name)
             needs_handle.append(family_name)
 
@@ -918,11 +930,11 @@ def collapse_repeated_families(elements: dict[str, dict], min_family: int = 2,
                 prefix = "-".join(prefix_segs)
                 attr = attr_by_elem[members[0]]
                 fam_name = f"{_slug_to_name(prefix)}_buttons"
-                out[fam_name] = {
+                out[fam_name] = _with_members_flags({
                     "selector": f"[{attr}^='{prefix}-']",
                     "strategy": f"{attr}-prefix",
                     "family_members_seen": sorted(val_by_elem[m] for m in members),
-                }
+                }, members, elements)
                 continue
         for m in members:                        # too small / no shared prefix
             out[m] = elements[m]
@@ -1033,7 +1045,6 @@ def build_page_entry(url: str, title: str, descriptors: list[dict],
     elements: dict[str, dict] = {}
     used: set[str] = set()
     hidden_names: set[str] = set()
-    third_party_names: set[str] = set()
 
     for d in descriptors:
         tag = (d.get("tag") or "").lower()
@@ -1074,10 +1085,9 @@ def build_page_entry(url: str, title: str, descriptors: list[dict],
         used.add(final)
         if not is_visible:
             hidden_names.add(final)
-        if d.get("thirdParty") or in_ad_frame:
-            third_party_names.add(final)
         elements[final] = {"selector": selector, "strategy": strategy,
-                           "framed": bool(frame_sel), "reveals": reason}
+                           "framed": bool(frame_sel), "reveals": reason,
+                           "third_party": bool(d.get("thirdParty") or in_ad_frame)}
 
     elements = collapse_repeated_families(elements, test_attrs=test_attrs)
 
@@ -1094,6 +1104,8 @@ def build_page_entry(url: str, title: str, descriptors: list[dict],
     # and distinct stems, and fifty table rows arrive as fifty unrelated keys.
     elements, _struct_families, _collapsed, _unhandled = \
         collapse_structural_siblings(elements)
+    # After every collapse: a family of third-party members is third-party.
+    third_party_names = {n for n, e in elements.items() if e.get("third_party")}
     _measured_families = list(_measured_families) + _struct_families
 
     # NOTE: built AFTER disambiguation below so the nth= suffixes are included.
@@ -1525,6 +1537,18 @@ def shared_descriptors(descriptors: list[dict]) -> list[dict]:
         out.append({**d, "attrs": {k: v for k, v in attrs.items() if k != SHARED_ATTR},
                     "_covered_by": attrs[SHARED_ATTR]})
     return out
+
+
+def gone_on_reread(elements: dict[str, str], counts: dict[str, int]) -> dict[str, str]:
+    """The new elements a second reading of the same page no longer finds.
+
+    An element that is there on one load and not on the next is not part of
+    the page: an ad or widget slot whose content rotates per impression, a
+    promotion, a notice shown once. Proposed for the inventory it is stale by
+    the next night - and a different page catches it then - so the update
+    lists it and never adds it. Only a count of 0 says "gone": a selector the
+    browser rejects (INVALID) or one not counted is kept for the usual checks."""
+    return {name: sel for name, sel in elements.items() if counts.get(sel) == 0}
 
 
 def uncovered_entry(url: str, title: str, descriptors: list[dict],

@@ -126,6 +126,7 @@ class InventoryUpdate:
     over_cap: list = field(default_factory=list)      # {page, element, selector}
     refused: list = field(default_factory=list)       # {page, element, selector, refused}
     fragile: list = field(default_factory=list)       # {page, element, selector}
+    transient: list = field(default_factory=list)     # {page, element, selector}: gone on a second load
     held_pages: list = field(default_factory=list)    # {page, stale, total}
     retired: list = field(default_factory=list)       # {page, element, selector}: declared removed, unused
     reappeared: list = field(default_factory=list)    # {page, element, selector, matches}
@@ -448,6 +449,12 @@ def build_update(drift: dict, inventory: dict, used: set, *,
                        for e, r in sorted((declared.get("shared") or {}).items())]
         unstable = set(declared.get("unstable") or [])
         new = dict(new_by_page.get(name) or {})
+        # Gone when the crawl read the page again (L59): rotating content such
+        # as an ad slot. The crawl already leaves it out of new_elements; it is
+        # listed here, and never added even from a report that still has it.
+        for element, selector in sorted((declared.get("transient") or {}).items()):
+            new.pop(element, None)
+            upd.transient.append({"page": name, "element": element, "selector": selector})
         for element in sorted(set(new) & unstable):
             upd.fragile.append({"page": name, "element": element, "selector": new.pop(element)})
 
@@ -625,6 +632,11 @@ def render_body(upd: InventoryUpdate, inventory_path: str, digest: str,
                     "fallback), one member of a repeated widget pinned by `>> nth=`, or "
                     "an element hidden when crawled. Add a test-id in the application, "
                     "declare a family, or write the entry by hand.")
+    lines += _table("Not added - gone when the page was read again", upd.transient, [el, sel],
+                    "Each was on the page once and not on a second load of it a moment "
+                    "later - content that rotates per visit, such as an ad or widget slot. "
+                    "Added, it would be stale by the next night. If it is part of the "
+                    "application and only slow, write the entry by hand.")
     lines += _table("Not added - already covered on another page", upd.shared,
                     [el, sel, ("Covered by", lambda r: f"`{r['covered_by']}`")],
                     "The same live element is already in the inventory under another page's "
