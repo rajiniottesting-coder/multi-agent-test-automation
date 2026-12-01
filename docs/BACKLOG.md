@@ -51,7 +51,6 @@ before a real project; P2 and P3 before a wider rollout.
 |---|---|---|---|---|---|---|
 | X2 | Per-run test data (accounts and fixtures seeded per run or worker), then parallel execution; browser turn-taking becomes optional | Shared accounts, one test at a time | P3 | C | N7, F-27 | Open |
 | X3 | Environment profiles in config (base URL and credentials per environment) and an optional browser matrix in Agent 4 | One base URL, Chromium only | P3 | C | N8, F-28 | Open |
-| X11 | Budget preflight: before Agent 1 drafts and Agent 2 codes, estimate the step and the rest of the story from recent runs and start it only if it fits what is left; otherwise hold the story (its budget) or let it wait for tomorrow (the day's), and say so on the story; `scripts.budget_estimate` answers the same question for a person | A story ran out of budget in the middle of Agent 2's work (stopped at the model call that crossed the limit), and a person learned it only from the hold | P2 | A | | Done (#578) |
 
 ### Operations
 
@@ -123,6 +122,12 @@ X9 (Inventory Health probes the application and retries once) proven in full on 
 up (Inventory Health 46594206755), and an application not up raising the
 app-unavailable alert instead of a red run, closed by the next run with it up
 (46607989319, 46608728360) - removed (#577).
+X11 (budget preflight, #578) added on 1 Dec 2026 at the owner's request and proven
+live the same day on a throw-away story: a story whose rest did not fit its budget
+held with the estimate and what to raise, started once raised; a day short of
+budget made it wait (green, one comment, one alert); the estimate CLI and the run
+cost record - removed (#582). Its housekeeping (#581: past days' preflight alerts
+close, run-cost samples bounded) waits for E284.
 D7 and D10 are proven live (#481, removed above). On 14 Nov 2026 RP6, RP8,
 RP11, RP12, RP13, D9 and X8 were proven live too (#490, removed above); D8
 waits for its tracker-component check (the project has no components).
