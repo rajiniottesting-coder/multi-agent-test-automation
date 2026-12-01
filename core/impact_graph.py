@@ -306,7 +306,7 @@ def _page_fixtures(root: Path, by_class: dict) -> dict:
 def _read_step_module(path: Path, root: Path, fixtures: dict,
                       graph: ImpactGraph) -> list:
     """Step definitions in one module, each with the page methods it calls."""
-    from validators.gherkin_analyzer import _extract_decorator_phrases
+    from validators.gherkin_analyzer import step_functions
     from validators.method_resolution_validator import (
         _extract_method_calls_on_fixtures, _parse_fixtures)
 
@@ -320,21 +320,27 @@ def _read_step_module(path: Path, root: Path, fixtures: dict,
 
     local = dict(fixtures)
     local.update(_parse_fixtures(source))          # @pytest.fixture -> SomePage(...)
+    # The decorators as Python reads the whole module (gherkin_analyzer's own
+    # reader): a pattern wrapped over several string literals is one phrase.
+    # Each decorator used to be re-read from its own source snippet, which does
+    # not parse alone, so the fallback patterns kept only the first literal - the
+    # step matched nothing, and its page methods and elements were missing from
+    # every scenario using it (Agent 0's impact, the selector heal).
+    # Module-level functions only, as before (the reader parses its own tree).
+    top = {(fn.name, fn.lineno) for fn in tree.body
+           if isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef))}
     out = []
-    for fn in tree.body:
-        if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
+    calls_of: dict = {}
+    for kind, phrase, parser_type, fn in step_functions(source) or []:
+        where = (fn.name, fn.lineno)
+        if where not in top or kind not in _STEP_DECORATORS:
             continue
-        fn_src = ast.get_source_segment(source, fn) or ""
-        calls = frozenset(
-            (local[var], method)
-            for var, method, _line in _extract_method_calls_on_fixtures(fn_src, set(local))
-        )
-        for dec in fn.decorator_list:
-            dec_src = ast.get_source_segment(source, dec) or ""
-            for kind, phrase, parser_type in _extract_decorator_phrases("@" + dec_src):
-                if kind in _STEP_DECORATORS:
-                    out.append(StepDefinition(rel, fn.name, kind, phrase,
-                                              parser_type, calls))
+        if where not in calls_of:
+            fn_src = ast.get_source_segment(source, fn) or ""
+            calls_of[where] = frozenset(
+                (local[var], method)
+                for var, method, _line in _extract_method_calls_on_fixtures(fn_src, set(local)))
+        out.append(StepDefinition(rel, fn.name, kind, phrase, parser_type, calls_of[where]))
     return out
 
 
