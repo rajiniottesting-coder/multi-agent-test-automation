@@ -81,7 +81,7 @@ class HomePage(BasePage):
         Call this only when success IS expected — it waits for the message to
         render in place after subscribing.
         """
-        self.wait_visible(self.sel("subscribe_confirmation"))
+        self.wait_visible(self.sel("subscribe_success"))
         return self.get_text(self.sel("subscribe_success"))
 
     def has_subscription_success(self) -> bool:
