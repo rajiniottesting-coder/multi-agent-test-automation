@@ -1959,7 +1959,8 @@ those tests. `assess` also returns `gone` ({test: [page.key]} - a stale key no
 live element was confirmed as), written to heal.json beside `not_healed`;
 `read_findings` -> `defects.triage(live=...)` puts the finding on the test's
 defect (`live_check`, dropped on a run without one) and replaces the diagnosis
-with `lived_diagnosis` (`GONE_LABEL`) for a `gone` test. `build_update(pending=...)` keeps such a key in the nightly
+with `lived_diagnosis` (`GONE_LABEL`) for a `gone` test.
+`propose_inventory_update` prints every refused row with its reason. `build_update(pending=...)` keeps such a key in the nightly
 update.
 
 **D3 - a production bug gets a regression test (`core/bug_flow.py`).**
