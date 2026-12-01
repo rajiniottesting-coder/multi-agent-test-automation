@@ -406,8 +406,11 @@ def test_every_output_value_resolves_correctly(output_value, should_run):
                      str(output_value != "false"))
             # The pull-request check does not run on a push: empty output.
             .replace("steps.pr_changes.outputs.e2e != 'false'", "True")
-            # Nor does the code-safety check (S1): no outcome.
-            .replace("steps.safety.outcome != 'failure'", "True")
+            # The browser was installed (a complete setup).
+            .replace("steps.browser.outcome == 'success'", "True")
+            # Nor does the code-safety check (S1) run on a push.
+            .replace("github.event_name != 'pull_request'", "True")
+            .replace("steps.safety.outcome == 'success'", "False")
             .replace("always()", "True")
             .replace("||", " or ").replace("&&", " and "))
     assert eval(expr) is should_run, (
@@ -432,33 +435,66 @@ def test_a_pull_request_runs_the_e2e_unless_nothing_runtime_changed(pr_verdict, 
             .replace("github.event_name != 'push'", "True")
             .replace("steps.changes.outputs.inventory != 'false'", "True")
             .replace("steps.pr_changes.outputs.e2e != 'false'", str(pr_verdict != "false"))
-            .replace("steps.safety.outcome != 'failure'", "True")
+            .replace("steps.browser.outcome == 'success'", "True")
+            .replace("github.event_name != 'pull_request'", "False")
+            .replace("steps.safety.outcome == 'success'", "True")
             .replace("always()", "True")
             .replace("||", " or ").replace("&&", " and "))
     assert eval(expr) is should_run
+
+
+def _e2e_runs(name, event, safety, browser="success") -> bool:
+    """Evaluate a browser step's real condition for one event and outcomes."""
+    cond = str(_step(name).get("if"))
+    expr = (cond
+            .replace("github.event_name != 'push'", str(event != "push"))
+            .replace("github.event_name != 'pull_request'", str(event != "pull_request"))
+            .replace("steps.changes.outputs.inventory != 'false'", "True")
+            .replace("steps.pr_changes.outputs.e2e != 'false'", "True")
+            .replace("steps.e2e.outputs.exit_code == '1'", "True")
+            .replace("steps.probe.outputs.available != 'false'", "True")
+            .replace("steps.browser.outcome == 'success'", str(browser == "success"))
+            .replace("steps.safety.outcome == 'success'", str(safety == "success"))
+            .replace("always()", "True")
+            .replace("||", " or ").replace("&&", " and "))
+    return eval(expr)
 
 
 @pytest.mark.parametrize("outcome,should_run", [
     ("success", True),    # nothing unsafe in the pull request's test code
-    ("failure", False),   # unsafe code found - the ONLY skip (S1)
-    ("skipped", True),    # nothing to check (a push, or no runtime change)
-    ("",        True),    # no outcome
+    ("failure", False),   # unsafe code found (S1)
+    ("skipped", False),   # skipped because an earlier step failed - not checked
+    ("",        False),   # no outcome - not checked
 ])
 def test_unsafe_test_code_never_reaches_the_browser_run(outcome, should_run):
-    """S1: the browser run has the application's login, so it waits for the
-    code-safety check on the pull request - and only a finding stops it."""
+    """S1: the browser run has the application's login, so on a pull request
+    it runs only after the code-safety check PASSED - fail closed. It used to
+    need only "did not fail": a dependency install that failed skipped the
+    check, and the PR's test code was imported with the login anyway (run
+    46563593266)."""
     for name in ("Run app tests", "Retry failed tests once"):
-        cond = str(_step(name).get("if"))
-        assert "steps.safety.outcome != 'failure'" in cond, name
-    cond = str(_step("Run app tests").get("if"))
-    expr = (cond
-            .replace("github.event_name != 'push'", "True")
-            .replace("steps.changes.outputs.inventory != 'false'", "True")
-            .replace("steps.pr_changes.outputs.e2e != 'false'", "True")
-            .replace("steps.safety.outcome != 'failure'", str(outcome != "failure"))
-            .replace("always()", "True")
-            .replace("||", " or ").replace("&&", " and "))
-    assert eval(expr) is should_run
+        assert _e2e_runs(name, "pull_request", outcome) is should_run, name
+
+
+@pytest.mark.parametrize("event", ["push", "schedule", "workflow_dispatch"])
+def test_main_runs_need_no_safety_check(event):
+    """The check reads a pull request's files; main's code was reviewed and merged."""
+    for name in ("Run app tests", "Retry failed tests once"):
+        assert _e2e_runs(name, event, "skipped") is True, name
+
+
+@pytest.mark.parametrize("event", ["pull_request", "push", "schedule", "workflow_dispatch"])
+@pytest.mark.parametrize("browser", ["failure", "skipped", "cancelled", ""])
+def test_no_browser_run_on_an_incomplete_setup(event, browser):
+    """A failed dependency or browser install means nothing can be tested: the
+    browser run used to start anyway (always()) and every test failed on
+    "Executable doesn't exist" - a setup failure reported as test failures, on
+    main a defect per test. The browser install has no always(), so its
+    success means every step before it succeeded."""
+    assert "if" not in _step("Install Playwright browsers") or \
+        "always()" not in str(_step("Install Playwright browsers")["if"])
+    for name in ("Run app tests", "Retry failed tests once"):
+        assert _e2e_runs(name, event, "success", browser=browser) is False, name
 
 
 def test_detection_pattern_is_anchored_and_exact():
@@ -818,3 +854,49 @@ def test_the_row_scope_check_is_wired_into_the_gate():
         "the row-scope validator is defined but never called - a cell "
         "selector anchored above its row would ship again"
     )
+
+# ─────────────────────────────────────────────────────────────────────────
+# A failed setup is not a test result
+#
+# 1 Dec 2026 (run 46563593266): the dependency install failed, the browser was
+# never installed, and the summary listed every app test as failed. The
+# summary must say the setup failed and nothing was tested.
+# ─────────────────────────────────────────────────────────────────────────
+
+def _run_summary(tmp_path, **env_extra) -> str:
+    import os
+    import subprocess
+    import sys
+    import textwrap
+    m = re.search(r"<<\s*'PYEOF'\n(.*?)\n\s*PYEOF", str(_summary_step()["run"]), re.S)
+    out = tmp_path / "summary.md"
+    env = {**os.environ, "GITHUB_STEP_SUMMARY": str(out),
+           "SUMMARY_REPORTS": f"{tmp_path / 'none.xml'}|App Tests (E2E)", **env_extra}
+    subprocess.run([sys.executable, "-c", textwrap.dedent(m.group(1))],
+                   cwd=Path(__file__).resolve().parents[2], env=env, check=True,
+                   capture_output=True)
+    return out.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("setup", ["failure", "skipped", "cancelled"])
+def test_the_summary_says_a_failed_setup_tested_nothing(tmp_path, setup):
+    assert "E2E_SETUP" in (_summary_step().get("env") or {})
+    text = _run_summary(tmp_path, E2E_EVENT="pull_request", E2E_SAFETY="skipped",
+                        E2E_SETUP=setup)
+    assert "App E2E not run: the setup failed" in text
+    assert "nothing was tested" in text
+
+
+@pytest.mark.parametrize("env", [
+    {"E2E_EVENT": "pull_request", "E2E_SAFETY": "success", "E2E_SETUP": "success"},
+    # a push changing nothing a test reads skips the browser on purpose
+    {"E2E_EVENT": "push", "E2E_DETECTOR": "false", "E2E_SETUP": "skipped"},
+    # a pull request changing only docs skips it on purpose
+    {"E2E_EVENT": "pull_request", "E2E_PR_VERDICT": "false", "E2E_SETUP": "skipped"},
+    # S1 refused the code: its own note says why
+    {"E2E_EVENT": "pull_request", "E2E_SAFETY": "failure", "E2E_SETUP": "skipped"},
+    # not told (a local run): no claim
+    {"E2E_EVENT": "pull_request"},
+])
+def test_no_setup_note_when_the_setup_was_complete_or_skipped_on_purpose(tmp_path, env):
+    assert "the setup failed" not in _run_summary(tmp_path, **env)
