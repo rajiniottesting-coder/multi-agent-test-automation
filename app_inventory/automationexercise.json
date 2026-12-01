@@ -287,7 +287,7 @@
         "contact_email_input": "[data-qa='email']",
         "contact_subject_input": "[data-qa='subject']",
         "contact_message_input": "[data-qa='message']",
-        "contact_submit_button": "[data-qa='send-message-button']",
+        "contact_submit_button": "[data-qa='submit-button']",
         "contact_success_message": ".status.alert-success",
         "contact_home_button": "a.btn-success",
         "contact_form_element": "#contact-us-form",
