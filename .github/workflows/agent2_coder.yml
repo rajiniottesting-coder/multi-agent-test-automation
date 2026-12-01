@@ -113,7 +113,7 @@ jobs:
           # Agent 2 reads reference test files from the working tree, so we
           # checkout main (the latest reviewed code base) as the source-of-truth
           # for what "good" Playwright code looks like.
-          ref: main
+          ref: test/budget-preflight-window   # throw-away: this branch's config
 
       - name: Agent identity (the GitHub App's token, else GH_PAT)
         id: identity
@@ -148,6 +148,17 @@ jobs:
           JIRA_PROJECT_KEY: ${{ vars.JIRA_PROJECT_KEY }}
           JIRA_BOARD_ID: ${{ vars.JIRA_BOARD_ID }}
         run: python -m scripts.start_agent --agent agent2_coder --record-waiting reports/handoff_waiting.json
+
+      - name: Budget estimate (throw-away, E282)
+        if: github.event.inputs.story_key != ''
+        continue-on-error: true
+        env:
+          JIRA_URL: ${{ vars.JIRA_URL }}
+          JIRA_EMAIL: ${{ secrets.JIRA_EMAIL }}
+          JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
+          JIRA_PROJECT_KEY: ${{ vars.JIRA_PROJECT_KEY }}
+          STORY: ${{ github.event.inputs.story_key }}
+        run: python -m scripts.budget_estimate --story "$STORY"
 
       - name: Run Agent 2
         # Agent 2 needs read+write access to:
