@@ -16,9 +16,11 @@ class _Page:
 
     def __init__(self, status=None, raises=None):
         self.status, self.raises = status, raises
+        self.visited = []
 
     def goto(self, url, wait_until=None):
-        if self.raises:
+        self.visited.append(url)
+        if self.raises and url != "about:blank":
             raise self.raises
         return SimpleNamespace(status=self.status)
 
@@ -46,6 +48,28 @@ def test_a_failed_navigation_is_recorded_without_a_status(monkeypatch):
                                  monkeypatch)
     assert reachable is False and detail["status"] is None
     assert detail["reason"] == "navigation failed: TimeoutError (Timeout 30000ms exceeded.)"
+
+
+def test_a_failed_navigation_leaves_the_tab_blank_for_the_next_page(monkeypatch):
+    """Found live 1 Dec 2026 (Inventory Health 46608728360): after a page was
+    refused, the next page read in the same tab was "interrupted by another
+    navigation to chrome-error" - the first failure's late error page."""
+    page = _Page(raises=RuntimeError("net::ERR_CONNECTION_REFUSED"))
+    reachable, detail = _resolve(page, monkeypatch)
+    assert reachable is False and "ERR_CONNECTION_REFUSED" in detail["reason"]
+    assert page.visited == ["https://x/p", "about:blank"]
+    ok = _Page(status=200)
+    _resolve(ok, monkeypatch)
+    assert ok.visited == ["https://x/p"]                    # no reset when it loads
+
+
+def test_the_reset_never_hides_the_navigation_error(monkeypatch):
+    class _Broken(_Page):
+        def goto(self, url, wait_until=None):
+            raise RuntimeError(f"cannot reach {url}")
+    import pytest
+    with pytest.raises(RuntimeError, match="https://x/p"):
+        browser._goto_spa_tolerant(_Broken(), "https://x/p")
 
 
 def test_a_reachable_page_leaves_the_detail_empty(monkeypatch):

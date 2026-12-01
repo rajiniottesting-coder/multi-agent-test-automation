@@ -434,8 +434,19 @@ def _goto_spa_tolerant(page, url: str, settle_ms: int = 3000):
     So: wait only for `domcontentloaded` (which always fires), then give the
     framework a short window to render, preferring `networkidle` but accepting
     a plain timeout. Anything actually unreachable still raises from the goto.
+
+    A navigation that fails leaves the browser on its way to its own error
+    page, and that late navigation interrupted the NEXT page read in the same
+    tab: on 1 Dec 2026 (Inventory Health 46608728360) a page refused on its port
+    was followed by a page that loads fine reading "navigation ... is
+    interrupted by another navigation to chrome-error" - two pages not read for
+    one fault. So the tab is reset to a blank page before the error is raised.
     """
-    resp = page.goto(url, wait_until="domcontentloaded")
+    try:
+        resp = page.goto(url, wait_until="domcontentloaded")
+    except Exception:
+        _reset_tab(page)
+        raise
     try:
         page.wait_for_load_state("networkidle", timeout=settle_ms)
     except Exception:
@@ -447,6 +458,15 @@ def _goto_spa_tolerant(page, url: str, settle_ms: int = 3000):
         # not the path a normal page takes.
         page.wait_for_timeout(settle_ms)
     return resp
+
+
+def _reset_tab(page) -> None:
+    """Best effort: leave the tab on a blank page, so a failed navigation's
+    error page cannot interrupt the next one. Never raises."""
+    try:
+        page.goto("about:blank", wait_until="load")
+    except Exception:                                          # noqa: BLE001
+        pass
 
 
 def _snapshot_descriptors(page, test_attrs: tuple = TEST_ID_ATTRS) -> list[dict]:
