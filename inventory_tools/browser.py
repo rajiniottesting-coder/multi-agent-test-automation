@@ -440,10 +440,20 @@ def _goto_spa_tolerant(page, url: str, settle_ms: int = 3000):
     tab: on 1 Dec 2026 (Inventory Health 46608728360) a page refused on its port
     was followed by a page that loads fine reading "navigation ... is
     interrupted by another navigation to chrome-error" - two pages not read for
-    one fault. So the tab is reset to a blank page before the error is raised.
+    one fault. So the tab is reset to a blank page before the error is raised;
+    and since that reset can itself still be landing when the next read starts
+    (the same run's live check read "interrupted by another navigation to
+    about:blank"), a navigation interrupted by another one is tried once more
+    after the tab settles - an interruption says nothing about the page asked for.
     """
     try:
-        resp = page.goto(url, wait_until="domcontentloaded")
+        try:
+            resp = page.goto(url, wait_until="domcontentloaded")
+        except Exception as exc:                               # noqa: BLE001
+            if INTERRUPTED not in str(exc):
+                raise
+            _settle(page)
+            resp = page.goto(url, wait_until="domcontentloaded")
     except Exception:
         _reset_tab(page)
         raise
@@ -460,6 +470,18 @@ def _goto_spa_tolerant(page, url: str, settle_ms: int = 3000):
     return resp
 
 
+# Playwright's words for a navigation another navigation cut short.
+INTERRUPTED = "interrupted by another navigation"
+
+
+def _settle(page) -> None:
+    """Wait (briefly) for whatever navigation the tab is in to finish. Never raises."""
+    try:
+        page.wait_for_load_state("load", timeout=5000)
+    except Exception:                                          # noqa: BLE001
+        pass
+
+
 def _reset_tab(page) -> None:
     """Best effort: leave the tab on a blank page, so a failed navigation's
     error page cannot interrupt the next one. Never raises."""
@@ -467,6 +489,7 @@ def _reset_tab(page) -> None:
         page.goto("about:blank", wait_until="load")
     except Exception:                                          # noqa: BLE001
         pass
+    _settle(page)
 
 
 def _snapshot_descriptors(page, test_attrs: tuple = TEST_ID_ATTRS) -> list[dict]:

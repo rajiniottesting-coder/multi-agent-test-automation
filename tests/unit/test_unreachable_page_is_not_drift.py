@@ -63,6 +63,27 @@ def test_a_failed_navigation_leaves_the_tab_blank_for_the_next_page(monkeypatch)
     assert ok.visited == ["https://x/p"]                    # no reset when it loads
 
 
+def test_a_navigation_another_one_interrupted_is_tried_once_more(monkeypatch):
+    """Found live 1 Dec 2026 (Inventory Health 46612012171): after the reset,
+    the next page read "interrupted by another navigation to about:blank" -
+    the reset was still landing. An interruption is not the page's answer."""
+    class _Interrupted(_Page):
+        def goto(self, url, wait_until=None):
+            self.visited.append(url)
+            if len(self.visited) == 1:
+                raise RuntimeError('Navigation to "https://x/p" is interrupted by another '
+                                   'navigation to "about:blank"')
+            return SimpleNamespace(status=200)
+    page = _Interrupted()
+    reachable, detail = _resolve(page, monkeypatch)
+    assert reachable is True and detail == {}
+    assert page.visited == ["https://x/p", "https://x/p"]
+    # any other failure is not retried
+    refused = _Page(raises=RuntimeError("net::ERR_CONNECTION_REFUSED"))
+    _resolve(refused, monkeypatch)
+    assert refused.visited == ["https://x/p", "about:blank"]
+
+
 def test_the_reset_never_hides_the_navigation_error(monkeypatch):
     class _Broken(_Page):
         def goto(self, url, wait_until=None):
