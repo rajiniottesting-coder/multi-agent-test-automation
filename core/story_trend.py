@@ -8,7 +8,7 @@ per run, so a reviewer sees the story going red to green - or not - over its
 review rounds without opening each report.
 
 Optional capabilities only (set_property, properties, add_attachment);
-Matplotlib from requirements-reports.txt. Anything missing: no chart, the
+Matplotlib from requirements.txt. Anything missing: no chart, the
 comment is posted as before. Never raises.
 """
 from __future__ import annotations

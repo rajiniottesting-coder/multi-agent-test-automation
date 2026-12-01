@@ -206,7 +206,8 @@ def test_reports_workflow_can_force_the_sprint_summary():
     root = Path(__file__).resolve().parents[2] / ".github/workflows"
     wf = (root / "reports.yml").read_text()
     assert "sprint_summary:" in wf and "--sprint-summary" in wf and "steps.pages.outputs.base_url" in wf
-    assert "requirements-reports.txt" in (root / "agent4_runner.yml").read_text().split("Run Agent 5")[0][-2500:]
+    assert "pip install -r requirements.txt" in (root / "agent4_runner.yml").read_text().split("Run Agent 5")[0][-2500:]
+    assert "matplotlib" in (root.parents[1] / "requirements.txt").read_text()
 
 
 def test_the_reports_run_knows_the_board():

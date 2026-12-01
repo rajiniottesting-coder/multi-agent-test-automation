@@ -37,10 +37,11 @@ def test_the_gate_installs_what_the_tests_need_and_refuses_skips():
     wf = yaml.safe_load((ROOT / ".github" / "workflows" / "agent4_runner.yml")
                         .read_text(encoding="utf-8"))
     steps = {s.get("name"): s for s in wf["jobs"]["test"]["steps"]}
-    assert "pip install -r requirements-unit-tests.txt" in steps["Install Python dependencies"]["run"]
+    assert "pip install -r requirements.txt" in steps["Install Python dependencies"]["run"]
     unit = steps["Framework self-test (unit tests)"]
     assert unit["env"]["UNIT_TESTS_NO_SKIPS"] == "1"
     assert unit["env"]["UNIT_TESTS_BROWSER"] == "${{ steps.browser.outcome == 'success' }}"
     assert steps["Install Playwright browsers"]["id"] == "browser"
-    needs = (ROOT / "requirements-unit-tests.txt").read_text(encoding="utf-8")
-    assert "-r requirements-reports.txt" in needs and "actionlint" in needs
+    needs = (ROOT / "requirements.txt").read_text(encoding="utf-8")
+    assert all(p in needs for p in ("actionlint-py", "shellcheck-py", "reportlab", "matplotlib"))
+    assert not list(ROOT.glob("requirements*.txt"))[1:], "one requirements file"
