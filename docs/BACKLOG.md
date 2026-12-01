@@ -51,6 +51,7 @@ before a real project; P2 and P3 before a wider rollout.
 |---|---|---|---|---|---|---|
 | X2 | Per-run test data (accounts and fixtures seeded per run or worker), then parallel execution; browser turn-taking becomes optional | Shared accounts, one test at a time | P3 | C | N7, F-27 | Open |
 | X3 | Environment profiles in config (base URL and credentials per environment) and an optional browser matrix in Agent 4 | One base URL, Chromium only | P3 | C | N8, F-28 | Open |
+| X11 | Budget preflight: before Agent 1 drafts and Agent 2 codes, estimate the step and the rest of the story from recent runs and start it only if it fits what is left; otherwise hold the story (its budget) or let it wait for tomorrow (the day's), and say so on the story; `scripts.budget_estimate` answers the same question for a person | A story ran out of budget in the middle of Agent 2's work (stopped at the model call that crossed the limit), and a person learned it only from the hold | P2 | A | | Done (#578) |
 
 ### Operations
 

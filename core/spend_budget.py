@@ -434,3 +434,291 @@ def _install_excepthook() -> None:
         previous(kind, value, tb)
     hook._budget = True
     sys.excepthook = hook
+
+
+# ── preflight: will the story fit what is left? ──────────────
+#
+# WHY
+#     The budgets above stop a run at the model call that crosses a limit - in
+#     the middle of the work. Agent 2 held half-way leaves a story coded in
+#     part and a person learning the budget was short only from the hold. A
+#     story's cost is known well enough in advance (each agent's runs cost
+#     about the same), so before Agent 1 drafts and before Agent 2 codes, the
+#     run - and, for the story, every later step - is estimated and compared
+#     with what is left. Not enough: the work does not start, and the person
+#     is told the estimate, what is left and what to raise.
+#
+# THE ESTIMATE
+#     Every successful run of a step records its cost on the pipeline health
+#     issue (`runcost.<day>.<micro-USD>.<step>.<unique>`, keys only - one
+#     listing reads them all). A step's estimate is the 75th percentile of its
+#     last `preflight_samples` runs within `pipeline_health.spend_keep_days`;
+#     with fewer than `preflight_min_samples`, `budget.estimates_usd`. Generic:
+#     the steps are the pipeline's own agents, nothing names an application.
+
+RUNCOST_PREFIX = "runcost"
+PREFLIGHT_MARKER = "[budget:preflight]"
+PREFLIGHT_PROPERTY = "budget.preflight"
+PREFLIGHT = "preflight"
+
+# The agent names the usage ledger records, by step.
+STAGES = {
+    "agent1": "Agent 1 (Test Designer)",
+    "agent2_initial": "Agent 2 (Coder, initial)",
+    "agent2_regenerate": "Agent 2 (Coder, regenerate)",
+    "agent2_update": "Agent 2 (Coder, incremental update)",
+    "agent3": "Agent 3 (Reviewer)",
+    "agent5": "Agent 5 (Reporter)",
+}
+STAGE_WORDS = {
+    "agent1": "Agent 1 drafting the test cases",
+    "agent2_initial": "Agent 2 coding them",
+    "agent2_regenerate": "Agent 2 regenerating the code",
+    "agent2_update": "Agent 2 updating the code",
+    "agent3": "Agent 3 reviewing the pull request",
+    "agent5": "Agent 5 reporting the results",
+}
+# What follows a step until the story's pull request is reported.
+AFTER = {"agent1": ["agent2_initial", "agent3", "agent5"],
+         "agent2_initial": ["agent3", "agent5"],
+         "agent2_regenerate": ["agent3", "agent5"],
+         "agent2_update": ["agent3", "agent5"]}
+
+
+class BudgetPreflight(BudgetExceeded):
+    """A step not started: its estimate does not fit what is left.
+
+    `level` "story": the story's budget cannot cover the step and the rest of
+    its pipeline - held, a person decides. `level` "day": today's budget
+    cannot cover the step - it waits for tomorrow (`waits`), not held."""
+
+    def __init__(self, level: str, message: str, story: str, needed: float, left: float,
+                 breakdown: list, spent: float | None = None, limit: float | None = None):
+        super().__init__(PREFLIGHT, message, story=story, spent=spent, limit=limit)
+        self.level, self.needed, self.left, self.breakdown = level, needed, left, breakdown
+
+    @property
+    def waits(self) -> bool:
+        return self.level == "day"
+
+
+def stage_of(agent_name: str) -> str | None:
+    return next((k for k, v in STAGES.items() if v == agent_name), None)
+
+
+def record_stage_cost(tracker, agent_name: str, usd) -> bool:
+    """Remember one successful run's cost for the estimates. Never raises."""
+    stage = stage_of(agent_name)
+    try:
+        if (stage is None or usd is None or float(usd) <= 0 or tracker is None
+                or not active()):
+            return False
+        from core import pipeline_health
+        done = pipeline_health.record(tracker, RUNCOST_PREFIX,
+                                      [day_of(_now()), int(round(float(usd) * 1_000_000)), stage],
+                                      {"usd": round(float(usd), 6), "agent": agent_name})
+        if done:
+            logger.info("Run cost recorded for the budget estimates: %s $%.4f", stage, float(usd))
+        return done
+    except Exception as e:                                         # noqa: BLE001
+        logger.warning("Run cost of %s not recorded: %s", agent_name, e)
+        return False
+
+
+def stage_samples(keys: list, stage: str) -> list:
+    """[(day, usd)] of `stage`'s recorded runs, newest first, from record keys."""
+    out = []
+    for k in keys:
+        parts = k[len(RUNCOST_PREFIX) + 1:].split(".")
+        if len(parts) >= 3 and parts[2] == stage and parts[0].isdigit():
+            try:
+                out.append((parts[0], int(parts[1]) / 1_000_000))
+            except ValueError:
+                continue
+    return sorted(out, reverse=True)
+
+
+def p75(values: list) -> float:
+    """The 75th percentile, nearest rank (a value that was actually spent)."""
+    v = sorted(values)
+    return v[max(0, math.ceil(0.75 * len(v)) - 1)]
+
+
+def estimate(stage: str, keys: list | None = None) -> tuple:
+    """(USD, where it comes from) for one run of `stage`."""
+    s = settings()
+    samples = stage_samples(keys or [], stage)[: int(s.get("preflight_samples") or 20)]
+    if len(samples) >= int(s.get("preflight_min_samples") or 3):
+        return p75([u for _d, u in samples]), f"75th percentile of its last {len(samples)} runs"
+    default = float((s.get("estimates_usd") or {}).get(stage) or 0.0)
+    return default, "budget.estimates_usd"
+
+
+def assess(story_key: str, stage: str, tracker=None) -> dict:
+    """What the story's next step needs and what is left - no side effect.
+
+    {"stage", "breakdown": [(stage, usd, source)], "needed_now", "needed_story",
+     "story_spent", "story_allowance", "story_left", "day_spent", "day_limit",
+     "day_left", "fits_story", "fits_day"}. A limit that cannot be read, or one
+    set to .inf, counts as enough."""
+    s = settings()
+    tracker = tracker or _tracker()
+    from core import pipeline_health
+    keys = pipeline_health.record_keys(tracker, RUNCOST_PREFIX) if tracker is not None else []
+    breakdown = [(st, *estimate(st, keys)) for st in [stage, *AFTER.get(stage, [])]]
+    needed_now = breakdown[0][1]
+    needed_story = sum(u for _st, u, _src in breakdown)
+    out = {"stage": stage, "breakdown": breakdown, "needed_now": needed_now,
+           "needed_story": needed_story, "story_spent": None, "story_allowance": None,
+           "story_left": None, "day_spent": None, "day_limit": float(s["per_day_usd"]),
+           "day_left": None, "fits_story": True, "fits_day": True}
+    story = _state["story"] if (_state["story"] or {}).get("key") == story_key else None
+    if stage == "agent1" and tracker is not None:
+        # Drafting a story that was costed before restarts its ledger (Agent 1
+        # posts the reset inside its run): the new attempt starts from zero,
+        # with one budget, and an earlier hold no longer counts.
+        try:
+            from core.usage_ledger import drafting_starts_a_new_attempt
+            if drafting_starts_a_new_attempt(story_key, tracker):
+                story = {"prior": 0.0, "base": _lifetime() or 0.0,
+                         "allowance": float(s["per_story_usd"]), "key": story_key}
+        except Exception as e:                                     # noqa: BLE001
+            logger.warning("Story %s: previous attempt not read (%s).", story_key, e)
+    if story is None and tracker is not None:
+        try:
+            from core.usage_ledger import aggregate_entries, story_ledger
+            ledger = story_ledger(story_key, tracker)
+            labels = (tracker.get_story(story_key) or {}).get("labels") or []
+            story = {"prior": float(aggregate_entries(ledger["entries"]).get("total_cost_usd")
+                                    or 0.0),
+                     "base": 0.0, "allowance": allowance(
+                         ledger["holds"][-1] if ledger["holds"] else None,
+                         s["hold_label"] in labels, float(s["per_story_usd"]))}
+        except Exception as e:                                     # noqa: BLE001
+            logger.warning("Story budget of %s not read (%s) - preflight counts it as enough.",
+                           story_key, e)
+    if story is not None:
+        # Counted as check_before_call counts it: the ledger plus this run so far.
+        spent = (story["prior"] + (_lifetime() or 0.0) - story["base"] if story.get("key")
+                 else story["prior"])
+        out.update(story_spent=spent, story_allowance=story["allowance"])
+        if not unlimited(story["allowance"]):
+            out["story_left"] = story["allowance"] - spent
+            out["fits_story"] = needed_story <= out["story_left"]
+    if not unlimited(s["per_day_usd"]) and tracker is not None:
+        use_tracker(tracker)
+        _load_day(_now())               # as check_before_call counts the day
+        if _state["day_prior"] is not None:
+            today = _state["day_prior"] + (_lifetime() or 0.0) - _state["day_base"]
+            out.update(day_spent=today, day_left=float(s["per_day_usd"]) - today)
+            out["fits_day"] = needed_now <= out["day_left"]
+    return out
+
+
+def preflight(story_key: str, stage: str, tracker=None) -> dict | None:
+    """Raise BudgetPreflight when `stage` should not start on `story_key`;
+    return the assessment otherwise (None when the budget is not active).
+    Called after begin_story, before the run's first model call."""
+    if not active() or not settings().get("preflight", True) or stage not in STAGES:
+        return None
+    if _lifetime() is None:
+        return None                                    # no pricing: nothing is known
+    a = assess(story_key, stage, tracker)
+    s = settings()
+    logger.info("Budget preflight %s (%s): needs $%.2f now, $%.2f to finish the story; "
+                "story left %s, day left %s.", story_key, stage, a["needed_now"],
+                a["needed_story"],
+                "unlimited" if a["story_left"] is None else f"${a['story_left']:.2f}",
+                "unlimited" if a["day_left"] is None else f"${a['day_left']:.2f}")
+    if not a["fits_story"]:
+        short = (f" One budget is less than this story needs from here: raise "
+                 f"budget.per_story_usd (${float(s['per_story_usd']):.2f}) to at least "
+                 f"${a['needed_story']:.2f} first."
+                 if a["needed_story"] > float(s["per_story_usd"]) else "")
+        raise BudgetPreflight(
+            "story",
+            f"Story {story_key} not started: finishing it is estimated at "
+            f"${a['needed_story']:.2f}, and ${max(a['story_left'], 0):.2f} is left of its "
+            f"budget (${a['story_spent']:.2f} of ${a['story_allowance']:.2f} spent, "
+            f"budget.per_story_usd).{short}",
+            story=story_key, needed=a["needed_story"], left=a["story_left"],
+            breakdown=a["breakdown"], spent=a["story_spent"], limit=a["story_allowance"])
+    if not a["fits_day"]:
+        raise BudgetPreflight(
+            "day",
+            f"Story {story_key} waits for tomorrow: {STAGE_WORDS[stage]} is estimated at "
+            f"${a['needed_now']:.2f}, and ${max(a['day_left'], 0):.2f} is left of today's "
+            f"budget (${a['day_spent']:.2f} of ${a['day_limit']:.2f}, budget.per_day_usd).",
+            story=story_key, needed=a["needed_now"], left=a["day_left"],
+            breakdown=a["breakdown"], spent=a["day_spent"], limit=a["day_limit"])
+    return a
+
+
+def stop_for_preflight(tracker, exc: BudgetPreflight) -> bool:
+    """Tell the person, once. Story: hold the story (label + `[budget:preflight]`
+    comment + the hold on the ledger, so removing the label allows one more
+    budget, as for any hold). Day: one comment a day on the story and one
+    pipeline health alert; the story is not held and is taken again tomorrow.
+    Never raises."""
+    s = settings()
+    try:
+        from integrations.tracker import add_markdown_comment, capability
+        if exc.level == "story":
+            labels = (tracker.get_story(exc.story) or {}).get("labels") or []
+            if s["hold_label"] in labels:
+                return False
+            more = more_after_release(s["per_story_usd"])
+            add_markdown_comment(tracker, exc.story, (
+                f"{PREFLIGHT_MARKER} needed: {exc.needed:.4f} left: {exc.left:.4f}\n"
+                f"Not started: the rest of this story is estimated at ${exc.needed:.2f}, "
+                f"and ${max(exc.left, 0):.2f} is left of its model budget "
+                f"(${exc.spent:.2f} of ${exc.limit:.2f} spent). Nothing was spent on it now, "
+                f"so no step stops half-way. The estimate:\n{_lines_of(exc.breakdown)}\n\n"
+                f"To continue: remove the label `{s['hold_label']}` - the story may then {more}"
+                + (f"; that is still less than it needs, so raise budget.per_story_usd to at "
+                   f"least ${exc.needed:.2f} first" if exc.needed > float(s["per_story_usd"])
+                   else "")
+                + ". To stop: nothing more to do."))
+            tracker.add_label(exc.story, s["hold_label"])
+            from core.usage_ledger import record_hold
+            # The hold the ledger reads: removing the label allows one more budget.
+            add_hold = record_hold(exc.story, exc.spent, exc.limit, jira=tracker)
+            if not add_hold:   # comments mode: the ledger reads the hold comment
+                add_markdown_comment(tracker, exc.story, (
+                    f"{HOLD_MARKER} spent: {exc.spent:.4f} limit: {exc.limit:.2f}\n"
+                    f"Held by the budget preflight above."))
+            return True
+        day = day_of(_now())
+        get, put = capability(tracker, "get_property"), capability(tracker, "set_property")
+        said = None
+        if get is not None:
+            try:
+                said = (get(exc.story, PREFLIGHT_PROPERTY) or {}).get("day")
+            except Exception:                                      # noqa: BLE001
+                said = None
+        if said != day:
+            add_markdown_comment(tracker, exc.story, (
+                f"{PREFLIGHT_MARKER} day: {day} needed: {exc.needed:.4f} left: {exc.left:.4f}\n"
+                f"Waits for tomorrow: the next step is estimated at ${exc.needed:.2f}, and "
+                f"${max(exc.left, 0):.2f} is left of today's model budget "
+                f"(${exc.spent:.2f} of ${exc.limit:.2f}). Not started, so nothing stops "
+                f"half-way; the first scan after the day ends "
+                f"({s.get('timezone') or 'UTC'}) takes it. The estimate:\n"
+                f"{_lines_of(exc.breakdown)}\n\nTo run it today: raise budget.per_day_usd."))
+            if put is not None:
+                put(exc.story, PREFLIGHT_PROPERTY, {"day": day})
+        _alert(f"budget-preflight-{day}",
+               f"Stories wait for tomorrow's model budget ({day[:4]}-{day[4:6]}-{day[6:]})",
+               f"{exc.story} (and any other story found the same way today): the next step "
+               f"is estimated at ${exc.needed:.2f}; ${max(exc.left, 0):.2f} is left of "
+               f"budget.per_day_usd. They start after the day ends; raise the limit to run "
+               f"them today.")
+        return True
+    except Exception as e:                                         # noqa: BLE001
+        logger.warning("Budget preflight notice on %s not posted: %s", exc.story, e)
+        return False
+
+
+def _lines_of(breakdown: list) -> str:
+    return "\n".join(f"* {STAGE_WORDS.get(st, st)}: ${usd:.2f} ({src})"
+                     for st, usd, src in breakdown)

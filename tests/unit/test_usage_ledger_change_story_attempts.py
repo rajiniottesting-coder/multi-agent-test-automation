@@ -67,9 +67,16 @@ class TestAFailedAgent1RunIsTheSameAttempt:
                                       same_attempt_if_failed=(TEST_DESIGNER,)), other
 
     def test_agent1_passes_its_own_failed_runs(self):
+        """The rule lives in drafting_starts_a_new_attempt, which Agent 1 and
+        the budget preflight both ask (one place, so they cannot disagree)."""
+        import inspect
         from pathlib import Path
+        from core import usage_ledger
         src = Path("agents/agent1_analyst.py").read_text(encoding="utf-8")
-        assert "same_attempt_if_failed=(TEST_DESIGNER,)" in src
+        assert "drafting_starts_a_new_attempt(story_id, jira)" in src
+        rule = inspect.getsource(usage_ledger.drafting_starts_a_new_attempt)
+        assert "same_attempt_if_failed=(TEST_DESIGNER,)" in rule
+        assert "ignore_agents=(IMPACT_ANALYST,)" in rule
 
     def test_other_callers_are_unchanged(self):
         assert has_usage_comments([_entry(self.FAILED)], ignore_agents=(IMPACT_ANALYST,))

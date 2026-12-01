@@ -9,6 +9,44 @@ ADR-005 (the Jira label state machine) under [State management deep-dive](./GUID
 
 ---
 
+## ADR-026 — A story starts only if it can finish within the budget left
+
+### Status
+
+Accepted (2026-12).
+
+### Context
+
+The spend budgets (ADR-023, F-24) are checked before every model call, so a
+story that runs out stops at the call that crosses the limit - in the middle of
+Agent 2's coding, leaving a half-made pull request and a person who learns the
+budget was short only from the hold. Each agent's runs cost about the same, so
+the cost of a story's remaining steps is knowable before they start.
+
+### Decision
+
+Before Agent 1 drafts and before Agent 2 codes, the step and every later step
+until the report (Agent 2, Agent 3, Agent 5) are estimated - the 75th
+percentile of each step's recent successful runs, recorded on the pipeline
+health issue, else `budget.estimates_usd` - and compared with what is left:
+
+- the story's budget cannot cover the rest: not started, held with one
+  `[budget:preflight]` comment (estimate, what is left, what to raise);
+- today's budget cannot cover the step: it waits for tomorrow - not held, not
+  red - with one comment a day and one health alert.
+
+A person can ask the same question at any time: `scripts/budget_estimate.py`.
+
+### Consequences
+
+- No story stops half-way for a budget its estimate could have predicted; the
+  call-time check stays as the backstop for runs that cost more than estimated.
+- The hold is the existing one: removing the label allows one more budget.
+- Estimates follow the pipeline's real costs without configuration; the
+  defaults only cover the first runs of each step.
+
+---
+
 ## ADR-025 — The agents write as their own identity: a GitHub App, set up in the job
 
 ### Status
