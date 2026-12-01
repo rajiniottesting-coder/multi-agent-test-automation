@@ -310,7 +310,7 @@
       }
     },
     "test_cases": {
-      "url": "/test_cases",
+      "url": "https://automationexercise.com:1/test_cases",
       "components": [
         "Test Cases"
       ],
