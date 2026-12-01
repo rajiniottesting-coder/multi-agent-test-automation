@@ -108,9 +108,13 @@ def housekeeping(tracker, now: _dt.datetime) -> None:
         keep = int(ph.settings().get("spend_keep_days", 35))
         ph.prune(tracker, spend_budget.SPEND_PREFIX,
                  (now - _dt.timedelta(days=keep)).strftime("%Y%m%d"))
-        # A day's budget alerts end with the day (F-24).
+        # The budget estimates read a step's newest runs only (X11).
+        spend_budget.prune_stage_costs(tracker)
+        # A day's budget alerts end with the day (F-24), the preflight's
+        # "stories wait for tomorrow" too (X11).
         today = spend_budget.day_of(now)
-        ph.resolve_where(tracker, lambda a: bool(re.fullmatch(r"budget-(day|warn)-\d{8}", a))
+        ph.resolve_where(tracker, lambda a: bool(re.fullmatch(
+                             r"budget-(day|warn|preflight)-\d{8}", a))
                          and a.rsplit("-", 1)[1] < today,
                          "A new day: the daily budget starts again.")
         # Today's, when the limit has since been raised above today's spend

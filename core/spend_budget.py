@@ -525,6 +525,39 @@ def record_stage_cost(tracker, agent_name: str, usd) -> bool:
         return False
 
 
+def prune_stage_costs(tracker, keep: int | None = None) -> int:
+    """Keep each step's newest `keep` run costs (default
+    budget.preflight_samples, the most estimate() reads) and delete the rest,
+    so the health issue's record list stays short. By count, not by age: a
+    step that runs rarely keeps its samples. Newest is the order estimate()
+    reads them in (stage_samples). Never raises; returns how many went."""
+    try:
+        from core import pipeline_health as ph
+        from integrations.tracker import capability
+        n = int(keep if keep is not None else (settings().get("preflight_samples") or 20))
+        deleter = capability(tracker, "delete_property")
+        issue = ph.issue_key(tracker, create=False)
+        if deleter is None or not issue:
+            return 0
+        by_stage: dict = {}
+        for k in ph.record_keys(tracker, RUNCOST_PREFIX, issue):
+            parts = k[len(RUNCOST_PREFIX) + 1:].split(".")
+            if len(parts) >= 3 and parts[0].isdigit() and parts[1].isdigit():
+                by_stage.setdefault(parts[2], []).append(((parts[0], int(parts[1])), k))
+        gone = 0
+        for rows in by_stage.values():
+            for _order, k in sorted(rows, reverse=True)[max(n, 0):]:
+                try:
+                    deleter(issue, k)
+                    gone += 1
+                except Exception as e:                             # noqa: BLE001
+                    logger.warning("Run cost record %s not deleted: %s", k, e)
+        return gone
+    except Exception as e:                                         # noqa: BLE001
+        logger.warning("Run cost records not pruned: %s", e)
+        return 0
+
+
 def stage_samples(keys: list, stage: str) -> list:
     """[(day, usd)] of `stage`'s recorded runs, newest first, from record keys."""
     out = []

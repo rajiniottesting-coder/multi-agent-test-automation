@@ -2205,8 +2205,9 @@ together with everything after it until the pull request is reported:
 
 Each step's estimate is the **75th percentile of its last
 `budget.preflight_samples` successful runs** (every successful run records its
-cost on the pipeline health issue, `runcost.*`), or `budget.estimates_usd`
-until `budget.preflight_min_samples` runs exist. Then:
+cost on the pipeline health issue, `runcost.*`; the nightly health check keeps
+each step's newest `preflight_samples` and deletes the rest), or
+`budget.estimates_usd` until `budget.preflight_min_samples` runs exist. Then:
 
 - **Not enough left of the story's budget** - the story is **not started**
   (nothing is spent) and is held: `budget.hold_label` and one
@@ -2216,7 +2217,8 @@ until `budget.preflight_min_samples` runs exist. Then:
   to raise `per_story_usd` to at least the estimate first.
 - **Not enough left of today's budget for the step** - the story **waits for
   tomorrow**: not held, not red; one `[budget:preflight]` comment a day on the
-  story and one pipeline health alert (`budget-preflight-<day>`). The scan goes
+  story and one pipeline health alert (`budget-preflight-<day>`, closed by the
+  first health check after the day ends, like `budget-day-<day>`). The scan goes
   on to the next story, which may be cheaper; the first scan after the day ends
   takes it.
 - Drafting a story that was costed before starts a new attempt (Agent 1 resets
