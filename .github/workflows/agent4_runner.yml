@@ -319,12 +319,10 @@ jobs:
       - name: Install Python dependencies
         run: |
           python -m pip install --upgrade pip
+          # The one requirements file - with what the unit gate below needs
+          # (the PDF libraries, actionlint): every unit test runs, none skipped
+          # for a missing tool. pytest-html (the HTML report) is in it too.
           pip install -r requirements.txt
-          # What only the unit tests need (the PDF libraries, actionlint): the
-          # gate below runs every unit test, none skipped for a missing tool.
-          pip install -r requirements-unit-tests.txt
-          # pytest-html generates a self-contained HTML report — handy as a PR artifact
-          pip install pytest-html
 
       # ── S1: NOTHING UNSAFE RUNS WITH THE LOGIN ─────────────────────────
       # The pull request's test code (pages/, tests/step_defs/ - not the
@@ -1086,11 +1084,11 @@ jobs:
           cache: "pip"
 
       - name: Install Python dependencies
-        # requirements-reports.txt: Matplotlib, for the trend chart on the
+        # requirements.txt carries Matplotlib, for the trend chart on the
         # story's report (RP10); without it the report is posted unchanged.
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt -r requirements-reports.txt
+          pip install -r requirements.txt
 
       - name: Download test reports from test job
         # The `test` job uploaded reports/ as an artifact. We download it

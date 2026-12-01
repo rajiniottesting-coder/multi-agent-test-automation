@@ -153,7 +153,7 @@ def pytest_sessionfinish(session, exitstatus):
     bad = unexplained_skips(_SKIPS, _os.getenv("UNIT_TESTS_BROWSER", "").lower() == "true")
     if bad:
         print(f"\n[FAIL] {len(bad)} unit test(s) skipped in CI - a skipped test tests nothing. "
-              "Install what they need (requirements-unit-tests.txt) or remove them:")
+              "Install what they need (requirements.txt) or remove them:")
         for nodeid, reason in bad:
             print(f"  {nodeid}: {reason}")
         session.exitstatus = 1

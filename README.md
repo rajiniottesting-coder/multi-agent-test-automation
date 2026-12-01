@@ -341,8 +341,7 @@ multi-agent-test-automation/
 │                                    # AI_CONCEPTS, BACKLOG, KNOWN_LIMITATIONS, TEST_TRACK
 ├── .env.example
 ├── pytest.ini
-├── requirements.txt
-└── requirements-reports.txt         # Only the reports workflow: ReportLab, Matplotlib
+└── requirements.txt                 # the one requirements file (tooling - reports, lint - last)
 ```
 
 ---

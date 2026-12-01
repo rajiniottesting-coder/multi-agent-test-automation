@@ -2112,3 +2112,24 @@ def test_the_return_type_check_is_wired_into_the_gate():
         encoding="utf-8").split())
     assert ("validate_helper_return_types_are_respected(generated_files, "
             "PROJECT_ROOT)") in body
+
+def test_tooling_after_the_marker_is_not_importable_by_generated_code(tmp_path):
+    """One requirements file also carries the reports and lint tooling
+    (formerly requirements-reports.txt / requirements-unit-tests.txt). Every
+    package after the `# @tooling-only` line is installed but never counts as a
+    dependency a generated test may import."""
+    from validators.import_validator import TOOLING_MARKER, _read_requirements
+    (tmp_path / "requirements.txt").write_text(
+        "pytest==8.3.3\nplaywright==1.48.0\n\n"
+        f"{TOOLING_MARKER} - below: tooling\nmatplotlib==3.11.2\nreportlab==5.0.1\n")
+    pkgs = _read_requirements(tmp_path)
+    assert "pytest" in pkgs and "playwright" in pkgs
+    assert "matplotlib" not in pkgs and "reportlab" not in pkgs
+
+
+def test_this_repository_keeps_its_tooling_out_of_generated_code():
+    from validators.import_validator import _read_requirements
+    root = Path(__file__).resolve().parents[2]
+    pkgs = _read_requirements(root)
+    assert {"playwright", "pytest", "pytest_bdd"} <= pkgs
+    assert not pkgs & {"matplotlib", "reportlab", "actionlint_py", "shellcheck_py"}
