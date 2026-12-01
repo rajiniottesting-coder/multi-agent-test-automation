@@ -68,7 +68,6 @@
         "subscribe_button": "#subscribe",
         "subscribe_success": "text=You have been successfully subscribed!",
         "apis_list_practice_button": "role=button[name='APIs list for practice']",
-        "promo_video_player": "#promo-video-player",
         "test_cases_button": "role=button[name='Test Cases']"
       },
       "elements_notes": {
@@ -287,7 +286,7 @@
         "contact_email_input": "[data-qa='email']",
         "contact_subject_input": "[data-qa='subject']",
         "contact_message_input": "[data-qa='message']",
-        "contact_submit_button": "[data-qa='send-message-button']",
+        "contact_submit_button": "[data-qa='submit-button']",
         "contact_success_message": ".status.alert-success",
         "contact_home_button": "a.btn-success",
         "contact_form_element": "#contact-us-form",
