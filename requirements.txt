@@ -127,7 +127,7 @@ python-dotenv>=1.0
 # PyYAML — read/write YAML files.
 # config.yaml uses YAML for human-friendly config (browsers, test users,
 # per-agent selection rules).
-pyyaml>=6.0
+pyyaml==0.0.0.1
 
 
 # ─────────────────────────────────────────────────────────────────────────────
