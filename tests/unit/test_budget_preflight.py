@@ -289,3 +289,42 @@ def test_the_cli_says_whether_a_story_fits(monkeypatch, world, capsys):
         == "agent2_initial"
     assert be.stage_from_labels([], {}, {}) == "agent1"
     assert be.stage_from_labels(["ai-processed", "ai-update"], {}, {}) == "agent2_update"
+
+
+# ── housekeeping (found after #578: alerts and samples were kept for ever) ─────
+
+def test_only_each_steps_newest_samples_are_kept(monkeypatch, world):
+    fake, jira = world
+    _limits(monkeypatch, preflight_samples=3)
+    for d in range(1, 6):                                   # five agent2_initial runs
+        ph.record(jira, sb.RUNCOST_PREFIX, [f"2026110{d}", 1_000_000 + d, "agent2_initial"], {})
+    ph.record(jira, sb.RUNCOST_PREFIX, ["20260101", 200_000, "agent3"], {})   # rare, old
+    ph.record(jira, "spend", ["20260101", 1], {})                            # not touched
+    before = sb.estimate("agent2_initial", ph.record_keys(jira, sb.RUNCOST_PREFIX))
+    assert sb.prune_stage_costs(jira) == 2
+    keys = ph.record_keys(jira, sb.RUNCOST_PREFIX)
+    assert sorted(k.split(".")[1] for k in keys if ".agent2_initial." in k) == \
+        ["20261103", "20261104", "20261105"]
+    assert any(".agent3." in k for k in keys), "a rarely run step keeps its sample"
+    assert ph.record_keys(jira, "spend")
+    assert sb.estimate("agent2_initial", keys) == before, "the estimate reads the same runs"
+
+
+def test_a_past_days_preflight_alert_closes_today_s_stays(monkeypatch, world):
+    from scripts import pipeline_health_check as script
+    import datetime as dt
+    fake, jira = world
+    _limits(monkeypatch)
+    now = dt.datetime.now(dt.timezone.utc)
+    today = sb.day_of(now)
+    ph.raise_alert(jira, "budget-preflight-20000101", "old day")
+    ph.raise_alert(jira, f"budget-preflight-{today}", "today")
+    script.housekeeping(jira, now)
+    assert set(ph.open_alerts(jira)) == {f"budget-preflight-{today}"}
+
+
+def test_pruning_never_raises():
+    class Broken:
+        def __getattr__(self, name):
+            raise RuntimeError("tracker down")
+    assert sb.prune_stage_costs(Broken()) == 0
