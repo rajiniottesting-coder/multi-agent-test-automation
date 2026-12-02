@@ -180,14 +180,18 @@ def test_no_draft_when_the_cause_is_something_else():
     assert asked == []
 
 
-def test_a_failed_draft_leaves_the_comment_as_it_was():
+def test_a_failed_draft_still_posts_the_refusal_and_says_so():
+    """2 Dec 2026: a call cut at its output cap left the section out of the
+    comment without a word; the person expected a draft."""
     tracker = Tracker()
 
     def broken(errors):
         raise RuntimeError("the model is down")
     assert blocked.post_blocked_once(tracker, "AB-1", "d" * 16, [_err()], suggest=broken)
     assert tracker.comments == [blocked.blocked_comment(
-        "AB-1", "d" * 16, [_err()], remedy=blocked.remedy_token([_err()]))]
+        "AB-1", "d" * 16, [_err()],
+        "No method was drafted: the drafting call failed (RuntimeError); the Agent 2 run "
+        "log has the details.", remedy=blocked.remedy_token([_err()]))]
 
 
 def test_a_budget_stop_in_the_draft_still_posts_the_refusal():
@@ -457,8 +461,13 @@ def test_the_drafter_asks_the_light_model(monkeypatch, tmp_path):
     monkeypatch.setenv("LLM_MODEL_LIGHT", "small-model")
     suggest = a2._reserved_method_suggester([], {}, NS(inventory_path=lambda: tmp_path / "none"))
     suggest([_err()])
-    assert made == [{"temperature": 0.0, "max_output_tokens": a2._RESERVED_METHOD_MAX_TOKENS,
+    # room for the light model's reasoning AND the drafts (2 Dec 2026: 4,000 tokens
+    # went on reasoning and the answer was cut 920 characters in)
+    assert made == [{"temperature": 0.0, "max_output_tokens": 12288 + 2048 * 3,
                      "model": "small-model"}]
+    assert a2._reserved_method_output_budget(1) == 12288 + 2048
+    assert a2._reserved_method_output_budget(0) == 12288 + 2048
+    assert a2._reserved_method_output_budget(50) == a2._RESERVED_METHOD_MAX_TOKENS == 32768
     monkeypatch.delenv("LLM_MODEL_LIGHT")
     suggest([_err()])
     assert made[-1]["model"] is None

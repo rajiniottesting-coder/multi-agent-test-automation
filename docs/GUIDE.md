@@ -2937,7 +2937,10 @@ refusal already said costs nothing more; at most
 the rest are named under *Not drafted* (a repair may have called one need by
 several names); `suggest_reserved_methods: false` turns it off. Each code block
 starts with `# in class <Class> (<file>)` and the method below it keeps its
-class indent, ready to paste. A failed call leaves the comment as it was.
+class indent, ready to paste. The call has room for the light model's reasoning
+as well as the drafts (12,288 tokens + 2,048 per method); a call that fails all
+the same is said on the comment (*No method was drafted: the drafting call
+failed ...*), and the refusal itself is always posted.
 
 ### The story has `ai-incomplete`, or an `[agent2:incomplete]` comment
 
