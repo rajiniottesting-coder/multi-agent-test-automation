@@ -395,7 +395,7 @@ parts of the shape are required and which were invented for illustration.
 |---|---|---|
 | `url` | Page path only, joined onto `base_url`. Use `{id}` for a template | **keep** |
 | `url_sample` | a real address for a templated `url` (`/records/{id}`) | **add** if the page is a template |
-| `components` | Jira Components that map to this page — which stories route to it. A story tagged `HR` receives it; others do not, which keeps prompts small. The crawler leaves it EMPTY | **fill in.** Without it Agent 2 receives the whole inventory instead of this page |
+| `components` | Jira Components that map to this page — which stories route to it. A story tagged `HR` receives it; others do not, which keeps prompts small. A story's Component is resolved against these names (letter case, singular/plural, one clear misspelling, `components.aliases` - `core/app_context.py`), so spell each name once, the same on every page and in the notes file names; a unit test fails when two of them are one misspelling apart. The crawler leaves it EMPTY; the exploration step writes the story's Component as the project spells it | **fill in.** Without it Agent 2 receives the whole inventory instead of this page |
 | **`readiness`** | The ONE element proving the page loaded **in every state it can be in** — the field most often got wrong (below) | **set** |
 | `page_object_file` / `page_object_class` | where the page object lives | **keep**, rename if you prefer |
 | `always` | `true` for shared chrome (navigation) | **set** on the nav page |
