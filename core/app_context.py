@@ -231,7 +231,7 @@ def _match_in(given: str, names, aliases: dict, typo: float, new_below: float,
 
 
 def resolve_component_names(components, notes_names=(), inventory_names=(),
-                            settings: Optional[dict] = None) -> list:
+                            settings: Optional[dict] = None) -> list[ComponentMatch]:
     """[ComponentMatch] for each non-empty Component, in order, duplicates once.
 
     Check 1 - the notes modules (prompts/app_context/<name>.md); check 2, for a
@@ -280,13 +280,13 @@ def _words(name: str) -> str:
     return text
 
 
-def matched_names(matches) -> list:
+def matched_names(matches: list[ComponentMatch]) -> list[str]:
     """The names to match pages and modules by: the project's name where one was
     resolved, else the story's own (it then matches what it matched before)."""
     return list(dict.fromkeys(m.name if m.resolved else m.given for m in matches))
 
 
-def component_notices(matches, include_new: bool = True) -> list:
+def component_notices(matches: list[ComponentMatch], include_new: bool = True) -> list[str]:
     """One line per name a person should look at in Jira (empty when none)."""
     out = []
     for m in matches:
@@ -308,7 +308,7 @@ def component_notices(matches, include_new: bool = True) -> list:
 _LOGGED: set = set()
 
 
-def log_component_notices(matches, where: str = "") -> None:
+def log_component_notices(matches: list[ComponentMatch], where: str = "") -> None:
     """Each notice once per process (several readers resolve the same story)."""
     for line in component_notices(matches):
         if line not in _LOGGED:
@@ -316,7 +316,7 @@ def log_component_notices(matches, where: str = "") -> None:
             logger.warning("%s%s", f"{where}: " if where else "", line)
 
 
-def notes_module_names(folder: Path) -> list:
+def notes_module_names(folder: Path) -> list[str]:
     """The notes modules' names (file stems), core.md left out."""
     folder = Path(folder)
     if not folder.is_dir():
@@ -324,7 +324,7 @@ def notes_module_names(folder: Path) -> list:
     return [p.stem for p in sorted(folder.glob("*.md")) if _norm_component(p.stem) != "core"]
 
 
-def inventory_component_names(inventory) -> list:
+def inventory_component_names(inventory: Optional[dict]) -> list[str]:
     """Every Component name the inventory's pages carry, first spelling kept."""
     pages = (inventory or {}).get("pages") if isinstance(inventory, dict) else None
     out: dict = {}
@@ -354,7 +354,7 @@ def project_inventory(root: Path) -> Optional[dict]:
 
 
 def resolve_project_components(components, root: Path = PROJECT_ROOT,
-                               inventory: Optional[dict] = None) -> list:
+                               inventory: Optional[dict] = None) -> list[ComponentMatch]:
     """resolve_component_names() against the project at `root`: its notes
     modules and its inventory (`inventory` when the caller holds it)."""
     root = Path(root)
