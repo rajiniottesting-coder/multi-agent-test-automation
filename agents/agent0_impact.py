@@ -478,8 +478,14 @@ def analyse_requirement(tracker, story_key: str, llm, settings: dict, root: Path
     from config.paths import PROMPTS_DIR
 
     story = tracker.get_story(story_key)
-    components = story.get("components") or []
     graph, sha = load_graph(root)
+    # The project's names for the story's Components (letter case, plural, the
+    # aliases table, one clear misspelling): the seeds prompt, the inventory
+    # pages and layer 2 all match by them (core.app_context).
+    from core.app_context import log_component_notices, matched_names, resolve_project_components
+    matches = resolve_project_components(story.get("components") or [], Path(root))
+    log_component_notices(matches, f"Agent 0 {story_key}")
+    components = matched_names(matches)
     text = _story_text(story)
 
     # Stage 2: seeds, one model call, checked against the inventory
