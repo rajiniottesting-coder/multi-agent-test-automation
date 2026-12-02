@@ -142,7 +142,7 @@ def test_the_comment_s_advice_follows_the_one_cause(errors, advice):
 # ─────────────────────────────────────────────────────────────
 # When a draft is paid for
 # ─────────────────────────────────────────────────────────────
-def test_the_draft_goes_under_the_advice_and_the_head_line_is_unchanged():
+def test_the_draft_goes_under_the_advice_and_the_head_line_keeps_its_fields():
     tracker, asked = Tracker(), []
 
     def suggest(errors):
@@ -151,8 +151,11 @@ def test_the_draft_goes_under_the_advice_and_the_head_line_is_unchanged():
     fp = "a" * 16
     assert blocked.post_blocked_once(tracker, "AB-1", fp, [_err()], suggest=suggest)
     body = tracker.comments[0]
+    # inputs and reasons as before; the remedy (where on main the fix lives) after them
     assert body.splitlines()[0] == (f"{blocked.BLOCKED_MARKER} inputs: {fp} "
-                                    f"reasons: {blocked._reasons_digest([_err()])}")
+                                    f"reasons: {blocked._reasons_digest([_err()])} "
+                                    f"remedy: {blocked.remedy_token([_err()])}")
+    assert blocked.remedy_token([_err()]).startswith("methods:pages/widget_page.py=")
     assert body.index("A person adds the method") < body.index("**Suggested method(s)**")
     assert asked == [[_err()]]
     assert blocked.blocked_on(tracker.comments, fp)
@@ -183,7 +186,23 @@ def test_a_failed_draft_leaves_the_comment_as_it_was():
     def broken(errors):
         raise RuntimeError("the model is down")
     assert blocked.post_blocked_once(tracker, "AB-1", "d" * 16, [_err()], suggest=broken)
-    assert tracker.comments == [blocked.blocked_comment("AB-1", "d" * 16, [_err()])]
+    assert tracker.comments == [blocked.blocked_comment(
+        "AB-1", "d" * 16, [_err()], remedy=blocked.remedy_token([_err()]))]
+
+
+def test_a_budget_stop_in_the_draft_still_posts_the_refusal():
+    """The budget stop derives from BaseException (it must not be retried as an
+    ordinary error), so it used to skip the posting: the whole comment was lost."""
+    from core.spend_budget import BudgetExceeded
+    tracker = Tracker()
+
+    def over_budget(errors):
+        raise BudgetExceeded("story", "story over its budget", story="AB-1")
+    assert blocked.post_blocked_once(tracker, "AB-1", "e" * 16, [_err()], suggest=over_budget)
+    body = tracker.comments[0]
+    assert body.startswith(f"{blocked.BLOCKED_MARKER} inputs: {'e' * 16}")
+    assert "A person adds the method" in body
+    assert "No method was drafted: the model budget is used up" in body
 
 
 # ─────────────────────────────────────────────────────────────

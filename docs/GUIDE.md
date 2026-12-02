@@ -1787,7 +1787,7 @@ Selection rules come from `config.yaml`'s `agents.<name>.selection` block.
 | Agent 4 nightly run on `main` + defect triage | daily 03:10 (21:40 UTC) | Run workflow on `main` |
 | Pipeline health check | daily 08:50, 12:50, 16:50 | Run workflow (`dry_run` prints the findings only) |
 | Sweeper | weekdays hourly, 10:05–19:05 | `dry_run` input |
-| Story Done on merge | on PR closed with `merged == true`: Done, then the notes addition; a merged page-exploration PR starts Agent 2 on its story (PW1) | Run workflow: `branch` (the merged head branch), optional `dry_run` (prints the card move and the notes addition's body; writes nothing) |
+| Story Done on merge | on PR closed with `merged == true`: Done, then the notes addition - for a story branch that is not Agent 2's (`auto/`) only when the PR adds or changes one of the story's marked scenarios (a person's fix for a refused story is not its code); a merged page-exploration PR starts Agent 2 on its story (PW1) | Run workflow: `branch` (the merged head branch), optional `dry_run` (prints the card move and the notes addition's body; writes nothing) |
 
 ### Deleting closed issues (by hand)
 
@@ -2830,6 +2830,22 @@ story labelled `ai-regenerate` or `ai-update` included (the label stays until a
 run succeeds). To retry without an edit - after a framework fix, say - run
 Agent 2 with the story's key.
 
+**When the fix is a change to main, the retry is automatic.** A refusal a
+person fixes on main - a method added to a reserved page object, a page or
+element added to the inventory - records where that fix lives on the comment's
+first line (`remedy: methods:<file>=<digest>`, `inventory:<page>=...`,
+`inventory-pages=...` or `inventory=...`: a digest of NAMES on main - methods
+defined, pages, element keys - so a selector or note edit retries nothing).
+Each scheduled scan compares it with main: once the person's pull request has
+merged, the story runs again by itself as a normal first run (log: *what its
+fix needed has changed on main*). No run by key, no branch to name. Refused
+again, the comment is posted again with main as it is now, so each change to
+main is retried once, never in a loop. A run by key still starts it at once.
+The fix's own pull request does **not** move the story to Done, even on a
+branch named after the story: a story branch that is not Agent 2's (`auto/`)
+moves it only when the pull request adds or changes one of the story's marked
+scenarios (`scripts/close_merged_story.py`, below).
+
 **When the comment says the story needs a page the app inventory does not
 have**, no test case is wrong and no repair could fix it: Agent 2 stopped
 before repairing (#254), because only a person adds a page to the inventory.
@@ -2890,8 +2906,10 @@ link fits, the page did not load, or it has no durable element, the comment
 says so and nothing is proposed: add the page by hand - `python -m
 scripts.plan_inventory page --page <page> --url /<path> --component
 "<Component>" --element <key>="<selector>"`, with at least one element you can
-see on the page - commit it, then run Agent 2 with the story's key. A page
-reached only by a form or a script has no link, so it is always added by hand.
+see on the page - in a pull request; once it merges, the next scheduled scan
+runs Agent 2 on the story by itself (an element added by hand with
+`plan_inventory element` the same). A page reached only by a form or a script
+has no link, so it is always added by hand.
 
 **When the comment says a reserved page object lacks a method**, Agent 2 may
 not edit that file, so no repair can add the method: a person adds it, or
@@ -2910,8 +2928,9 @@ comment says why it is not shown, and a method needing an element the
 inventory lacks is named with that element instead. The draft is text only -
 in the comment and, folded, in the run log (*Suggested method (not committed,
 ...)*); nothing is written to a file or a branch. Read it, copy it into the
-reserved file in a reviewed pull request (or write your own), then run Agent 2
-with the story's key. The call is made only when the comment is posted and
+reserved file in a reviewed pull request (or write your own) and merge it: the
+next scheduled scan runs Agent 2 on the story by itself (see *When the fix is a
+change to main* above). The call is made only when the comment is posted and
 this is the comment's cause (a missing page or element comes first), so a
 refusal already said costs nothing more; at most
 `agents.agent2_coder.suggest_reserved_methods_max` (3) methods per refusal -
@@ -3501,7 +3520,7 @@ any run can find it again. All are plain Jira comments.
 | `[pipeline:not-selected]` | story | Agents 1 and 2 scans | The story carries the agent's trigger label but its status or sprint is outside the selection; once per agent and reason |
 | `[agent1:impact-draft]` | story | Agent 1 impact-aware | Before/after of each revision, new tests, the coverage map, `Change applied at: <UTC>` |
 | `[agent2:waiting]` | story | Agent 2 | Why the story is waiting for another open PR (once per reason) |
-| `[agent2:blocked] inputs: <fingerprint>` | story | Agent 2 | The final gate refused the story; the rules still broken, and a drafted method when a reserved page object lacks one (never committed). The scan skips it until the story or a test case changes |
+| `[agent2:blocked] inputs: <fingerprint>` | story | Agent 2 | The final gate refused the story; the rules still broken, and a drafted method when a reserved page object lacks one (never committed). The scan skips it until the story or a test case changes - or, when its first line carries `remedy:`, until the fix it names is merged to main |
 | `[agent2:review-fix] review <id>` / `comment <id>` | pull request | Agent 2 review fix | Each review comment's outcome (fix / decline / no_change) and what was pushed; the comment ids it lists are not acted on again |
 | `[inventory-update] content: <hash>` | inventory-update PR body | Agent 0 drift job | The hash of the inventory it wrote: tells an untouched PR (replaced or kept) from one a person edited (never touched) |
 | `[inventory-update] kept-edited: <hash>` | inventory-update PR comment | Agent 0 drift job | A finding noted on a PR a person edited, so the next night does not repeat it |
@@ -3540,8 +3559,9 @@ Because every step persists before the next begins, recovery is trivial:
   `[agent2:waiting]` comment → the first scan after that PR merges or closes
   continues.
 - Agent 2's final gate refuses the story → one `[agent2:blocked]` comment
-  names the rules → the scan skips it until the story or a test case is edited;
-  a manual run retries at once.
+  names the rules → the scan skips it until the story or a test case is edited,
+  or until the fix on main it names (a reserved page object's method, an
+  inventory page or element) is merged; a manual run retries at once.
 - Agent 2 dies before opening the PR → `ai-coded` not added → next cron
   retries; a partial branch with no PR is discarded and rebuilt, and an open PR
   means the work landed, so only the label is repaired.

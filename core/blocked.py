@@ -17,7 +17,12 @@ something the application cannot show as written. So:
   comment - nothing is generated and nothing is spent;
 - any edit to the story or to one of those test cases changes the fingerprint,
   so the next scan tries again by itself. A manual run (story_key) always runs,
-  which is how a person retries after a framework fix.
+  which is how a person retries after a framework fix;
+- a refusal whose fix is a person's change to main - a method added to a
+  reserved page object, a page or element added to the inventory - also
+  records that part of main (`remedy:` on the first line). The scan compares
+  it with main and runs the story again, as a normal first run, once the
+  person's change has merged: no run by key, no branch to name (2 Dec 2026).
 
 Stateless, like the other markers: the memory is the comment on the story.
 Generic: nothing here names an application or a rule.
@@ -47,9 +52,128 @@ def fingerprint(story: dict, test_cases, revisions=()) -> str:
     return hashlib.sha256("\x1e".join(parts).encode("utf-8")).hexdigest()[:16]
 
 
-def blocked_on(comments, fp: str) -> bool:
-    """Is there a blocked comment for exactly this input?"""
-    return any(fp in _SIGNATURE.findall(c or "") for c in comments or [])
+def blocked_on(comments, fp: str, remedy_now=None) -> bool:
+    """Is there a blocked comment for exactly this input - and, when
+    `remedy_now(spec) -> digest` is given, has main not changed where the
+    latest such refusal's fix lives? A refusal without a `remedy:` (a test
+    case to reword) stays blocked until the input changes."""
+    heads = [(c or "").split("\n", 1)[0] for c in comments or []
+             if fp in _SIGNATURE.findall(c or "")]
+    if not heads:
+        return False
+    if remedy_now is None:
+        return True
+    return not remedy_changed(heads[-1], remedy_now)
+
+
+# Where a refusal's fix lives on main, by cause (cause()): the reserved page
+# objects a person adds a method to, or the inventory a person adds a page or
+# element to. Each is read as a digest of NAMES only - methods defined, pages
+# and element keys - so a selector or note edit does not retry anything.
+_REMEDY = re.compile(r" remedy: ([\w:./,=-]+)")
+_INVENTORY_CAUSES = frozenset({"page", "element", "not_in_inventory", "borrowed_page",
+                               "stand_in", "step_fidelity"})
+
+
+def remedy_specs(errors) -> list:
+    """Where on main the fix lives, as narrowly as the refusal says, so a
+    change elsewhere retries nothing (each retry is a paid run):
+    'methods:<reserved file>' for a method a person adds; 'inventory-pages'
+    for a missing page; 'inventory:<page>' for a missing element of a named
+    page; 'inventory' (every page and key) when the refusal names no page.
+    [] when nothing on main fixes it: a test case or the story is reworded."""
+    kind = cause(errors)
+    if kind == "reserved_method":
+        return list(dict.fromkeys(f"methods:{n['file']}" for n in reserved_methods(errors)))
+    if kind == "page":
+        return ["inventory-pages"]
+    if kind == "element":
+        pages = [e.split(".", 1)[0] for e in _missing_elements(errors) if "." in e]
+        return list(dict.fromkeys(f"inventory:{p}" for p in pages)) or ["inventory"]
+    if kind in _INVENTORY_CAUSES:
+        return ["inventory"]
+    return []
+
+
+def _digest(lines) -> str:
+    return hashlib.sha256("\n".join(sorted(set(lines))).encode("utf-8")).hexdigest()[:8]
+
+
+def remedy_digest(spec: str, project_root=None, inventory=None):
+    """The digest of `spec` on main as checked out now, or None when it
+    cannot be read (then nothing is retried on its account)."""
+    import ast
+    from pathlib import Path
+    try:
+        if spec == "inventory" or spec.startswith("inventory"):
+            if inventory is None:
+                from core.app_context import AppContext
+                from core.inventory_planned import load_inventory
+                inventory = load_inventory(AppContext.load())
+            pages = (inventory or {}).get("pages")
+            if not isinstance(pages, dict) or not pages:
+                return None
+            if spec == "inventory-pages":
+                return _digest(str(p) for p in pages)
+            only = spec[len("inventory:"):] if spec.startswith("inventory:") else None
+            if spec not in ("inventory",) and only is None:
+                return None
+            lines = []
+            for page, entry in pages.items():
+                if only is not None and page != only:
+                    continue
+                lines.append(str(page))
+                elements = (entry or {}).get("elements") if isinstance(entry, dict) else None
+                lines += [f"{page}.{k}" for k in (elements or {})]
+            return _digest(lines)
+        if spec.startswith("methods:"):
+            if project_root is None:
+                from config.paths import PROJECT_ROOT as project_root
+            path = Path(project_root) / spec[len("methods:"):]
+            if not path.is_file():
+                return _digest([])
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+            return _digest(f"{node.name}.{item.name}" for node in ast.walk(tree)
+                           if isinstance(node, ast.ClassDef) for item in node.body
+                           if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)))
+    except Exception as e:                                         # noqa: BLE001
+        logger.warning("Could not read %s on main: %s", spec, e)
+    return None
+
+
+def remedy_token(errors, project_root=None, inventory=None) -> str:
+    """'<spec>=<digest>,...' for the first line of the blocked comment, '' when
+    nothing on main fixes it or it cannot be read."""
+    parts = []
+    for spec in remedy_specs(errors):
+        d = remedy_digest(spec, project_root, inventory)
+        if d:
+            parts.append(f"{spec}={d}")
+    return ",".join(parts)
+
+
+def remedy_changed(head_line: str, remedy_now) -> list:
+    """The specs of a blocked comment's first line whose digest on main differs
+    now - a person's fix merged since. [] when none did, or it records none."""
+    m = _REMEDY.search(head_line or "")
+    if not m:
+        return []
+    changed = []
+    for part in m.group(1).split(","):
+        spec, _, recorded = part.rpartition("=")
+        if not spec:
+            continue
+        now = remedy_now(spec)
+        if now is not None and now != recorded:
+            changed.append(spec)
+    return changed
+
+
+def latest_head(comments, fp: str) -> str:
+    """The first line of the latest blocked comment for this input, or ''."""
+    heads = [(c or "").split("\n", 1)[0] for c in comments or []
+             if fp in _SIGNATURE.findall(c or "")]
+    return heads[-1] if heads else ""
 
 
 def _short(error: str) -> str:
@@ -204,10 +328,19 @@ def cause(errors) -> str:
     return "other"
 
 
-def blocked_comment(story_id: str, fp: str, errors, suggestions: str = "") -> str:
+def blocked_comment(story_id: str, fp: str, errors, suggestions: str = "",
+                    remedy: str = "") -> str:
     """The comment for a refusal. `suggestions` (Markdown, E289) is added after
-    the advice: methods drafted for a reserved page object, text only."""
+    the advice: methods drafted for a reserved page object, text only.
+    `remedy` (remedy_token) ends the first line: where on main the fix lives,
+    so the scan runs the story again once a person's change there merges."""
     text = _blocked_comment(story_id, fp, errors)
+    if remedy:
+        head, _, rest = text.partition("\n")
+        text = (f"{head} remedy: {remedy}\n{rest}"
+                + "\n\nOnce that change is merged to main, the next scheduled scan runs Agent 2 "
+                  "on this story again by itself, as a first run; a run by key is needed only "
+                  "to start it at once.")
     suggestions = (suggestions or "").strip()
     return f"{text}\n\n{suggestions}" if suggestions else text
 
@@ -360,18 +493,31 @@ def post_blocked_once(tracker, story_id: str, fp: str, errors, suggest=None) -> 
     leaves the comment as it was."""
     _request_exploration(story_id, errors)
     try:
+        remedy = remedy_token(errors)
         head = f"{BLOCKED_MARKER} inputs: {fp} reasons: {_reasons_digest(errors)}"
+        if remedy:
+            # The same refusal after a person's change on main is said again,
+            # with main as it is now: else the scan would retry it every time.
+            head = f"{head} remedy: {remedy}"
         if any((c or "").startswith(head) for c in tracker.get_comments(story_id)):
             return False
         suggestions = ""
         if suggest is not None and cause(errors) == "reserved_method":
+            from core.spend_budget import BudgetExceeded
             try:
                 suggestions = suggest(errors) or ""
+            except BudgetExceeded as stop:
+                # A budget stop is not an ordinary error (it derives from
+                # BaseException) and used to skip the posting: the whole
+                # comment was lost. The draft is optional; the refusal is not.
+                logger.warning("No method suggestion for %s: %s", story_id, stop)
+                suggestions = ("No method was drafted: the model budget is used up "
+                               "(see the run log).")
             except Exception as e:                                 # noqa: BLE001
                 logger.warning("No method suggestion for %s: %s", story_id, e)
         from integrations.tracker import add_markdown_comment
         add_markdown_comment(tracker, story_id,
-                             blocked_comment(story_id, fp, errors, suggestions))
+                             blocked_comment(story_id, fp, errors, suggestions, remedy))
         return True
     except Exception as e:                                     # noqa: BLE001
         logger.warning("Could not post the blocked note on %s: %s", story_id, e)

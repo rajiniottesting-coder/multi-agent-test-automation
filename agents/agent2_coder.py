@@ -4687,17 +4687,36 @@ def _hand_back_update(jira, story_id: str, stop: Exception) -> None:
 
 
 def _refused_before(jira, story_id: str, input_fp: str) -> bool:
-    """Did the final gate refuse this exact input before? Jira reads only, no
-    model call; fails open (an unreadable story runs)."""
+    """Did the final gate refuse this exact input before - with main unchanged
+    where that refusal's fix lives? Jira reads only, no model call; fails open
+    (an unreadable story runs).
+
+    A refusal a person fixes on main (a method added to a reserved page
+    object, a page or element added to the inventory) left the story skipped
+    on every scan until someone ran Agent 2 by key: the story's text had not
+    changed, and nothing linked the person's pull request to it. The blocked
+    comment records that part of main (core.blocked.remedy_token); once it
+    differs, the story runs again here as a normal first run."""
     from core import blocked
     try:
-        if blocked.blocked_on(jira.get_comments(story_id), input_fp):
+        comments = jira.get_comments(story_id)
+        if not blocked.blocked_on(comments, input_fp):
+            return False
+        changed = blocked.remedy_changed(blocked.latest_head(comments, input_fp),
+                                         blocked.remedy_digest)
+        if changed:
             logger.warning(
-                f"{story_id}: the final gate refused this story and neither it nor "
-                f"its test cases have changed since ({blocked.BLOCKED_MARKER} "
-                f"inputs: {input_fp}). Skipped - no model call. Edit a test case or "
-                f"the story, or run Agent 2 with its key, to try again.")
-            return True
+                f"{story_id}: the final gate refused this input before, and what its fix "
+                f"needed has changed on main since ({', '.join(changed)}). Running it "
+                f"again as a first run.")
+            return False
+        logger.warning(
+            f"{story_id}: the final gate refused this story and neither it nor "
+            f"its test cases have changed since ({blocked.BLOCKED_MARKER} "
+            f"inputs: {input_fp}), nor what its fix needs on main. Skipped - no model "
+            f"call. Edit a test case or the story, merge the fix it names, or run "
+            f"Agent 2 with its key, to try again.")
+        return True
     except Exception as e:                                     # noqa: BLE001
         logger.warning(f"Could not read {story_id}'s comments ({e}); running it.")
     return False
