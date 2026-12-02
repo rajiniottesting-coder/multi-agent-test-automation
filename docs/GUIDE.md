@@ -338,7 +338,7 @@ attempt.
 | 4 | `validate_step_definitions_complete` | A Gherkin step with no matching `@given/@when/@then` |
 | 5 | `validate_no_duplicate_step_definitions` | The same step phrase defined twice in ONE file - the second silently shadows the first. Across files a repeat is safe: steps are module-scoped |
 | 6 | `validate_imports_resolvable` | An import of a module or symbol that does not exist |
-| 7 | `validate_method_resolution` | A step def calling `page.method()` that the page object never defines, or with arguments that do not fit its signature. Also protects tests already on `main`: a regenerated page object may not drop a method a committed step definition calls, nor change a signature so a committed call no longer binds - only breakage this batch caused is reported |
+| 7 | `validate_method_resolution` | A step def calling `page.method()` that the page object never defines, or with arguments that do not fit its signature (what a caller passes: never `self` or a classmethod's `cls`; all of a staticmethod's). Also protects tests already on `main`: a regenerated page object may not drop a method a committed step definition calls, nor change a signature so a committed call no longer binds - only breakage this batch caused is reported |
 | 8 | `validate_page_object_selectors` | A literal selector in a page object, an invented inventory key, or a `multi_match` key used strictly |
 | 9 | `validate_no_unused_step_definitions` | A step definition no scenario uses — usually two phrasings of one step |
 | 10 | `validate_fixtures_exist` | A step def requesting a fixture no conftest provides |
@@ -2914,9 +2914,11 @@ reserved file in a reviewed pull request (or write your own), then run Agent 2
 with the story's key. The call is made only when the comment is posted and
 this is the comment's cause (a missing page or element comes first), so a
 refusal already said costs nothing more; at most
-`agents.agent2_coder.suggest_reserved_methods_max` (3) methods per refusal;
-`suggest_reserved_methods: false` turns it off. A failed call leaves the
-comment as it was.
+`agents.agent2_coder.suggest_reserved_methods_max` (3) methods per refusal -
+the rest are named under *Not drafted* (a repair may have called one need by
+several names); `suggest_reserved_methods: false` turns it off. Each code block
+starts with `# in class <Class> (<file>)` and the method below it keeps its
+class indent, ready to paste. A failed call leaves the comment as it was.
 
 ### The story has `ai-incomplete`, or an `[agent2:incomplete]` comment
 

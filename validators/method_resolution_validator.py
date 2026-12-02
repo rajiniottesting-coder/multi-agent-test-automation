@@ -336,6 +336,25 @@ def _collect_step_def_function_args(source: str) -> set[str]:
     return params
 
 
+def _caller_positional(fn) -> list:
+    """The positional parameters a CALLER passes: without the implicit first
+    one - `self`, or `cls` of a classmethod; a staticmethod has none.
+
+    2 Dec 2026: only a parameter named `self` was dropped, so the classmethod
+    `sel(cls, key)` read as two arguments and `page.sel("key")` was refused as
+    a call Python would reject with TypeError - five false errors in one
+    refusal that steered the repair to "pass two arguments" instead of the
+    real rule (no selector key in a step)."""
+    params = [a.arg for a in fn.args.posonlyargs + fn.args.args]
+    decorators = {getattr(d, "id", None) or getattr(d, "attr", None)
+                  for d in fn.decorator_list}
+    if "staticmethod" in decorators:
+        return params
+    if params and (params[0] in ("self", "cls") or "classmethod" in decorators):
+        return params[1:]
+    return params
+
+
 def _resolve_class_signatures(class_name: str, class_sources: dict,
                               project_root: Path,
                               visited: set = None) -> dict:
@@ -347,7 +366,7 @@ def _resolve_class_signatures(class_name: str, class_sources: dict,
     just as surely as a call to a method that is not there, and the gate
     passed one straight through to Agent 4.
 
-    `self` is excluded. A parameter with a default is not required. A method
+    `self` (or a classmethod's `cls`) is excluded. A parameter with a default is not required. A method
     taking *args or **kwargs accepts anything, so it is never flagged.
     """
     visited = visited if visited is not None else set()
@@ -392,8 +411,7 @@ def _resolve_class_signatures(class_name: str, class_sources: dict,
             if not isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 continue
             args = item.args
-            positional = [a.arg for a in (args.posonlyargs + args.args)
-                          if a.arg != "self"]
+            positional = _caller_positional(item)
             defaulted = len(args.defaults)
             required = max(0, len(positional) - defaulted)
             flexible = bool(args.vararg or args.kwarg)
@@ -1050,7 +1068,7 @@ def _bindable_signatures(source: str) -> dict:
             if not isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 continue
             a = item.args
-            positional = [x.arg for x in (a.posonlyargs + a.args) if x.arg != "self"]
+            positional = _caller_positional(item)
             kwonly = [x.arg for x in a.kwonlyargs]
             methods[item.name] = {
                 "positional": positional,
