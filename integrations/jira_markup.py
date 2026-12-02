@@ -30,6 +30,11 @@ _CODE = re.compile(r"`([^`\n]+)`")
 # and Jira drew a broken image and bold text out of it.
 _WIKI_SPECIAL = re.compile(r"([*_?+^~!\[\]{}|#-])")
 
+# Languages the tracker's {code} macro highlights that the agents write; any
+# other fence (none, gherkin, text) stays a plain {code}.
+_CODE_LANGUAGES = frozenset({"python", "json", "yaml", "sql", "xml", "javascript", "java",
+                             "bash"})
+
 
 def _literal(code: str) -> str:
     """`code` as wiki monospace that shows exactly these characters. A
@@ -68,7 +73,12 @@ def markdown_to_jira_wiki(markdown: str) -> str:
     while i < len(lines):
         line = lines[i]
         if line.strip().startswith("```"):
-            out.append("{code}")
+            # An opening fence that names a language the tracker highlights
+            # keeps it: a bare {code} is highlighted as Java (2 Dec 2026, a
+            # drafted Python method shown with Java keywords coloured).
+            lang = line.strip()[3:].strip().lower()
+            opener = f"{{code:{lang}}}" if not in_code and lang in _CODE_LANGUAGES else "{code}"
+            out.append(opener)
             in_code = not in_code
             i += 1
             continue
