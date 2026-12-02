@@ -344,7 +344,8 @@ def test_one_call_drafts_every_method_and_says_why_any_is_not_shown(tmp_path):
     assert "assert widget_page.read_status() == text" in user and "## Helpers" in user
     assert "never committed" in text
     assert "`WidgetPage.read_status` (pages/widget_page.py) - Reads the status line." in text
-    assert "```python\n    def read_status(self) -> str:" in text
+    assert ("```python\n# in class WidgetPage (pages/widget_page.py)\n"
+            "    def read_status(self) -> str:") in text
     assert "`WidgetPage.open_more` (pages/widget_page.py) - not drafted" in text
     assert "the 'more' toggle under the list" in text and "plan_inventory element" in text
     assert "`WidgetPage.close_all` (pages/widget_page.py) - no draft shown: the model's " \
@@ -361,8 +362,14 @@ def test_one_call_drafts_every_method_and_says_why_any_is_not_shown(tmp_path):
 def test_at_most_the_configured_number_is_drafted_and_none_costs_nothing(tmp_path):
     llm = FakeLLM([])
     errors = [_err(m) for m in ("a_one", "b_two", "c_three", "d_four")]
-    _suggest(llm, errors, tmp_path, limit=2)
+    text, _out = _suggest(llm, errors, tmp_path, limit=2)
     assert llm.calls[0][1].count("### `WidgetPage.") == 2
+    # the rest are named, never dropped in silence (2 Dec 2026: 7 needed, 3 drafted)
+    assert ("Not drafted (2, past the 2 drafted per refusal - "
+            "`agents.agent2_coder.suggest_reserved_methods_max`): "
+            "`WidgetPage.c_three`, `WidgetPage.d_four`.") in text
+    llm = FakeLLM([])
+    assert "Not drafted" not in _suggest(llm, errors[:2], tmp_path, limit=2)[0]
     llm = FakeLLM([])
     assert _suggest(llm, ["anything else"], tmp_path)[0] == "" and llm.calls == []
     assert _suggest(llm, [_err()], tmp_path, limit=0)[0] == "" and llm.calls == []
@@ -385,7 +392,10 @@ def test_the_section_reads_as_code_in_the_tracker_s_markup():
                        "file": "pages/widget_page.py", "code": "", "problem": "it is bad."}])
     assert "none shown" in none and "never committed" not in none and "bad. The Agent" in none
     wiki = markdown_to_jira_wiki(section)
-    assert "{code}\n    def read_status(self) -> str:" in wiki
+    # the tracker trims a block's leading whitespace: the first line is the
+    # placement note, so the method keeps its class indent; Python, not Java
+    assert ("{code:python}\n# in class WidgetPage (pages/widget_page.py)\n"
+            "    def read_status(self) -> str:") in wiki
     assert 'return self.get_text(self.sel("status_line"))\n{code}' in wiki
     assert rm.render([]) == ""
 
@@ -498,5 +508,16 @@ def test_a_class_named_another_way_still_matches_and_model_text_stays_plain(tmp_
                                        method_name="read_status", code=GOOD,
                                        note="Reads {code} the ``` status.")])
     text, _out = _suggest(llm, [_err()], tmp_path)
-    assert "```python\n    def read_status(self) -> str:" in text
+    assert "(pages/widget_page.py)\n    def read_status(self) -> str:" in text
     assert "Reads (code) the  status." in text and "{code}" not in text
+
+
+def test_a_fence_keeps_a_language_the_tracker_highlights_and_nothing_else():
+    from integrations.jira_markup import markdown_to_jira_wiki
+    assert markdown_to_jira_wiki("```python\nx = 1\n```") == "{code:python}\nx = 1\n{code}"
+    assert markdown_to_jira_wiki("```json\n{}\n```") == "{code:json}\n{}\n{code}"
+    assert markdown_to_jira_wiki("```gherkin\nGiven x\n```") == "{code}\nGiven x\n{code}"
+    assert markdown_to_jira_wiki("```\nplain\n```") == "{code}\nplain\n{code}"
+    # a JSON block written this way is still read back by the one reader
+    from core.json_block import read_json_block
+    assert read_json_block(markdown_to_jira_wiki('note\n```json\n{"a": 1}\n```')) == {"a": 1}

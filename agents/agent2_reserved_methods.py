@@ -44,6 +44,8 @@ _MAX_SITE_LINES = 40
 _MAX_FILE_CHARS = 14000
 _MAX_ELEMENTS = 80
 _MAX_NOTE_CHARS = 300
+_MAX_ELEMENT_NOTE_CHARS = 200
+_MAX_MISSING_CHARS = 160
 # Text that would end the comment's code block early (Markdown, or the
 # tracker's own markup the Markdown is turned into).
 _FENCE_BREAKERS = ("```", "{code", "{noformat")
@@ -228,7 +230,7 @@ def page_elements(inventory: dict, page: str) -> str:
             marks.append(str(value["status"]))
         if key in conditional:
             marks.append("conditional: shown only after an interaction")
-        note = " ".join(str(notes.get(key) or "").split())[:200]
+        note = " ".join(str(notes.get(key) or "").split())[:_MAX_ELEMENT_NOTE_CHARS]
         line = f"- `{key}`: `{selector}`"
         if marks:
             line += f" [{'; '.join(marks)}]"
@@ -405,8 +407,10 @@ def _sources(asked: list, project_root, files) -> dict:
 
 # ── what the person sees ─────────────────────────────────────────────────
 
-def render(results: list) -> str:
-    """The blocked comment's section (Markdown), '' when nothing is to say."""
+def render(results: list, not_drafted=(), limit: int = 0) -> str:
+    """The blocked comment's section (Markdown), '' when nothing is to say.
+    `not_drafted`: the methods past the per-refusal limit, named so none is
+    dropped in silence."""
     if not results:
         return ""
     if any(r.get("code") for r in results):
@@ -422,7 +426,11 @@ def render(results: list) -> str:
         name = f"`{r['class']}.{r['method']}` ({r['file']})"
         if r.get("code"):
             note = f" - {r['note']}" if r.get("note") else ""
-            lines += [f"{name}{note}", "", "```python", r["code"], "```", ""]
+            # The first line says where it goes - and keeps the method's own
+            # indent: the tracker trims a code block's leading whitespace, and
+            # a `def` at column 0 above an indented body cannot be pasted as is.
+            lines += [f"{name}{note}", "", "```python",
+                      f"# in class {r['class']} ({r['file']})", r["code"], "```", ""]
         elif r.get("missing_elements"):
             lines += [f"{name} - not drafted: it needs element(s) the app inventory does not "
                       f"have: {'; '.join(r['missing_elements'])}. Add each (`python -m "
@@ -431,6 +439,12 @@ def render(results: list) -> str:
         else:
             lines += [f"{name} - no draft shown: {r['problem'].rstrip('.')}. The Agent 2 run "
                       "log has the model's answer.", ""]
+    if not_drafted:
+        names = ", ".join(f"`{n['class']}.{n['method']}`" for n in not_drafted)
+        lines += [f"Not drafted ({len(not_drafted)}, past the {limit} drafted per refusal - "
+                  f"`agents.agent2_coder.suggest_reserved_methods_max`): {names}. The names "
+                  "can differ between repair attempts for one need; add the ones the steps "
+                  "still need.", ""]
     return "\n".join(lines).rstrip()
 
 
@@ -459,9 +473,11 @@ def suggest(errors, files, *, sites=None, project_root, inventory, prompt: str, 
     name (Markdown), after ONE model call; '' when none is named. Raises only
     what the call itself raises (core.blocked catches it)."""
     from core.schemas import ReservedMethodDrafts
+    from core.blocked import reserved_methods
     asked = needs(errors, limit)
     if not asked:
         return ""
+    not_drafted = reserved_methods(errors)[len(asked):]
     sites = dict(sites or {})
     for need in asked:
         key = f"{need['class']}.{need['method']}"
@@ -493,7 +509,8 @@ def suggest(errors, files, *, sites=None, project_root, inventory, prompt: str, 
         else:
             r["note"] = _plain(d.note, _MAX_NOTE_CHARS)
             raw[key] = d.code or ""
-            missing = [_plain(m, 160) for m in d.missing_elements or [] if str(m).strip()][:5]
+            missing = [_plain(m, _MAX_MISSING_CHARS) for m in d.missing_elements or []
+                       if str(m).strip()][:5]
             if not (d.code or "").strip() and missing:
                 r["missing_elements"] = missing
             else:
@@ -508,4 +525,4 @@ def suggest(errors, files, *, sites=None, project_root, inventory, prompt: str, 
     shown = sum(1 for r in results if r["code"])
     logger.info("Suggested methods for reserved page objects: %d of %d shown on the story",
                 shown, len(results))
-    return render(results)
+    return render(results, not_drafted, limit)
