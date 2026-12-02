@@ -162,6 +162,9 @@ jobs:
           # LLM model selection — override via LLM_MODEL repo variable
           # if you want to use a different model.
           LLM_MODEL: ${{ vars.LLM_MODEL || 'claude-opus-4-6' }}
+          # The one light call that drafts a method a reserved page object
+          # lacks, on a refusal (E289); empty means LLM_MODEL.
+          LLM_MODEL_LIGHT: ${{ vars.LLM_MODEL_LIGHT }}
 
           # Optional pricing (USD per 1M tokens) for real cost numbers in logs.
           # Set as repo Variables; leave unset to log token counts only.

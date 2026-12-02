@@ -714,6 +714,14 @@ agents:
     # than it names (validators/step_fidelity.py): its scenarios are left out
     # as not automated; a story left with nothing is refused, naming them.
     step_fidelity_audit: true
+    # When the gate refuses a story because a RESERVED page object lacks a
+    # method (Agent 2 may not edit that file), one light model call
+    # (LLM_MODEL_LIGHT, else LLM_MODEL) drafts each such method for the blocked
+    # comment and the run log - text only, never committed; shown only if it
+    # passes the page-object checks (agents/agent2_reserved_methods.py). Paid
+    # only when the comment is posted: a refusal already said costs nothing.
+    suggest_reserved_methods: true
+    suggest_reserved_methods_max: 3   # methods drafted per refusal
     # Set beside ai-coded when an approved test case has no scenario of its own
     # (agents/agent2_coverage.py): the pull request and one story comment list
     # each one with its reason. Removed by the next run - ai-update after the
