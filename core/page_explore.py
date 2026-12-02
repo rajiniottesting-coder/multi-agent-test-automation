@@ -393,13 +393,24 @@ CONDITIONAL_NOTE = ("Hidden when the page was read: shown only after an interact
                     "as absent - that is its reach, not a broken selector.")
 
 
-def components_for(story_components, link_texts, name: str) -> list:
+def components_for(story_components, link_texts, name: str, inventory: dict | None = None,
+                   root=None) -> list:
     """The page's `components`, named as the inventory's other pages are: the
     story's Components; else the words of the link that opened the page (the
     name the application's own menu gives it); else the page name in words.
     Never empty - a page without one widens Agent 0's layer 2 to the whole
-    suite and is flagged by the onboarding check."""
+    suite and is flagged by the onboarding check.
+
+    With the `inventory` (and the project `root` for its notes modules), each
+    story Component is resolved first (core.app_context.resolve_component_names):
+    a misspelt, plural or aliased name is written as the project spells it, a
+    new name as the story spells it, and one close to a known name but not
+    clearly it is not written at all - a Jira typo never becomes an inventory
+    name, where every later story would match it as correct."""
     named = [str(c).strip() for c in story_components or [] if str(c).strip()]
+    if named and (inventory is not None or root is not None):
+        matches = _resolve(named, inventory, root)
+        named = [m.name if m.resolved else m.given for m in matches if m.how != "uncertain"]
     if named:
         return list(dict.fromkeys(named))
     for text in link_texts or []:
@@ -407,6 +418,26 @@ def components_for(story_components, link_texts, name: str) -> list:
         if words and len(words) <= 40 and re.search(r"[A-Za-z]", words):
             return [words if any(ch.isupper() for ch in words) else words.title()]
     return [" ".join(w.capitalize() for w in name.split("_"))]
+
+
+def _resolve(named, inventory, root) -> list:
+    from core.app_context import (inventory_component_names, notes_module_names,
+                                  resolve_component_names)
+    notes = notes_module_names(Path(root) / "prompts" / "app_context") if root is not None else []
+    return resolve_component_names(named, notes, inventory_component_names(inventory))
+
+
+def component_notices_for(story_components, inventory: dict | None, root=None) -> list:
+    """The lines the exploration pull request carries about the story's
+    Components: each correction, each name not written, each new name."""
+    from core.app_context import component_notices
+    named = [str(c).strip() for c in story_components or [] if str(c).strip()]
+    if not named:
+        return []
+    matches = _resolve(named, inventory, root)
+    return component_notices(matches, include_new=False) + [
+        f"Component `{m.given}` is new to the inventory - written as the story spells it; "
+        f"check the spelling before merging." for m in matches if m.how == "new"]
 
 
 def _with_notes(page: dict) -> dict:
@@ -454,7 +485,8 @@ def parse_body(body: str) -> tuple | None:
 
 
 def render_body(story_id: str, name: str, path: str, how: str, upd, *,
-                inventory_path: str, not_visited=(), template=()) -> str:
+                inventory_path: str, not_visited=(), template=(), components=(),
+                component_notes=()) -> str:
     """The pull request's description: what was explored, why that page, and
     what was left out."""
     from core.inventory_update import _table
@@ -471,6 +503,8 @@ def render_body(story_id: str, name: str, path: str, how: str, upd, *,
         "",
         f"**Why this page:** {how}",
         "",
+        *([f"**Components:** {', '.join(f'`{c}`' for c in components)}"
+           + "".join(f"\n- {n}" for n in component_notes), ""] if components else []),
         "**Before merging:** open the page and check the names and selectors below "
         "(rename a key in this branch if a better name exists; add `components`, notes "
         "or `conditional` elements a crawler cannot see). Merging starts Agent 2 on "

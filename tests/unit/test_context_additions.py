@@ -154,8 +154,9 @@ def test_new_module_paths_only_for_components_without_a_module(tmp_path):
     folder = tmp_path / "prompts" / "app_context"
     folder.mkdir(parents=True)
     (folder / "basket.md").write_text("x")
+    # One file per name; the story's first spelling names it.
     assert cu.new_module_paths(["Basket", "Gift Cards", "gift-cards", ""], tmp_path) == {
-        "prompts/app_context/gift_cards.md": "gift-cards"}
+        "prompts/app_context/gift_cards.md": "Gift Cards"}
     assert cu.new_module_paths(["Basket"], tmp_path / "nowhere") == {}
 
 

@@ -62,16 +62,12 @@ def test_multiple_components_union():
 
 
 def test_matching_is_case_space_hyphen_insensitive():
-    # "check-out" / "CHECKOUT" / " Checkout " all normalize to the Checkout tag
+    # Letter case and outer spaces match exactly; a space or hyphen inside the
+    # name ("check out") is one character from the tag "Checkout" and the only
+    # name that close, so it is read as that tag (resolve_component_names).
     for variant in ["check out", "CHECKOUT", " Checkout ", "check-out"]:
-        # our sample tags it "Checkout"; only exact-normalized should match.
         out = filter_inventory_by_components(SAMPLE, [variant])
-        # "check out"/"check-out" normalize to check_out != checkout, so they
-        # match nothing and fall back to all; "CHECKOUT"/" Checkout " match.
-        if variant.strip().lower().replace(" ", "_").replace("-", "_") == "checkout":
-            assert _pages(out) == {"checkout", "menu"}
-        else:
-            assert _pages(out) == {"login", "cart", "checkout", "menu"}
+        assert _pages(out) == {"checkout", "menu"}, variant
 
 
 def test_unknown_component_injects_all_INVENTORY_PAGES():

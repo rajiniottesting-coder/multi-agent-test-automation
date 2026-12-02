@@ -84,26 +84,315 @@ def _norm_component(name: str) -> str:
     return name.strip().lower().replace(" ", "_").replace("-", "_")
 
 
+# ─────────────────────────────────────────────────────────────
+# Component names: one resolver for every reader and writer
+# ─────────────────────────────────────────────────────────────
+#
+# A story's Jira Components choose the notes modules (prompts/app_context/),
+# the inventory pages and the impact candidates, and name the notes file a
+# merged story's facts go to and a new inventory page's `components`. Matched
+# letter for letter, a Component spelt `Invoice` (or `invoce`) beside a notes
+# file `invoices.md` and inventory pages tagged `Invoices` selected nothing:
+# every module and page was read, and the notes addition offered a second file
+# named after the misspelling. Every place now resolves the story's names
+# through resolve_component_names(): first against the notes modules, then
+# against the inventory's Component names; the project's own spelling wins.
+
+#: How each name was resolved. `exact` differs at most in letter case, spaces,
+#: hyphens or underscores; `plural` also in singular/plural; `alias` by the
+#: `components.aliases` table in config.yaml; `typo` is the one clearly closest
+#: known name. Nothing is guessed for `uncertain` (close to a known name, or to
+#: two, but not clearly one of them) or `new` (far from every known name).
+RESOLVED = ("exact", "plural", "alias", "typo")
+
+
+def _singular(word: str) -> str:
+    """One English plural rule, applied to both names compared, so only that
+    they agree matters: categories/category, boxes/box, addresses/address,
+    invoices/invoice; status, analysis, access keep their s."""
+    if len(word) > 4 and word.endswith("ies"):
+        return word[:-3] + "y"
+    if len(word) > 4 and word.endswith(("sses", "shes", "ches", "xes", "zes")):
+        return word[:-2]
+    if len(word) > 3 and word.endswith("s") and not word.endswith(("ss", "us", "is")):
+        return word[:-1]
+    return word
+
+
+def _component_key(name: str) -> str:
+    """The key two Component names are compared by: _norm_component (letter
+    case, spaces, hyphens) with every word singular."""
+    return "_".join(_singular(w) for w in _norm_component(str(name or "")).split("_") if w)
+
+
+@dataclass(frozen=True)
+class ComponentMatch:
+    """One Component name as given (the story's), and the project's name for it."""
+    given: str
+    name: Optional[str]          # the notes module's or inventory's spelling; None if not resolved
+    how: str                     # one of RESOLVED, or "uncertain" / "new"
+    source: str = ""             # "notes" or "inventory" - which list matched
+    candidates: tuple = ()       # the close names, for `uncertain`
+
+    @property
+    def resolved(self) -> bool:
+        return self.how in RESOLVED
+
+    @property
+    def corrected(self) -> bool:
+        """Resolved to a name spelt differently from the story's."""
+        return self.resolved and self.how != "exact"
+
+
+def component_settings() -> dict:
+    """The `components` block of config.yaml over its defaults (never raises)."""
+    from core.ops_settings import section
+    s = section("components")
+    aliases = s.get("aliases") if isinstance(s.get("aliases"), dict) else {}
+    return {"aliases": {str(k): str(v) for k, v in aliases.items() if k and v},
+            "typo_similarity": float(s.get("typo_similarity", 0.85)),
+            "new_name_below": float(s.get("new_name_below", 0.7))}
+
+
+def _edits(a: str, b: str) -> int:
+    """Insertions, deletions, substitutions and swaps of two neighbouring
+    letters that turn `a` into `b` (optimal string alignment distance)."""
+    prev2, prev = None, list(range(len(b) + 1))
+    for i in range(1, len(a) + 1):
+        cur = [i] + [0] * len(b)
+        for j in range(1, len(b) + 1):
+            cost = 0 if a[i - 1] == b[j - 1] else 1
+            cur[j] = min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost)
+            if (prev2 is not None and i > 1 and j > 1 and a[i - 1] == b[j - 2]
+                    and a[i - 2] == b[j - 1]):
+                cur[j] = min(cur[j], prev2[j - 2] + 1)
+        prev2, prev = prev, cur
+    return prev[len(b)]
+
+
+def _similarity(a: str, b: str) -> float:
+    """1 - edits / the longer length: one slip in a seven-letter name is 0.86."""
+    if not a and not b:
+        return 1.0
+    return 1.0 - _edits(a, b) / max(len(a), len(b))
+
+
+def _one_slip(given: str, known: str) -> bool:
+    """One letter left out, added, or two neighbours swapped, in a name of five
+    letters or more: `logn`, `serch`. Not one letter CHANGED in a short name -
+    two different words often differ just so (`dates`/`rates`)."""
+    for a, b in ((_component_key(given), _component_key(known)),
+                 (_norm_component(given), _norm_component(known))):
+        if max(len(a), len(b)) >= 5 and _edits(a, b) == 1 and (
+                len(a) != len(b) or sorted(a) == sorted(b)):
+            return True
+    return False
+
+
+def _closeness(given: str, known: str) -> float:
+    """The better of the two readings - by the singular keys, and by the names
+    as written (a slip in a plural ending, `invocies`, would otherwise be
+    singularised into something else first)."""
+    return max(_similarity(_component_key(given), _component_key(known)),
+               _similarity(_norm_component(given), _norm_component(known)))
+
+
+def _match_in(given: str, names, aliases: dict, typo: float, new_below: float,
+              source: str) -> ComponentMatch:
+    """`given` against one list of known names (pure)."""
+    known: dict = {}
+    for n in names or ():
+        if str(n or "").strip():
+            known.setdefault(_component_key(n), str(n).strip())
+    by_norm = {_norm_component(n): n for n in known.values()}
+    norm, key = _norm_component(given), _component_key(given)
+    if norm in by_norm:
+        return ComponentMatch(given, by_norm[norm], "exact", source)
+    alias = next((t for a, t in aliases.items() if _component_key(a) == key), None)
+    if alias is not None and _component_key(alias) in known:
+        return ComponentMatch(given, known[_component_key(alias)], "alias", source)
+    if key in known:
+        return ComponentMatch(given, known[key], "plural", source)
+    if not known or not key:
+        return ComponentMatch(given, None, "new", source)
+    scored = sorted(((_closeness(given, n), n) for n in known.values()), reverse=True)
+    best, best_name = scored[0]
+    close = tuple(n for s, n in scored if s >= best - 0.05 and s >= new_below)
+    # A typo is one name, clearly the closest; a very short name is never
+    # read as a typo, and one slip from a short known name is not new either
+    # (`inq` beside `ink`): nothing is guessed.
+    if len(close) == 1 and len(key) >= 4 and (best >= typo or _one_slip(given, best_name)):
+        return ComponentMatch(given, best_name, "typo", source)
+    short = [n for n in known.values()
+             if min(len(key), len(_component_key(n))) < 4 and _edits(key, _component_key(n)) <= 1]
+    if best >= new_below or short:
+        return ComponentMatch(given, None, "uncertain", source, close or tuple(short) or (best_name,))
+    return ComponentMatch(given, None, "new", source)
+
+
+def resolve_component_names(components, notes_names=(), inventory_names=(),
+                            settings: Optional[dict] = None) -> list[ComponentMatch]:
+    """[ComponentMatch] for each non-empty Component, in order, duplicates once.
+
+    Check 1 - the notes modules (prompts/app_context/<name>.md); check 2, for a
+    name check 1 does not resolve - the inventory pages' `components`. Each
+    check ignores letter case, spaces, hyphens and singular/plural, applies the
+    `components.aliases` table, and reads a misspelling as the one clearly
+    closest name (`components.typo_similarity`). The name returned is the
+    inventory's spelling when it has the same name, so a notes module and the
+    pages it serves are always named alike. Pure: the callers pass the names."""
+    s = settings or component_settings()
+    aliases, typo, new_below = s["aliases"], s["typo_similarity"], s["new_name_below"]
+    inv_by_key: dict = {}
+    for n in inventory_names or ():
+        if str(n or "").strip():
+            inv_by_key.setdefault(_component_key(n), str(n).strip())
+    out, seen = [], set()
+    for given in components or ():
+        g = str(given or "").strip()
+        if not g or g in seen:
+            continue
+        seen.add(g)
+        m1 = _match_in(g, notes_names, aliases, typo, new_below, "notes")
+        if m1.resolved:
+            name = inv_by_key.get(_component_key(m1.name)) or _words(m1.name)
+            out.append(ComponentMatch(g, name, m1.how, "notes"))
+            continue
+        m2 = _match_in(g, inventory_names, aliases, typo, new_below, "inventory")
+        if m2.resolved:
+            out.append(m2)
+            continue
+        if "uncertain" in (m1.how, m2.how):
+            close = tuple(dict.fromkeys(
+                [_words(c) for c in m1.candidates] + list(m2.candidates)))
+            out.append(ComponentMatch(g, None, "uncertain", "", close))
+        else:
+            out.append(ComponentMatch(g, None, "new", ""))
+    return out
+
+
+def _words(name: str) -> str:
+    """A notes module's stem as words when it is all lower case
+    (`user_management` -> `User Management`); any other name as it is."""
+    text = str(name).strip()
+    if text == text.lower():
+        return " ".join(w.capitalize() for w in text.replace("-", "_").split("_") if w)
+    return text
+
+
+def matched_names(matches: list[ComponentMatch]) -> list[str]:
+    """The names to match pages and modules by: the project's name where one was
+    resolved, else the story's own (it then matches what it matched before)."""
+    return list(dict.fromkeys(m.name if m.resolved else m.given for m in matches))
+
+
+def component_notices(matches: list[ComponentMatch], include_new: bool = True) -> list[str]:
+    """One line per name a person should look at in Jira (empty when none)."""
+    out = []
+    for m in matches:
+        if m.corrected:
+            why = {"plural": "singular/plural", "alias": "components.aliases in config.yaml",
+                   "typo": "closest match"}[m.how]
+            out.append(f"Component `{m.given}` read as `{m.name}` ({why}) - "
+                       f"rename it in Jira to match.")
+        elif m.how == "uncertain":
+            out.append(f"Component `{m.given}` is close to "
+                       f"{' and '.join(f'`{c}`' for c in m.candidates)} but not clearly one "
+                       f"of them - nothing was guessed; check its name in Jira.")
+        elif m.how == "new" and include_new:
+            out.append(f"Component `{m.given}` matches no notes module and no inventory "
+                       f"Component - read as a new name; check it in Jira if it is not one.")
+    return out
+
+
+_LOGGED: set = set()
+
+
+def log_component_notices(matches: list[ComponentMatch], where: str = "") -> None:
+    """Each notice once per process (several readers resolve the same story)."""
+    for line in component_notices(matches):
+        if line not in _LOGGED:
+            _LOGGED.add(line)
+            logger.warning("%s%s", f"{where}: " if where else "", line)
+
+
+def notes_module_names(folder: Path) -> list[str]:
+    """The notes modules' names (file stems), core.md left out."""
+    folder = Path(folder)
+    if not folder.is_dir():
+        return []
+    return [p.stem for p in sorted(folder.glob("*.md")) if _norm_component(p.stem) != "core"]
+
+
+def inventory_component_names(inventory: Optional[dict]) -> list[str]:
+    """Every Component name the inventory's pages carry, first spelling kept."""
+    pages = (inventory or {}).get("pages") if isinstance(inventory, dict) else None
+    out: dict = {}
+    for page in (pages or {}).values():
+        if isinstance(page, dict):
+            for c in page.get("components") or []:
+                if str(c or "").strip():
+                    out.setdefault(_component_key(c), str(c).strip())
+    return list(out.values())
+
+
+def project_inventory(root: Path) -> Optional[dict]:
+    """The configured inventory under `root` (config.yaml's inventory_file,
+    relative), or None when it is not there or not readable."""
+    import json
+    try:
+        aut = (yaml.safe_load(CONFIG_YAML.read_text(encoding="utf-8")) or {}).get(
+            "app_under_test") or {}
+        path = Path(root) / str(aut.get("inventory_file") or "")
+        if not aut.get("inventory_file") or not path.is_file():
+            return None
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else None
+    except Exception as e:                                         # noqa: BLE001
+        logger.debug("inventory under %s not read for Component names: %s", root, e)
+        return None
+
+
+def resolve_project_components(components, root: Path = PROJECT_ROOT,
+                               inventory: Optional[dict] = None) -> list[ComponentMatch]:
+    """resolve_component_names() against the project at `root`: its notes
+    modules and its inventory (`inventory` when the caller holds it)."""
+    root = Path(root)
+    if inventory is None:
+        inventory = project_inventory(root)
+    return resolve_component_names(
+        components, notes_module_names(root / "prompts" / "app_context"),
+        inventory_component_names(inventory))
+
+
 def select_note_modules(folder: Path, components: Optional[list[str]] = None) -> list[Path]:
     """The app-context modules a story's Components select - the one rule for
     every reader of `prompts/app_context/` (Agent 1's draft, Agent 0's context
     update):
 
       - `core.md` always, first, when it exists;
-      - plus one `<component>.md` per Component, matched case/space/hyphen-
-        insensitively ("User Management" -> user_management.md);
+      - plus one `<component>.md` per Component, resolved by
+        resolve_component_names() against the modules, then the inventory's
+        Component names (letter case, spaces, hyphens, singular/plural, the
+        aliases table, one clear misspelling: `Invoice` and `invoce` both select
+        invoices.md);
       - a story with no Components, or whose Components match no module, gets
         ALL modules - a safe default that never silently drops context.
 
     Unmatched Components beside matched ones are logged and skipped."""
     import logging as _logging
     log = _logging.getLogger(__name__)
-    module_files = {_norm_component(p.stem): p for p in sorted(Path(folder).glob("*.md"))}
+    module_files = {_component_key(p.stem): p for p in sorted(Path(folder).glob("*.md"))}
     selected: list[Path] = []
     core = module_files.pop("core", None)
     if core is not None:
         selected.append(core)
-    requested = [_norm_component(c) for c in (components or []) if c]
+    root = Path(folder).parent.parent
+    matches = resolve_component_names(
+        [c for c in (components or []) if c], notes_module_names(folder),
+        inventory_component_names(project_inventory(root)))
+    log_component_notices(matches, "notes modules")
+    requested = [_component_key(n) for n in matched_names(matches)]
     matched = [module_files[r] for r in requested if r in module_files]
     if matched:
         unmatched = [r for r in requested if r not in module_files]
@@ -124,13 +413,23 @@ def selected_page_names(data: dict, components: Optional[list[str]] = None) -> s
     pages = (data or {}).get("pages") if isinstance(data, dict) else None
     if not isinstance(pages, dict):
         return set()
-    requested = {_norm_component(c) for c in (components or []) if c}
+    requested = _requested_page_keys(data, components)
     if not requested:
         return set(pages)
     keep = {name for name, page in pages.items() if isinstance(page, dict) and (
-        page.get("always") or requested & {_norm_component(c) for c in page.get("components") or []})}
+        page.get("always") or requested & {_component_key(c) for c in page.get("components") or []})}
     matched = {name for name in keep if not pages[name].get("always")}
     return keep if matched else set(pages)
+
+
+def _requested_page_keys(data: dict, components) -> set:
+    """The keys of the story's Components as the inventory names them: each
+    resolved against the inventory's own Component names (resolve_component_names),
+    so `Invoice` or `invoce` selects the pages tagged `Invoices`."""
+    matches = resolve_component_names([c for c in (components or []) if c], (),
+                                      inventory_component_names(data))
+    log_component_notices(matches, "inventory pages")
+    return {_component_key(n) for n in matched_names(matches)}
 
 
 # Internal inventory keys that drive our filtering but are NOT content the LLM
@@ -175,7 +474,7 @@ def filter_inventory_by_components(
     if not isinstance(pages, dict) or not pages:
         return out
 
-    requested = {_norm_component(c) for c in (components or []) if c}
+    requested = _requested_page_keys(data, components)
 
     def _strip(page: dict) -> dict:
         # `components` and `always` are routing metadata - they decide WHICH
@@ -205,7 +504,7 @@ def filter_inventory_by_components(
             selected[name] = _strip(page)
             continue
         page_components = {
-            _norm_component(c) for c in (page.get("components") or [])
+            _component_key(c) for c in (page.get("components") or [])
         }
         if page_components & requested:
             selected[name] = _strip(page)
