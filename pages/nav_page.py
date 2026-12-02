@@ -39,6 +39,10 @@ class NavPage(BasePage):
         """Open the Test Cases page."""
         self.click(self.sel("test_cases_link"))
 
+    def go_to_api_testing(self) -> None:
+        """Open the API Testing page."""
+        self.click(self.sel("api_testing_link"))
+
     def logout(self) -> None:
         """Log out, returning to the Signup / Login page."""
         self.click(self.sel("logout_link"))
@@ -107,3 +111,19 @@ class NavPage(BasePage):
         """The text of the 'Logged in as <name>' banner. WAITS for it."""
         self.wait_visible(self.sel("logged_in_as"))
         return self.get_text(self.sel("logged_in_as"))
+
+    def has_api_testing_link(self) -> bool:
+        """True once the API Testing link is visible in the nav. WAITS for it.
+
+        Call this only where the link's presence is the expected answer; a
+        step that expects it absent would pay the full timeout here.
+        """
+        return self.is_showing(self.sel("api_testing_link"))
+
+    def has_test_cases_link(self) -> bool:
+        """True once the Test Cases link is visible in the nav. WAITS for it.
+
+        Call this only where the link's presence is the expected answer; a
+        step that expects it absent would pay the full timeout here.
+        """
+        return self.is_showing(self.sel("test_cases_link"))
