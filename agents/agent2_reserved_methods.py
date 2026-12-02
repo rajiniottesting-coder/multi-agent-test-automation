@@ -416,12 +416,13 @@ def render(results: list, not_drafted=(), limit: int = 0) -> str:
     if any(r.get("code") for r in results):
         lines = ["**Suggested method(s) - drafted by the model, never committed.** Read each "
                  "one before copying it into the reserved file: a draft shown passed the "
-                 "static checks generated page objects pass, not a test run. Then run "
-                 "Agent 2 with this story's key.", ""]
+                 "static checks generated page objects pass, not a test run. Merge the ones "
+                 "the steps need in a pull request; the next scan runs the story again by "
+                 "itself.", ""]
     else:
         lines = ["**Suggested method(s) - drafted by the model, none shown.** Each is listed "
-                 "with the reason; a person writes the method, then runs Agent 2 with this "
-                 "story's key.", ""]
+                 "with the reason; a person writes the method in a pull request and merges "
+                 "it; the next scan runs the story again by itself.", ""]
     for r in results:
         name = f"`{r['class']}.{r['method']}` ({r['file']})"
         if r.get("code"):
@@ -435,7 +436,8 @@ def render(results: list, not_drafted=(), limit: int = 0) -> str:
             lines += [f"{name} - not drafted: it needs element(s) the app inventory does not "
                       f"have: {'; '.join(r['missing_elements'])}. Add each (`python -m "
                       "scripts.plan_inventory element --page <page> --key <key> --selector "
-                      "\"<selector>\"`), then run Agent 2 with this story's key.", ""]
+                      "\"<selector>\"`) in a pull request and merge it; the next scan runs "
+                      "the story again by itself.", ""]
         else:
             lines += [f"{name} - no draft shown: {r['problem'].rstrip('.')}. The Agent 2 run "
                       "log has the model's answer.", ""]
