@@ -2531,7 +2531,19 @@ _REFUSED_FILE_CHARS = 20000
 
 
 # The one light call that drafts a reserved page object's missing method (E289).
-_RESERVED_METHOD_MAX_TOKENS = 4000
+# The light model reasons before it answers, from the same output budget: on
+# 2 Dec 2026 a call capped at 4,000 tokens spent them on reasoning and was cut
+# 920 characters into its answer, so no method was drafted. The budget is
+# Agent 1's for the same reason (agents/agent1_impact.py): a base for the
+# reasoning, plus room per method, within the model's ceiling.
+_RESERVED_METHOD_BASE_TOKENS = 12288
+_RESERVED_METHOD_PER_METHOD_TOKENS = 2048
+_RESERVED_METHOD_MAX_TOKENS = 32768
+
+
+def _reserved_method_output_budget(methods: int) -> int:
+    return min(_RESERVED_METHOD_MAX_TOKENS, _RESERVED_METHOD_BASE_TOKENS
+               + _RESERVED_METHOD_PER_METHOD_TOKENS * max(1, int(methods or 0)))
 
 
 def _reserved_method_suggester(generated_files, sites, ctx):
@@ -2554,6 +2566,8 @@ def _reserved_method_suggester(generated_files, sites, ctx):
     if not cfg.get("suggest_reserved_methods", True):
         return None
 
+    limit = int(cfg.get("suggest_reserved_methods_max", 3) or 0)
+
     def suggest(errors) -> str:
         import os
         from agents import agent2_reserved_methods as reserved
@@ -2566,9 +2580,9 @@ def _reserved_method_suggester(generated_files, sites, ctx):
             helpers=_build_base_page_helpers_block(),
             collect=_collect_repairable_errors,
             llm_factory=lambda: LLMClient(
-                temperature=0.0, max_output_tokens=_RESERVED_METHOD_MAX_TOKENS,
+                temperature=0.0, max_output_tokens=_reserved_method_output_budget(limit),
                 model=os.getenv("LLM_MODEL_LIGHT") or None),
-            limit=int(cfg.get("suggest_reserved_methods_max", 3) or 0),
+            limit=limit,
             allow=safety_settings().get("allow", []),
             rules=reserved.page_object_rules(load_prompt("agent2_coder_generate.md")))
     return suggest

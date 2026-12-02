@@ -123,13 +123,13 @@ def test_the_first_line_carries_the_remedy_and_says_the_scan_will_retry(monkeypa
     assert blocked.post_blocked_once(tracker, "AB-1", "f" * 16, [_reserved_err()])
     head = tracker.comments[0].splitlines()[0]
     assert head.endswith(" remedy: methods:pages/widget_page.py=1a2b3c4d")
-    assert "runs Agent 2 on this story again by itself" in tracker.comments[0]
+    assert "**Agent 2 starts again by itself:** once that change is merged" in tracker.comments[0]
     other = Tracker()
     blocked.post_blocked_once(other, "AB-1", "f" * 16, ["a rule the test case asks for"])
     assert other.comments[0].splitlines()[0] == (
         f"{blocked.BLOCKED_MARKER} inputs: {'f' * 16} "
         f"reasons: {blocked._reasons_digest(['a rule the test case asks for'])}")
-    assert "again by itself" not in other.comments[0]
+    assert "starts again by itself" not in other.comments[0]
 
 
 def test_the_head_line_reads_back_through_the_tracker_s_markup():
@@ -279,3 +279,40 @@ def test_the_workflow_hands_the_pull_request_over_and_waits_with_the_notes():
     assert '"${PR[@]}"' in done["run"]
     assert steps["Propose the notes the story adds"]["if"] == \
         "${{ steps.done.outputs.story_code != 'false' }}"
+
+
+# ─────────────────────────────────────────────────────────────
+# The advice says the same as the retry
+# ─────────────────────────────────────────────────────────────
+_CAUSES = {
+    "reserved_method": [_reserved_err()],
+    "element": [_ELEMENT_ERR],
+    "page": ["Selector inventory error in 'pages/g_page.py': class GPage sets "
+             "INVENTORY_PAGE = 'gadgets', which is not a page in the app inventory."],
+    "not_in_inventory": ["Skipped: AB-2 -- the badge is not in the app inventory"],
+    "stand_in": ["Action step error in 'f.feature': x"],
+    "step_fidelity": ["Step fidelity error in 't.py': x"],
+    "borrowed_page": ["Selector inventory error in 'pages/x_page.py': class XPage sets "
+                      "INVENTORY_PAGE = 'widgets', the page WidgetPage (pages/widget_page.py) "
+                      "implements, and resolves none of its elements."],
+}
+
+
+@pytest.mark.parametrize("kind", sorted(_CAUSES))
+def test_with_a_remedy_the_advice_never_asks_for_a_run_by_key(kind):
+    errors = _CAUSES[kind]
+    assert blocked.cause(errors) == kind
+    text = blocked.blocked_comment("AB-1", "0" * 16, errors, remedy="inventory=12345678")
+    advice, _, retry = text.partition("**Agent 2 starts again by itself:**")
+    assert retry, "the retry is said"
+    assert "with this story's key" not in advice, advice[-600:]
+    assert "merge" in advice
+    plain = blocked.blocked_comment("AB-1", "0" * 16, errors)
+    assert "with this story's key" in plain and "starts again by itself" not in plain
+
+
+def test_every_rewording_still_finds_its_advice():
+    """A changed advice text must not silently keep asking for a run by key."""
+    texts = " ".join(blocked._blocked_comment("AB-1", "0" * 16, e) for e in _CAUSES.values())
+    for old, _new in blocked._AUTO_RETRY_WORDING:
+        assert old in texts, old
