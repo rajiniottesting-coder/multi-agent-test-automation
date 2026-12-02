@@ -114,6 +114,20 @@ tracker:
   retired_label: "ai-retired"
 
 # ────────────────────────────────────────────────────────────
+# Story Components (core/app_context.py resolve_component_names). A story's
+# Jira Components pick the notes modules (prompts/app_context/<name>.md) and the
+# inventory pages it is drafted and coded from. Each is matched first against
+# the notes modules, then against the inventory pages' `components`, ignoring
+# letter case, spaces, hyphens and singular/plural; one clearly closest name is
+# read through a misspelling. Every correction is reported on the pull requests
+# - rename the Component in Jira. Defaults: core/ops_settings.py.
+# ────────────────────────────────────────────────────────────
+components:
+  # Story Component -> this project's name, for what no spelling rule finds
+  # (a synonym), e.g.  Catalog: "Products"
+  aliases: {}
+
+# ────────────────────────────────────────────────────────────
 # Pipeline health (F-23): ONE tracker issue people watch. An alert opens with a
 # comment and closes with one; nothing is posted while it persists. The issue
 # is found by its label and created the first time something needs it.

@@ -138,7 +138,11 @@ class ImpactGraph:
         return [s for s in self.scenarios if (page, key) in s.elements]
 
     def scenarios_in_component(self, component: str) -> list:
-        return [s for s in self.scenarios if component in s.components]
+        """Matched as every Component reader matches (letter case, spaces,
+        hyphens, singular/plural - core.app_context._component_key)."""
+        from core.app_context import _component_key
+        key = _component_key(component)
+        return [s for s in self.scenarios if key in {_component_key(c) for c in s.components}]
 
     def scenario_for_key(self, jira_key: str) -> Optional[ScenarioNode]:
         return next((s for s in self.scenarios if s.jira_key == jira_key), None)

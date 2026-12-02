@@ -202,7 +202,8 @@ def explore(req: dict, *, tracker, host, inventory: dict, original: str, ctx, s:
     # Named as the inventory's other pages are: the story's Components, else
     # the words of the link that opened the page (pe.components_for).
     texts = next((c["texts"] for c in candidates if c["path"] == path), [])
-    components = pe.components_for(story.get("components"), texts, name)
+    components = pe.components_for(story.get("components"), texts, name, inventory, PROJECT_ROOT)
+    component_notes = pe.component_notices_for(story.get("components"), inventory, PROJECT_ROOT)
     stub, refused = pe.with_page(inventory, name, path, components)
     if refused:
         _comment(tracker, story_id, pe.not_found_comment(f"`{path}` cannot be added: {refused}"),
@@ -226,7 +227,8 @@ def explore(req: dict, *, tracker, host, inventory: dict, original: str, ctx, s:
         return {"story": story_id, "status": "empty"}
     new = pe.proposed(inventory, upd.inventory, name)
     body = pe.render_body(story_id, name, path, how, upd, inventory_path=ctx.inventory_file,
-                          not_visited=not_visited, template=template)
+                          not_visited=not_visited, template=template, components=components,
+                          component_notes=component_notes)
     if dry_run:
         print(f"\n--dry-run: page {name} ({path}), {len(upd.added)} element(s). The pull "
               f"request body would be:\n\n{body}\n")
