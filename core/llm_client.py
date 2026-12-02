@@ -662,10 +662,12 @@ class LLMClient:
     cap_setting: str | None = None
 
     def __init__(self, temperature: float = 0.2, max_output_tokens: int = DEFAULT_MAX_OUTPUT_TOKENS,
-                 cap_setting: str | None = None):
+                 cap_setting: str | None = None, model: str | None = None):
         """cap_setting: where a person raises max_output_tokens (a config.yaml
-        key), named by the truncation message - else the code call is named."""
-        model_name = os.getenv("LLM_MODEL", "claude-opus-4-8")
+        key), named by the truncation message - else the code call is named.
+        model: a model for this client only (a light call inside a run whose
+        LLM_MODEL is the main one); None or empty means LLM_MODEL."""
+        model_name = (model or "").strip() or os.getenv("LLM_MODEL", "claude-opus-4-8")
         self.model_name = model_name
         # Retained so a truncation message can quote the cap it breached.
         self.max_output_tokens = max_output_tokens

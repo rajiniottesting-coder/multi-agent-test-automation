@@ -55,12 +55,12 @@ For more diagrams — component view, Agent 2 sequence, and the labels-as-state-
 |:-:|---|---|---|---|
 | 0 | Impact Analyst | `agents/agent0_impact.py` + `core/impact_*.py` | `impact-check` scan (every 30 min, weekdays 10:02–19:02 IST), PRs touching `pages/` or `app_inventory/`, nightly drift (or on demand, `mode` = `drift`) | 2 to analyse (more only past 300 candidates); up to 2 for the context update (none for a `new_behaviour` story); 1 for a merged story's notes addition; 0 on code-change and drift runs |
 | 1 | Test Designer | `agents/agent1_analyst.py`, `agents/agent1_impact.py` | cron, every 30 min, weekdays 10:07–19:07 IST; started by Agent 0 when a story reaches it, and by itself while stories wait (hand-off) | 1 (+1 if a rule fails) |
-| 2 | Coder | `agents/agent2_coder.py`, `agents/agent2_impact.py`, `agents/agent2_coverage.py` | cron, same window; by itself while stories wait; optionally a tracker rule on approval (hand-off) | 1 plan + 1 per file (+ repairs); a change story adds 1 per revised scenario and up to 1 per owner step file |
+| 2 | Coder | `agents/agent2_coder.py`, `agents/agent2_impact.py`, `agents/agent2_coverage.py`, `agents/agent2_reserved_methods.py` | cron, same window; by itself while stories wait; optionally a tracker rule on approval (hand-off) | 1 plan + 1 per file (+ repairs) + 2 audits after the gate (step fidelity, scenario coverage); a change story adds 1 per revised scenario and up to 1 per owner step file; a new refusal for a method a reserved page object lacks: 1 light call drafting it |
 | 3 | Reviewer | `agents/agent3_reviewer.py` | PR opened / synchronize / reopened | 1 |
 | 4 | Runner | `.github/workflows/agent4_runner.yml` | same PR events; a push to `main` touching framework paths | 0 |
 | 5 | Reporter | `agents/agent5_reporter.py` (job 2 of Agent 4's workflow) | after Agent 4, on a PR whose browser tests ran | 1 |
 
-Per story with no repairs: a **new story** takes 7 calls (1 draft, 1 plan, typically 3 files, 1 review, 1 report). A **change story** like A3 takes about 14–15: Agent 0 2 + 2 (context update), Agent 1 1, Agent 2 1 plan + typically 3 new files + 1 per revised scenario + 0–1 for the owner's step file, Agent 3 1 on the story PR + 1 on the context-update PR, Agent 5 1. Each push to an open PR runs Agents 3 and 5 again; a story that waits for another open PR spends its plan call again on the retry. The story's cost comment is the measured figure (Agent 3's review of the context-update PR is not on it: that branch carries no story key).
+Per story with no repairs: a **new story** takes 9 calls (1 draft, 1 plan, typically 3 files, the 2 audits after the gate, 1 review, 1 report). A **change story** like A3 takes about 16–17: Agent 0 2 + 2 (context update), Agent 1 1, Agent 2 1 plan + typically 3 new files + 1 per revised scenario + 0–1 for the owner's step file + the 2 audits, Agent 3 1 on the story PR + 1 on the context-update PR, Agent 5 1. Each push to an open PR runs Agents 3 and 5 again; a story that waits for another open PR spends its plan call again on the retry. The story's cost comment is the measured figure (Agent 3's review of the context-update PR is not on it: that branch carries no story key).
 
 Agent 0 is described in its own chapter, [Change stories — Agent 0](#change-stories--agent-0).
 
@@ -324,7 +324,8 @@ definition at run time. A page has one
 page object: a new page object for an inventory page a committed page object
 already implements is refused (`validate_page_object_selectors`), naming that
 page object - and, when it is reserved, saying a person adds the method there,
-so the reserved file is never side-stepped. Every repairable error is routed to
+so the reserved file is never side-stepped (the blocked comment then carries a
+drafted method, never committed - see "Agent 2 shows `[BLOCK]`" below). Every repairable error is routed to
 the generated file it names, whatever its wording
 (`_route_to_generated_file()`), so none reaches the final gate without a repair
 attempt.
@@ -1357,6 +1358,10 @@ agents:
     incomplete_label: ...           # an approved test case with no scenario (F-13)
     max_stories_per_run: ...
     review_fix: { enabled, command: "/fix", branch_prefix: "auto/", max_files: 6 }
+    coverage_audit: true            # 1 call after the gate: what a scenario leaves unchecked (F39)
+    step_fidelity_audit: true       # 1 call after the gate: a step whose code reads another element
+    suggest_reserved_methods: true  # a refusal for a reserved page object's missing method
+    suggest_reserved_methods_max: 3 #   carries a drafted method, never committed (E289)
 
   agent0_impact:                    # off / shadow / live - see "Change stories"
     enabled: ...
@@ -1474,7 +1479,7 @@ nothing is protected — a board id and a project key appear in every Jira URL.
 | Tab | Names |
 |---|---|
 | **Secrets** | `JIRA_API_TOKEN`, `JIRA_EMAIL`, `OPENAI_API_KEY`, `GH_APP_PRIVATE_KEY` (the agents' GitHub App), `GH_PAT` (only until the App is set up), `APP_USER_REGISTERED`, `APP_PASSWORD` |
-| **Variables** | `JIRA_URL`, `JIRA_PROJECT_KEY`, `JIRA_BOARD_ID`, `GH_REPO`, `GH_APP_CLIENT_ID` (the agents' GitHub App), `OPENAI_API_BASE`, `LLM_MODEL`, `LLM_MODEL_LIGHT` (optional: a cheaper model for Agents 1 and 5), both `LLM_PRICE_*` |
+| **Variables** | `JIRA_URL`, `JIRA_PROJECT_KEY`, `JIRA_BOARD_ID`, `GH_REPO`, `GH_APP_CLIENT_ID` (the agents' GitHub App), `OPENAI_API_BASE`, `LLM_MODEL`, `LLM_MODEL_LIGHT` (optional: a cheaper model for Agents 1 and 5, and for single light calls: the exploration's link choice (PW1) and a selector heal (PW2), each proposed in a pull request a person reviews; the draft of a method a reserved page object lacks (E289, comment text, never committed); and the health check's probe), both `LLM_PRICE_*` |
 
 The workflows reference them as `${{ secrets.NAME }}` and `${{ vars.NAME }}`
 respectively; `tests/unit/test_workflow_secrets.py` fails if an identifier is
@@ -2888,6 +2893,31 @@ scripts.plan_inventory page --page <page> --url /<path> --component
 see on the page - commit it, then run Agent 2 with the story's key. A page
 reached only by a form or a script has no link, so it is always added by hand.
 
+**When the comment says a reserved page object lacks a method**, Agent 2 may
+not edit that file, so no repair can add the method: a person adds it, or
+rewords the test case to use what the page already offers. The comment then
+ends with **Suggested method(s) - drafted by the model, never committed**
+(E289, `agents/agent2_reserved_methods.py`): one light model call
+(`LLM_MODEL_LIGHT`, else `LLM_MODEL`) drafts each method from the reserved file
+itself, the step function that calls it (as the repair first saw it), the
+page's inventory elements, the BasePage helpers and the code generator's own
+page-object rules (there is no second attempt). A draft is shown only when
+it is one method with the name and a signature that takes the step's call, the
+code-safety check finds nothing in it, and the page-object checks the repair
+runs find nothing new with it added to the file (an unknown key, a helper no
+class defines, a duplicate, a reader that does not wait ...); otherwise the
+comment says why it is not shown, and a method needing an element the
+inventory lacks is named with that element instead. The draft is text only -
+in the comment and, folded, in the run log (*Suggested method (not committed,
+...)*); nothing is written to a file or a branch. Read it, copy it into the
+reserved file in a reviewed pull request (or write your own), then run Agent 2
+with the story's key. The call is made only when the comment is posted and
+this is the comment's cause (a missing page or element comes first), so a
+refusal already said costs nothing more; at most
+`agents.agent2_coder.suggest_reserved_methods_max` (3) methods per refusal;
+`suggest_reserved_methods: false` turns it off. A failed call leaves the
+comment as it was.
+
 ### The story has `ai-incomplete`, or an `[agent2:incomplete]` comment
 
 Agent 2 opened the pull request, but at least one approved test case has no
@@ -3469,7 +3499,7 @@ any run can find it again. All are plain Jira comments.
 | `[pipeline:not-selected]` | story | Agents 1 and 2 scans | The story carries the agent's trigger label but its status or sprint is outside the selection; once per agent and reason |
 | `[agent1:impact-draft]` | story | Agent 1 impact-aware | Before/after of each revision, new tests, the coverage map, `Change applied at: <UTC>` |
 | `[agent2:waiting]` | story | Agent 2 | Why the story is waiting for another open PR (once per reason) |
-| `[agent2:blocked] inputs: <fingerprint>` | story | Agent 2 | The final gate refused the story; the rules still broken. The scan skips it until the story or a test case changes |
+| `[agent2:blocked] inputs: <fingerprint>` | story | Agent 2 | The final gate refused the story; the rules still broken, and a drafted method when a reserved page object lacks one (never committed). The scan skips it until the story or a test case changes |
 | `[agent2:review-fix] review <id>` / `comment <id>` | pull request | Agent 2 review fix | Each review comment's outcome (fix / decline / no_change) and what was pushed; the comment ids it lists are not acted on again |
 | `[inventory-update] content: <hash>` | inventory-update PR body | Agent 0 drift job | The hash of the inventory it wrote: tells an untouched PR (replaced or kept) from one a person edited (never touched) |
 | `[inventory-update] kept-edited: <hash>` | inventory-update PR comment | Agent 0 drift job | A finding noted on a PR a person edited, so the next night does not repeat it |
