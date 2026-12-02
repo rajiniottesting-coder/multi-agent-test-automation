@@ -7,6 +7,10 @@
 # `pull_request: closed` fires for BOTH merges and rejections, so the job is
 # gated on `merged == true`. A PR closed without merging means the work was not
 # accepted and the card must stay in In Review.
+#
+# By hand: Actions -> Story Done on merge -> Run workflow (the head branch). With
+# dry run ticked it prints what it would do - the card move and the notes
+# addition (its pull request body) - and changes nothing.
 name: Story Done on merge
 
 on:
@@ -19,6 +23,11 @@ on:
         description: "Head branch, e.g. auto/SCRUM-5-login (manual run only)"
         required: true
         type: string
+      dry_run:
+        description: "Print what would happen - the card is not moved and no notes pull request or comment is made"
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -70,8 +79,11 @@ jobs:
           # syntax: it reaches the script as a variable, never pasted into it.
           BRANCH: ${{ github.event.pull_request.head.ref || inputs.branch }}
           MERGED: ${{ github.event_name == 'workflow_dispatch' && 'true' || github.event.pull_request.merged }}
+          DRY_RUN: ${{ inputs.dry_run }}
         run: |
-          python -m scripts.close_merged_story --branch "$BRANCH" --merged "$MERGED"
+          DRY=()
+          if [ "$DRY_RUN" = "true" ]; then DRY=(--dry-run); fi
+          python -m scripts.close_merged_story --branch "$BRANCH" --merged "$MERGED" "${DRY[@]}"
 
       # The merged story's feature is live and tested: propose what it adds to
       # the app notes (rules, limits, messages, flow, test data) as a reviewed
@@ -92,7 +104,11 @@ jobs:
           GITHUB_TOKEN: ${{ steps.identity.outputs.token }}
           GITHUB_REPO: ${{ vars.GH_REPO }}
           BRANCH: ${{ github.event.pull_request.head.ref || inputs.branch }}
-        run: python -m scripts.propose_context_addition --branch "$BRANCH"
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          DRY=()
+          if [ "$DRY_RUN" = "true" ]; then DRY=(--dry-run); fi
+          python -m scripts.propose_context_addition --branch "$BRANCH" "${DRY[@]}"
 
       # PW1: a merged exploration pull request added the page a refused story
       # needs - start Agent 2 on that story again (scripts/

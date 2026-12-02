@@ -1782,7 +1782,7 @@ Selection rules come from `config.yaml`'s `agents.<name>.selection` block.
 | Agent 4 nightly run on `main` + defect triage | daily 03:10 (21:40 UTC) | Run workflow on `main` |
 | Pipeline health check | daily 08:50, 12:50, 16:50 | Run workflow (`dry_run` prints the findings only) |
 | Sweeper | weekdays hourly, 10:05–19:05 | `dry_run` input |
-| Story Done on merge | on PR closed with `merged == true`: Done, then the notes addition; a merged page-exploration PR starts Agent 2 on its story (PW1) | — |
+| Story Done on merge | on PR closed with `merged == true`: Done, then the notes addition; a merged page-exploration PR starts Agent 2 on its story (PW1) | Run workflow: `branch` (the merged head branch), optional `dry_run` (prints the card move and the notes addition's body; writes nothing) |
 
 ### Deleting closed issues (by hand)
 
@@ -2533,7 +2533,7 @@ Describes the pages, selectors, and methods of your app. Use the inventory named
 
 ### Step 3: Populate `prompts/app_context/`
 
-Put your app's known users, error messages, page flow notes, and anything else the analyst should know. App context is a **module folder**: `core.md` (always injected) plus one `<component>.md` per Jira Component (resolved as above: letter case, spaces, hyphens, singular/plural, one clear misspelling, `components.aliases`). Agent 1 injects `core.md` + the module(s) for the story's component(s); a story with no components, or none that match, injects all modules. Agent 0's context update reads the notes by the same rule (`core.app_context.select_note_modules`). A single `prompts/app_context.md` file still works as a fallback if the folder is absent.
+Put your app's known users, error messages, page flow notes, and anything else the analyst should know. App context is a **module folder**: `core.md` (always injected) plus one `<component>.md` per Jira Component (resolved as above: letter case, spaces, hyphens, singular/plural, one clear misspelling, `components.aliases`). Agent 1 injects `core.md` + the module(s) for the story's component(s); a story with no components, or none that match, injects all modules. Agent 0's context update reads the notes by the same rule (`core.app_context.select_note_modules`). Each read logs what it was given, e.g. `Module context: Components ['invoce'] -> core.md, invoices.md`. A single `prompts/app_context.md` file still works as a fallback if the folder is absent.
 
 ### Step 4: Author one reference test
 
