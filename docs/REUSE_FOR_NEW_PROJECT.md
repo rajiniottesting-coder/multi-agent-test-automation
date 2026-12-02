@@ -221,8 +221,17 @@ prompts/app_context/
 
 - `core.md` is injected on every run.
 - For each Jira Component on the story, the matching `<component>.md` is added.
-  Matching is case/space/hyphen-insensitive: a `"User Management"` component maps
-  to `user_management.md`.
+  Every agent resolves a story's Components the same way
+  (`core/app_context.py :: resolve_component_names`): first against the module
+  names, then against the inventory pages' `components`, ignoring letter case,
+  spaces, hyphens and singular/plural (`"User Management"` and `"user-managements"`
+  map to `user_management.md`). One clearly closest misspelling (`"User Managment"`)
+  is read as that name; a name close to two names, or merely close to one (`Card`
+  beside `Cart`), is not guessed. A synonym no rule can find goes in
+  `components.aliases` in config.yaml (`Billing: "Invoices"`). Every correction is
+  reported on the context-update, notes-addition and exploration pull requests -
+  rename the Component in Jira. A notes file or an inventory page is only ever
+  named as the project spells it, never by a misspelt Component.
 - A story with **no** components — or a component with **no** matching file —
   injects **ALL** modules. This is a safe default that never silently drops
   context. (A Login-tagged story injects ~49% fewer app-context tokens than the
@@ -242,8 +251,9 @@ Fill each module with your app's:
 - Page flow / URL structure
 - Domain-specific notes the LLM needs
 
-Name each module file to match a Jira Component on your project so selection
-works. Put anything global (app name, base URL, cross-cutting rules) in `core.md`.
+Name each module file to match a Jira Component on your project (and the
+inventory pages' `components`) so selection works; a slip in either is reported,
+not silently copied. Put anything global (app name, base URL, cross-cutting rules) in `core.md`.
 
 ### Change 4 — Author ONE reference test (MANDATORY)
 
