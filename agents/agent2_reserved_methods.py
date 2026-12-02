@@ -282,8 +282,9 @@ def _as_method(raw: str) -> str:
     return textwrap.dedent(raw)
 
 
-def _normalised(errors) -> set:
-    return {_LINE_NO.sub("line N", str(e)) for e in errors or []}
+def _without_line(error) -> str:
+    """An error as compared before and after the draft: line numbers move."""
+    return _LINE_NO.sub("line N", str(error))
 
 
 def check(draft_code: str, need: dict, site: dict, source: str, collect, allow=()) -> tuple:
@@ -331,8 +332,8 @@ def check(draft_code: str, need: dict, site: dict, source: str, collect, allow=(
     from core.schemas import GeneratedFile
     before = collect([GeneratedFile(file_path=need["file"], content=source, is_new_file=False)])
     after = collect([GeneratedFile(file_path=need["file"], content=spliced, is_new_file=False)])
-    known = _normalised(before)
-    new = [e for e in after if _LINE_NO.sub("line N", str(e)) not in known]
+    known = {_without_line(e) for e in before or []}
+    new = [e for e in after or [] if _without_line(e) not in known]
     if new:
         return "", f"a check on the page object refuses it: {_first_sentences(new[0], 300)}"
     shown = textwrap.indent(code, " " * 4)
