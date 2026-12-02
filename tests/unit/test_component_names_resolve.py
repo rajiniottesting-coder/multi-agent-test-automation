@@ -194,6 +194,19 @@ def test_the_notes_modules_a_misspelt_component_selects(project):
     assert len(select_note_modules(folder, ["Gadget C"])) == 4
 
 
+def test_the_run_log_names_the_notes_a_reader_was_given(project, caplog):
+    """A run's log must show which modules reached the prompt - also when every
+    Component matched, where it used to say nothing."""
+    folder = project / "prompts" / "app_context"
+    with caplog.at_level("INFO", logger=ac.__name__):
+        select_note_modules(folder, ["invoce"])
+        select_note_modules(folder)
+    given = [r.getMessage() for r in caplog.records if r.getMessage().startswith("Module context: Components")]
+    assert given[0] == "Module context: Components ['invoce'] -> core.md, invoices.md"
+    assert given[1].startswith("Module context: Components none -> core.md, ")
+    assert given[1].count(".md") == 4
+
+
 def test_the_inventory_pages_a_misspelt_component_selects():
     assert selected_page_names(INVENTORY, ["invoce"]) == {"menu", "invoice_list", "invoice_detail"}
     assert set(filter_inventory_by_components(INVENTORY, ["Invoice"])["pages"]) == {

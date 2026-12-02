@@ -368,6 +368,21 @@ def test_the_merge_workflow_proposes_the_notes_after_done():
     assert "$BRANCH" in step["run"], "the branch reaches the script through the environment"
 
 
+def test_a_manual_merge_run_can_be_a_dry_run_that_writes_nothing():
+    """A run by hand with dry_run ticked passes --dry-run to BOTH writing steps;
+    a real merge (no inputs) passes nothing."""
+    wf = yaml.safe_load((ROOT / ".github/workflows/story_done_on_merge.yml").read_text())
+    dispatch = (wf.get("on") or wf.get(True))["workflow_dispatch"]["inputs"]
+    assert dispatch["dry_run"]["type"] == "boolean" and dispatch["dry_run"]["default"] is False
+    steps = {s.get("name"): s for s in wf["jobs"]["mark-done"]["steps"]}
+    for name, script in (("Move story to Done", "scripts.close_merged_story"),
+                         ("Propose the notes the story adds", "scripts.propose_context_addition")):
+        step = steps[name]
+        assert step["env"]["DRY_RUN"] == "${{ inputs.dry_run }}"
+        assert 'if [ "$DRY_RUN" = "true" ]; then DRY=(--dry-run); fi' in step["run"]
+        assert script in step["run"] and '"${DRY[@]}"' in step["run"]
+
+
 def test_edited_test_cases_bring_a_new_proposal_on_a_new_branch(repo):
     """An ai-update / ai-regenerate merge: the story is unchanged, its test
     cases are not - their new facts must still reach the notes."""
