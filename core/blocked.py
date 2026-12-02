@@ -328,6 +328,26 @@ def cause(errors) -> str:
     return "other"
 
 
+# The advice's own retry step, as said when the scan retries by itself (a
+# remedy is recorded): the person merges the fix; nothing to run.
+_AUTO_RETRY_WORDING = (
+    ("A person adds the method (its element must be in the app inventory), or rewords the "
+     "test case to use what the page already offers; then run Agent 2 with this story's key "
+     "(an edit to a test case lets the next scheduled scan try again by itself).",
+     "A person adds the method (its element must be in the app inventory) in a pull request "
+     "and merges it, or rewords the test case to use what the page already offers."),
+    ("Add each one, then run Agent 2 with this story's key:",
+     "Add each one in a pull request and merge it:"),
+    ("), then run Agent 2 with this story's key; or retire",
+     ") in a pull request and merge it; or retire"),
+    ("), then run Agent 2 with this story's key.", ") in a pull request and merge it."),
+    ("), then runs Agent 2 with this story's key; or retires",
+     ") in a pull request and merges it; or retires"),
+    ("then runs Agent 2 with this story's key; or retires",
+     "merges it in a pull request; or retires"),
+)
+
+
 def blocked_comment(story_id: str, fp: str, errors, suggestions: str = "",
                     remedy: str = "") -> str:
     """The comment for a refusal. `suggestions` (Markdown, E289) is added after
@@ -337,10 +357,15 @@ def blocked_comment(story_id: str, fp: str, errors, suggestions: str = "",
     text = _blocked_comment(story_id, fp, errors)
     if remedy:
         head, _, rest = text.partition("\n")
+        # The advice's "then run Agent 2 with this story's key" would contradict
+        # the retry below (2 Dec 2026, comment on a live refusal): with a remedy
+        # the fix is merged and the scan does the rest.
+        for old, new in _AUTO_RETRY_WORDING:
+            rest = rest.replace(old, new)
         text = (f"{head} remedy: {remedy}\n{rest}"
-                + "\n\nOnce that change is merged to main, the next scheduled scan runs Agent 2 "
-                  "on this story again by itself, as a first run; a run by key is needed only "
-                  "to start it at once.")
+                + "\n\n**Agent 2 starts again by itself:** once that change is merged to main, "
+                  "the next scheduled scan runs it on this story as a first run. A run with this "
+                  "story's key is not needed - it only starts the story sooner.")
     suggestions = (suggestions or "").strip()
     return f"{text}\n\n{suggestions}" if suggestions else text
 
@@ -514,7 +539,12 @@ def post_blocked_once(tracker, story_id: str, fp: str, errors, suggest=None) -> 
                 suggestions = ("No method was drafted: the model budget is used up "
                                "(see the run log).")
             except Exception as e:                                 # noqa: BLE001
+                # Said on the story, not only in the log: a person reading a
+                # reserved-method refusal expects the draft (2 Dec 2026: a call
+                # cut at its output cap left the section out without a word).
                 logger.warning("No method suggestion for %s: %s", story_id, e)
+                suggestions = (f"No method was drafted: the drafting call failed "
+                               f"({type(e).__name__}); the Agent 2 run log has the details.")
         from integrations.tracker import add_markdown_comment
         add_markdown_comment(tracker, story_id,
                              blocked_comment(story_id, fp, errors, suggestions, remedy))
