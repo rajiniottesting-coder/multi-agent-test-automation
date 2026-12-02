@@ -875,7 +875,8 @@ def propose_for_story(tracker, host, llm, story_key: str, settings: dict, root: 
                             f"\n(story: {chash})")
         return {"story": story_key, "context": "none", "why": NEW_BEHAVIOUR}
     sources = context_sources(root)
-    components, note = story.get("components") or [], ""
+    components, notices = story_components(story.get("components") or [], root)
+    note = " ".join(notices)
     used: list = []
     if not components:
         inventory = next((json.loads(t) for p, t in sources.items() if p.endswith(".json")), {})
@@ -924,7 +925,8 @@ def propose_for_story(tracker, host, llm, story_key: str, settings: dict, root: 
                             "change(s) to the inventory "
                             "and context notes. "
                             "Merge it after this change is deployed."
-                            f"\n(story: {chash})")
+                            + "".join(f"\n{n}" for n in notices)
+                            + f"\n(story: {chash})")
     return {"story": story_key, "context": "proposed" if url else "branch-exists", "url": url}
 
 
@@ -1154,20 +1156,46 @@ def render_notes_report(report: dict, budget: int, limit: int = 10) -> str:
     return "\n".join(lines).strip()
 
 
-def new_module_paths(components, root: Path) -> dict:
-    """{relpath: Component} for each story Component with no module yet - the
-    only new files an addition may create (and only in the module layout)."""
-    from core.app_context import _norm_component
+def new_module_paths(components, root: Path, inventory: dict | None = None) -> dict:
+    """{relpath: Component} - the only new files an addition may create (and
+    only in the module layout): one per story Component no notes module covers.
+
+    Each Component is resolved first (core.app_context.resolve_component_names):
+    one a module covers - also through letter case, singular/plural, the
+    aliases table or a misspelling - creates nothing; one the inventory knows
+    names its file by the inventory's spelling, never the story's; one close to
+    a known name but not clearly it creates nothing (nothing is guessed); a new
+    name, far from every known one, names its own file. 2 Dec 2026: a singular
+    Component beside a plural module's name offered a second, singular file."""
+    from core.app_context import _component_key, resolve_project_components
     folder = Path(root) / "prompts" / "app_context"
     if not folder.is_dir():
         return {}
-    have = {_norm_component(p.stem) for p in folder.glob("*.md")}
+    have = {_component_key(p.stem) for p in folder.glob("*.md")}
     out = {}
-    for c in components or []:
-        key = _norm_component(c or "")
-        if key and key not in have:
-            out[f"prompts/app_context/{key}.md"] = c.strip()
+    for m in resolve_project_components(components, root, inventory):
+        if m.how == "uncertain":
+            continue
+        name = m.name if m.resolved else m.given
+        if _component_key(name) not in have:
+            out.setdefault(f"prompts/app_context/{_norm(name)}.md", name)
     return out
+
+
+def _norm(name: str) -> str:
+    from core.app_context import _norm_component
+    return _norm_component(name)
+
+
+def story_components(components, root: Path, inventory: dict | None = None) -> tuple:
+    """(the project's names for the story's Components, notices for a person).
+
+    Every reader resolves the same way (core.app_context); this is the one
+    place a context update or notes addition gets the names it scopes by and
+    the lines its pull request and story comment carry."""
+    from core.app_context import component_notices, matched_names, resolve_project_components
+    matches = resolve_project_components(components or [], root, inventory)
+    return matched_names(matches), component_notices(matches)
 
 
 def _read_with(path: str, current: dict) -> list:
@@ -1396,8 +1424,8 @@ def propose_addition_for_story(tracker, host, llm, story_key: str, settings: dic
            for c in tracker.get_comments(story_key)) or host.branch_exists(branch):
         return {"story": story_key, "addition": "already-proposed"}
     sources = context_sources(root)
-    components = story.get("components") or []
-    derived = ""
+    components, notices = story_components(story.get("components") or [], root)
+    derived = " ".join(notices)
     if not components:
         # No Component: every module is offered and none can be started for the
         # feature's own page - on 4 Nov 2026 a new page's facts went into another
@@ -1431,6 +1459,7 @@ def propose_addition_for_story(tracker, host, llm, story_key: str, settings: dic
         tracker.add_comment(story_key, f"{ADD_MARKER} No notes addition needed: the notes "
                             "already hold what this story's feature adds."
                             + "".join(f"\nNot applied: {p} - {why}" for p, _s, why in res.dropped)
+                            + "".join(f"\n{n}" for n in notices)
                             + f"\n(story: {chash})")
         return {"story": story_key, "addition": "none"}
     url = _open_branch_pr(host, branch, res.edits, f"docs(context): notes from {story_key}",
@@ -1438,5 +1467,6 @@ def propose_addition_for_story(tracker, host, llm, story_key: str, settings: dic
     if url:
         tracker.add_comment(story_key, f"{ADD_MARKER} Notes addition proposed: {url} - "
                             f"{len(res.added)} addition(s) to the app notes. Review and merge."
-                            f"\n(story: {chash})")
+                            + "".join(f"\n{n}" for n in notices)
+                            + f"\n(story: {chash})")
     return {"story": story_key, "addition": "proposed" if url else "branch-exists", "url": url}

@@ -450,11 +450,12 @@ def checked_assessments(assessment, candidates: list) -> tuple:
 # ─────────────────────────────────────────────────────────────
 
 def component_match(cand: Candidate, graph, components: Iterable[str]) -> float:
-    wanted = {c.strip().lower() for c in components if c}
+    from core.app_context import _component_key
+    wanted = {_component_key(c) for c in components if c}
     if not wanted:
         return 0.0
     s = next((x for x in graph.scenarios if x.ref == cand.ref), None)
-    return 1.0 if s and {c.lower() for c in s.components} & wanted else 0.0
+    return 1.0 if s and {_component_key(c) for c in s.components} & wanted else 0.0
 
 
 def rank(candidates: list, judgements: dict, weights: dict, thresholds: dict,

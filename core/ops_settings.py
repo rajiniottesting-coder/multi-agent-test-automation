@@ -300,6 +300,19 @@ DEFAULTS: dict = {
     "cleanup": {
         "delete_label": "test-data",
     },
+    # How a story's Jira Components are matched to the notes modules and the
+    # inventory's Component names (core/app_context.py resolve_component_names).
+    "components": {
+        # Story Component -> the project's name, for what no spelling rule can
+        # find (a synonym) or to pin one: {"Catalog": "Items"}.
+        "aliases": {},
+        # A name this similar to exactly one known name is read as that name.
+        "typo_similarity": 0.85,
+        # Below this similarity to every known name a Component is new: it may
+        # name a new notes module and a new inventory page. Between the two:
+        # nothing is guessed and the name is reported.
+        "new_name_below": 0.7,
+    },
     # PW1 and PW2: the two steps that read the live application in a browser
     # (Playwright, signed in as the nightly check signs in). Each opens a pull
     # request a person reviews; nothing is merged by an agent.
