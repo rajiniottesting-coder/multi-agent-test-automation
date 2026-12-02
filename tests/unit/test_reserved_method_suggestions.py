@@ -549,3 +549,18 @@ def test_a_fence_keeps_a_language_the_tracker_highlights_and_nothing_else():
     # a JSON block written this way is still read back by the one reader
     from core.json_block import read_json_block
     assert read_json_block(markdown_to_jira_wiki('note\n```json\n{"a": 1}\n```')) == {"a": 1}
+
+
+def test_the_draft_section_never_asks_for_a_run_by_key():
+    """2 Dec 2026 (comment 14053): the section said "Then run Agent 2 with this
+    story's key" under the line saying the scan retries by itself."""
+    shown = rm.render([{"class": "WidgetPage", "method": "read_status", "file": "pages/w.py",
+                        "code": GOOD.rstrip("\n"), "note": ""}],
+                      [{"class": "WidgetPage", "method": "other"}], 1)
+    none = rm.render([{"class": "WidgetPage", "method": "read_status", "file": "pages/w.py",
+                       "code": "", "problem": "bad"},
+                      {"class": "WidgetPage", "method": "open_more", "file": "pages/w.py",
+                       "code": "", "missing_elements": ["a toggle"]}])
+    for text in (shown, none):
+        assert "story's key" not in text
+        assert "runs the story again by itself" in text
