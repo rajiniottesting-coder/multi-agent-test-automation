@@ -399,11 +399,18 @@ def select_note_modules(folder: Path, components: Optional[list[str]] = None) ->
         if unmatched:
             log.info("Module context: no file for component(s) %s — using matched "
                      "modules only (%s).", unmatched, [p.stem for p in matched])
-        return selected + list(dict.fromkeys(matched))
-    if requested:
-        log.info("Module context: story components %s matched no files — using all "
-                 "modules as a safe default.", requested)
-    return selected + list(module_files.values())
+        chosen = selected + list(dict.fromkeys(matched))
+    else:
+        if requested:
+            log.info("Module context: story components %s matched no files — using all "
+                     "modules as a safe default.", requested)
+        chosen = selected + list(module_files.values())
+    # The one line that shows what a reader was given: without it a run's log
+    # said nothing when every Component matched, so which notes reached the
+    # prompt could only be inferred.
+    log.info("Module context: Components %s -> %s", [m.given for m in matches] or "none",
+             ", ".join(p.name for p in chosen) or "no module")
+    return chosen
 
 
 def selected_page_names(data: dict, components: Optional[list[str]] = None) -> set:
