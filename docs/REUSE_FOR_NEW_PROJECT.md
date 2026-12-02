@@ -19,7 +19,8 @@ one line in `config/config.yaml`. Nothing in `agents/` changes.
 > (`sprint: "auto"` via JIRA_BOARD_ID), end-to-end LLM token & cost
 > instrumentation, module-wise app context (`prompts/app_context/`), inventory
 > JSON minification, duplicate step-definition guard, per-story ledger reset
-> marker, light-model routing (`LLM_MODEL_LIGHT` for Agents 1 and 5), the
+> marker, light-model routing (`LLM_MODEL_LIGHT` for Agents 1 and 5 and a few
+> single light calls), the
 > 32-check validator gate, acceptance-criteria coverage (every criterion mapped
 > to the test that verifies it), board automation, and **Agent 0** (impact analysis,
 > Impact Review, hand-over, context update, reconcile), protection for stories

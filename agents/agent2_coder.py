@@ -2530,6 +2530,50 @@ class SpliceNeedsPageMethods(GateFailure):
 _REFUSED_FILE_CHARS = 20000
 
 
+# The one light call that drafts a reserved page object's missing method (E289).
+_RESERVED_METHOD_MAX_TOKENS = 4000
+
+
+def _reserved_method_suggester(generated_files, sites, ctx):
+    """`suggest(errors) -> Markdown` for core.blocked.post_blocked_once, or
+    None when `agents.agent2_coder.suggest_reserved_methods` is off.
+
+    A refusal because a RESERVED page object lacks a method named the method
+    and nothing more, so a person wrote it from nothing. post_blocked_once
+    calls this only when the comment is posted and that is the cause: ONE
+    call to the light model (LLM_MODEL_LIGHT, else the run's model) drafts
+    each method; a draft is shown only if it passes the page-object checks.
+    Text only - nothing is written to a file (agents/agent2_reserved_methods.py).
+    Built inside the refusal handler, so it never raises: the refusal is what
+    the run reports."""
+    try:
+        cfg = load_agent_config()
+    except Exception as e:                                         # noqa: BLE001
+        logger.warning("No method suggestion: the config could not be read (%s)", e)
+        return None
+    if not cfg.get("suggest_reserved_methods", True):
+        return None
+
+    def suggest(errors) -> str:
+        import os
+        from agents import agent2_reserved_methods as reserved
+        from core import inventory_planned
+        from validators.code_safety import settings as safety_settings
+        return reserved.suggest(
+            errors, generated_files, sites=sites, project_root=PROJECT_ROOT,
+            inventory=inventory_planned.load_inventory(ctx),
+            prompt=load_prompt("agent2_reserved_method.md"),
+            helpers=_build_base_page_helpers_block(),
+            collect=_collect_repairable_errors,
+            llm_factory=lambda: LLMClient(
+                temperature=0.0, max_output_tokens=_RESERVED_METHOD_MAX_TOKENS,
+                model=os.getenv("LLM_MODEL_LIGHT") or None),
+            limit=int(cfg.get("suggest_reserved_methods_max", 3) or 0),
+            allow=safety_settings().get("allow", []),
+            rules=reserved.page_object_rules(load_prompt("agent2_coder_generate.md")))
+    return suggest
+
+
 def show_refused_files(generated_files) -> None:
     """Print each file the final gate refused, folded in the run log.
 
@@ -3200,6 +3244,7 @@ def _attempt_step_coverage_repair(
     max_retries: int = 4,
     missing_elements: dict | None = None,
     reserved_needs: dict | None = None,
+    reserved_sites: dict | None = None,
 ) -> list[GeneratedFile]:
     """If validators find issues in the generated files, give the LLM up to
     `max_retries` chances to fix them with explicit feedback.
@@ -3254,6 +3299,10 @@ def _attempt_step_coverage_repair(
             for err in all_errors:
                 for need in reserved_capabilities([err]):
                     reserved_needs.setdefault(need, err)
+            # The step that needed it, as it is now: the repair may rewrite it,
+            # and the method suggested on a refusal is drafted from it (E289).
+            from agents.agent2_reserved_methods import record_sites
+            record_sites(reserved_sites, generated_files, all_errors)
         missing_pages = pages_missing_from_inventory(all_errors, PROJECT_ROOT)
         if missing_pages:
             logger.warning(
@@ -5023,7 +5072,9 @@ def run_update(story_id: str, dry_run: bool = False, skip_if_blocked: bool = Fal
         # Said once on the story, so the scan stops retrying unchanged input.
         if not dry_run:
             blocked.post_blocked_once(jira, story_id, input_fp,
-                                      getattr(e, "errors", None) or [str(e)])
+                                      getattr(e, "errors", None) or [str(e)],
+                                      suggest=_reserved_method_suggester(
+                                          generated_files, {}, ctx))
         show_refused_files(generated_files)
         raise
 
@@ -5501,6 +5552,7 @@ def run(story_id: str, dry_run: bool = False, is_regenerate: bool = False,
     # broken file is regenerated (cheap), and the cap bounds total cost.
     missing_elements: dict = {}
     reserved_needs: dict = {}
+    reserved_sites: dict = {}
     generated_files = _attempt_step_coverage_repair(
         generated_files,
         llm,
@@ -5512,6 +5564,7 @@ def run(story_id: str, dry_run: bool = False, is_regenerate: bool = False,
         max_retries=4,
         missing_elements=missing_elements,
         reserved_needs=reserved_needs,
+        reserved_sites=reserved_sites,
     )
     output = CodeGenerationOutput(
         feature_name=plan.feature_name,
@@ -5854,7 +5907,9 @@ def run(story_id: str, dry_run: bool = False, is_regenerate: bool = False,
         # a ValueError; the final gate's carries the remaining errors.
         if not dry_run:
             blocked.post_blocked_once(jira, story_id, input_fp,
-                                      getattr(e, "errors", None) or [str(e)])
+                                      getattr(e, "errors", None) or [str(e)],
+                                      suggest=_reserved_method_suggester(
+                                          generated_files, reserved_sites, ctx))
         show_refused_files(generated_files)
         raise e
 

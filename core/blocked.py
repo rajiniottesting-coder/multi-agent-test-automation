@@ -88,6 +88,9 @@ def _missing_pages(errors) -> list:
 # page object lacks (validators/method_resolution_validator.py).
 _RESERVED_CALL = re.compile(r"calls `\w+\.(\w+)\(\)`, but `(\w+)` does not define `\w+`\. "
                             r"`([^`]+)` is a RESERVED file")
+# The same message with where the call is: the step file and its line (E289).
+_RESERVED_CALL_AT = re.compile(r"error in '([^']+)': line (\d+) calls `(\w+)\.(\w+)\(\)`, but "
+                               r"`(\w+)` does not define `\w+`\. `([^`]+)` is a RESERVED file")
 
 
 # The selector check's wording for a new page object that borrows another
@@ -151,6 +154,23 @@ def reserved_capabilities(errors) -> list:
     return found
 
 
+def reserved_methods(errors) -> list:
+    """Each method a reserved page object would need, once, as a dict: `class`,
+    `method`, `file` (the reserved file) and, when the error says where the
+    call is, `step_file`, `line` and `var` (the name the step calls it on)."""
+    found: dict = {}
+    for err in errors or []:
+        text = str(err)
+        for step_file, line, var, method, cls, path in _RESERVED_CALL_AT.findall(text):
+            found.setdefault((cls, method), {"class": cls, "method": method, "file": path,
+                                             "step_file": step_file, "line": int(line),
+                                             "var": var})
+        for method, cls, path in _RESERVED_CALL.findall(text):
+            found.setdefault((cls, method), {"class": cls, "method": method, "file": path,
+                                             "step_file": "", "line": 0, "var": ""})
+    return list(found.values())
+
+
 def _reasons_digest(errors) -> str:
     """8 hex characters over the refusal's errors. A retry on the same inputs
     that is refused for another reason (after a framework fix, say) is a new
@@ -159,7 +179,40 @@ def _reasons_digest(errors) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:8]
 
 
-def blocked_comment(story_id: str, fp: str, errors) -> str:
+def cause(errors) -> str:
+    """Which advice the blocked comment gives, in its order: the first cause
+    that applies is the one a person fixes first ("page", "element",
+    "not_in_inventory", "borrowed_page", "reserved_method", "stand_in",
+    "step_fidelity", or "other"). A method is drafted for a reserved page
+    object only when it is the cause (E289): a missing page or element comes
+    first, and a draft could not use what the inventory does not have."""
+    errors = [str(e) for e in errors or [] if str(e).strip()]
+    if _missing_pages(errors):
+        return "page"
+    if _missing_elements(errors):
+        return "element"
+    if any(says_not_in_inventory(e) for e in errors):
+        return "not_in_inventory"
+    if any(_BORROWED_PAGE.search(e) for e in errors):
+        return "borrowed_page"
+    if reserved_capabilities(errors):
+        return "reserved_method"
+    if any(e.startswith(_ACTION_STEP) for e in errors):
+        return "stand_in"
+    if any(e.startswith(_STEP_FIDELITY) for e in errors):
+        return "step_fidelity"
+    return "other"
+
+
+def blocked_comment(story_id: str, fp: str, errors, suggestions: str = "") -> str:
+    """The comment for a refusal. `suggestions` (Markdown, E289) is added after
+    the advice: methods drafted for a reserved page object, text only."""
+    text = _blocked_comment(story_id, fp, errors)
+    suggestions = (suggestions or "").strip()
+    return f"{text}\n\n{suggestions}" if suggestions else text
+
+
+def _blocked_comment(story_id: str, fp: str, errors) -> str:
     errors = list(dict.fromkeys(str(e) for e in errors or [] if str(e).strip()))
     lines = [f"{BLOCKED_MARKER} inputs: {fp} reasons: {_reasons_digest(errors)}",
              (f"Agent 2 could not code {story_id}: the final gate refused the generated "
@@ -170,8 +223,10 @@ def blocked_comment(story_id: str, fp: str, errors) -> str:
     lines += [f"- {_short(e)}" for e in errors[:_MAX_ERRORS]]
     if len(errors) > _MAX_ERRORS:
         lines.append(f"- ... and {len(errors) - _MAX_ERRORS} more (see the Agent 2 run log)")
-    missing = _missing_pages(errors)
-    if missing:
+    # One decision (cause), so the advice and the E289 drafts never disagree.
+    kind = cause(errors)
+    if kind == "page":
+        missing = _missing_pages(errors)
         lines += ["",
                   (f"The story needs page(s) the app inventory does not have: "
                    f"{', '.join(missing)}. No repair can add a page - the inventory is "
@@ -182,8 +237,8 @@ def blocked_comment(story_id: str, fp: str, errors) -> str:
                    "inventory update, which proposes its other elements). The other "
                    "errors above follow from the missing page.")]
         return "\n".join(lines)
-    elements = _missing_elements(errors)
-    if elements:
+    if kind == "element":
+        elements = _missing_elements(errors)
         lines += ["",
                   (f"The story needs element(s) the app inventory does not have: "
                    f"{', '.join(elements)}. No repair can add one - the inventory is "
@@ -196,7 +251,7 @@ def blocked_comment(story_id: str, fp: str, errors) -> str:
     # The plan left test cases out for elements the inventory lacks (its
     # Skipped reason says "..., not in the app inventory"): the remedy is to
     # add them, not to edit the test cases.
-    if any(says_not_in_inventory(e) for e in errors):
+    if kind == "not_in_inventory":
         lines += ["",
                   ("The test cases above were left out because they need element(s) - or a "
                    "page - the app inventory does not have (each reason names them). No "
@@ -207,8 +262,8 @@ def blocked_comment(story_id: str, fp: str, errors) -> str:
                    "--element <key>=\"<selector>\"`), then run Agent 2 with this story's key; "
                    "or retire the test cases that need them.")]
         return "\n".join(lines)
-    borrowed = sorted({m for e in errors for m in _BORROWED_PAGE.findall(e)})
-    if borrowed:
+    if kind == "borrowed_page":
+        borrowed = sorted({m for e in errors for m in _BORROWED_PAGE.findall(e)})
         lines += ["",
                   (f"A new page object ({', '.join(borrowed)}) has no inventory page of "
                    "its own: it names a page another page object implements and uses none "
@@ -221,8 +276,8 @@ def blocked_comment(story_id: str, fp: str, errors) -> str:
     # Before the stand-in advice: a stand-in for a method a reserved page
     # object lacks is fixed by adding that method, not an inventory element
     # (11 Nov 2026: the inventory already had the element).
-    reserved = reserved_capabilities(errors)
-    if reserved:
+    if kind == "reserved_method":
+        reserved = reserved_capabilities(errors)
         lines += ["",
                   ("The generated steps need what a reserved page object does not offer: "
                    f"{', '.join(reserved)}. Agent 2 may not edit a reserved file, so no "
@@ -231,8 +286,7 @@ def blocked_comment(story_id: str, fp: str, errors) -> str:
                    "already offers; then run Agent 2 with this story's key (an edit to a "
                    "test case lets the next scheduled scan try again by itself).")]
         return "\n".join(lines)
-    stood_in = [e for e in errors if str(e).startswith(_ACTION_STEP)]
-    if stood_in:
+    if kind == "stand_in":
         lines += ["",
                   ("A step says the user clicks a control, and no page-object call clicks it: "
                    "the generated code produced what the control would do instead. That is "
@@ -241,8 +295,7 @@ def blocked_comment(story_id: str, fp: str, errors) -> str:
                    "--selector \"<selector>\"`), then runs Agent 2 with this story's key; or "
                    "retires the test case that needs it, so the others are coded.")]
         return "\n".join(lines)
-    other_element = [e for e in errors if str(e).startswith(_STEP_FIDELITY)]
-    if other_element:
+    if kind == "step_fidelity":
         lines += ["",
                   ("A step's code acts on or checks a different element than the step names: "
                    "the generated code stood in for an element it could not reach. That is "
@@ -286,7 +339,7 @@ def _request_exploration(story_id: str, errors) -> None:
         logger.warning("Exploration of the page %s needs not requested: %s", story_id, e)
 
 
-def post_blocked_once(tracker, story_id: str, fp: str, errors) -> bool:
+def post_blocked_once(tracker, story_id: str, fp: str, errors, suggest=None) -> bool:
     """Post the blocked comment unless one for this input AND these reasons is
     already there. 4 Nov 2026: a story run again by key after a framework
     fix, was refused for a new reason (a reserved page object lacked the
@@ -298,14 +351,27 @@ def post_blocked_once(tracker, story_id: str, fp: str, errors) -> bool:
 
     PW1: a refusal for a page the inventory lacks also asks for the page to be
     explored live (_request_exploration), posted or not - the exploration
-    step itself never opens a second pull request for a story."""
+    step itself never opens a second pull request for a story.
+
+    E289: `suggest(errors) -> str` drafts the methods a reserved page object
+    lacks (Markdown). It is called only when this comment is about to be
+    posted and a reserved method is the cause, so a refusal already said is
+    never paid for again. Whatever it does, the comment is posted: a failure
+    leaves the comment as it was."""
     _request_exploration(story_id, errors)
     try:
         head = f"{BLOCKED_MARKER} inputs: {fp} reasons: {_reasons_digest(errors)}"
         if any((c or "").startswith(head) for c in tracker.get_comments(story_id)):
             return False
+        suggestions = ""
+        if suggest is not None and cause(errors) == "reserved_method":
+            try:
+                suggestions = suggest(errors) or ""
+            except Exception as e:                                 # noqa: BLE001
+                logger.warning("No method suggestion for %s: %s", story_id, e)
         from integrations.tracker import add_markdown_comment
-        add_markdown_comment(tracker, story_id, blocked_comment(story_id, fp, errors))
+        add_markdown_comment(tracker, story_id,
+                             blocked_comment(story_id, fp, errors, suggestions))
         return True
     except Exception as e:                                     # noqa: BLE001
         logger.warning("Could not post the blocked note on %s: %s", story_id, e)

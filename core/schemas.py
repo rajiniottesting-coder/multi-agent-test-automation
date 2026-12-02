@@ -511,3 +511,32 @@ class SelectorChoice(BaseModel):
     why: str = Field(
         ..., description="One sentence: what the listed element shares with the key (its "
                          "text, role, name or attributes), or why none matches")
+
+
+# ─────────────────────────────────────────────────────────────
+# Suggested methods for a reserved page object (E289)
+# ─────────────────────────────────────────────────────────────
+
+class ReservedMethodDraft(BaseModel):
+    """One method a reserved page object lacks, drafted for a person to add."""
+    class_name: str = Field(..., description="The class the method belongs to, exactly as asked")
+    method_name: str = Field(..., description="The method's name, exactly as the step calls it")
+    code: str = Field(
+        default="",
+        description="The whole method: ONE def, indented 4 spaces as inside the class, with "
+                    "its docstring; no class line, no imports, no Markdown fences. Empty when "
+                    "it cannot be written from the listed elements and helpers")
+    missing_elements: list[str] = Field(
+        default_factory=list,
+        description="When `code` is empty because the page lacks an element the method needs: "
+                    "each such element in a few words (what it is and where it shows); "
+                    "otherwise empty")
+    note: str = Field(
+        default="",
+        description="One sentence for the person: what the method does and any assumption it "
+                    "makes")
+
+
+class ReservedMethodDrafts(BaseModel):
+    """Every requested method, drafted (or said why not) in one answer."""
+    drafts: list[ReservedMethodDraft] = Field(default_factory=list)
