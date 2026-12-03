@@ -61,9 +61,9 @@ def _inventory() -> dict:
 
 def _app_config() -> dict:
     try:
-        import yaml
+        from core import yaml_io
         from config.paths import CONFIG_YAML
-        data = yaml.safe_load(CONFIG_YAML.read_text(encoding="utf-8")) or {}
+        data = yaml_io.load_file(CONFIG_YAML) or {}
         return data.get("app_under_test") or {}
     except Exception as e:                                         # noqa: BLE001
         logger.warning("config.yaml unreadable (%s): only the base URL is checked.", e)

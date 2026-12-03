@@ -38,7 +38,7 @@ cases. --help also carries copy-pasteable examples.
 import argparse
 import logging
 import sys
-import yaml
+from core import yaml_io
 
 # Started with `python -m agents.agent1_analyst`, this file is __main__; the
 # prompt regression replay (scripts/prompt_regression.py) imports it by name
@@ -146,8 +146,7 @@ def _impacted_test_cases(jira, story_id: str) -> list:
 
 def load_agent_config(agent_key: str = "agent1_analyst") -> dict:
     """Load this agent's config section from config.yaml."""
-    with open(CONFIG_YAML) as f:
-        full_config = yaml.safe_load(f)
+    full_config = yaml_io.load_file(CONFIG_YAML)
     return full_config.get("agents", {}).get(agent_key, {})
 
 

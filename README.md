@@ -457,7 +457,7 @@ The framework was moved from an Angular HR system to this e-commerce application
 ## 🧪 The framework's own unit tests
 
 ```bash
-pytest tests/unit/ -q   # ~3,000 offline tests, about 2 minutes; no Jira, GitHub or LLM needed
+pytest tests/unit/ -n auto -q   # ~5,200 offline tests, a minute or two on all CPUs; no Jira, GitHub or LLM needed
 ```
 
 They cover the agents' logic, every validator, Agent 0's graph, ranking, review, hand-over, context update and reconcile, the stories-in-flight guards, the inventory tooling, the sweeper, the Protocol contracts (the whole pipeline against a fake tracker and repo host) and the golden-rule guard that keeps application names out of framework files (`test_committed_tree_resolves.py`). Agent 4 runs them on every PR before the BDD tests.

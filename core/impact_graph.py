@@ -208,8 +208,8 @@ def _snake(name: str) -> str:
 
 def _load_inventory(root: Path, inventory_file: Optional[str]) -> dict:
     if inventory_file is None:
-        import yaml
-        cfg = yaml.safe_load((root / "config" / "config.yaml").read_text(encoding="utf-8")) or {}
+        from core import yaml_io
+        cfg = yaml_io.load_file((root / "config" / "config.yaml")) or {}
         inventory_file = (cfg.get("app_under_test") or {}).get("inventory_file")
     if not inventory_file:
         return {}

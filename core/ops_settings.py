@@ -347,9 +347,9 @@ def section(name: str) -> dict:
     """The `name` block of config.yaml merged over DEFAULTS[name]."""
     merged = copy.deepcopy(DEFAULTS.get(name, {}))
     try:
-        import yaml
+        from core import yaml_io
         from config.paths import CONFIG_YAML
-        data = yaml.safe_load(CONFIG_YAML.read_text(encoding="utf-8")) or {}
+        data = yaml_io.load_file(CONFIG_YAML) or {}
         block = data.get(name)
     except Exception as e:                                         # noqa: BLE001
         logger.debug("config %s unreadable (%s); defaults used.", name, e)

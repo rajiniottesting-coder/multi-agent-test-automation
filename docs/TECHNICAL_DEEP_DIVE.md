@@ -168,7 +168,7 @@ prompts/
   agent5_reporter.md
 pages/base_page.py                             ← BasePage: 86 public helpers injected into the prompt
 features/  tests/step_defs/                      — generated and reference tests
-tests/unit/                                      — ~3,000 offline framework tests
+tests/unit/                                      — ~5,200 offline framework tests
 app_inventory/<app>.json                         — APP-SPECIFIC (pages, selectors, notes, components)
 config/config.yaml                               — app config, agent selection rules, Agent 0, board
 .github/workflows/                               — 11 workflows: agents 0–5 (Agent 4 + 5 share one, with the nightly run and the defect triage), Agent 2's review fix, artifact cleanup, inventory health, pipeline health, story-done-on-merge, sweeper
@@ -223,7 +223,7 @@ File sizes change with almost every pull request, so they are not listed here; `
               ↓
 [Agent 4 — Runner (pure CI, no Python agent file)]
   - sets up Python 3.13 + Playwright + Chromium
-  - runs `pytest tests/unit/` (→ reports/junit-unit.xml)
+  - runs `pytest tests/unit/ -n auto` on every CPU (→ reports/junit-unit.xml)
   - a PR changing only prompts/, docs/ or Markdown stops here: no browser, no Agent 5
   - otherwise waits for earlier PRs' browser runs (scripts/e2e_turn.py, 900 s cap),
     then `pytest tests/step_defs/` (→ reports/junit.xml, HTML report, Allure results)
@@ -657,7 +657,7 @@ skipped runs would cancel a person's `/fix` waiting in the group. ADR-017.
 | `tests/unit/test_orphan_cleanup.py` | 20 | Orphan detection across banking + CMS domains |
 | `tests/unit/test_validators.py` | 122 | All validators (filename consistency, feature structure, step completeness, imports, method resolution) |
 
-217 tests in these four files. `tests/unit/test_no_silent_drop.py` covers the coverage rule (F-13) end to end in the sandbox: a partial run, a run that automates nothing, a title clash, a dry run, and `ai-update` filling the gap. The whole unit suite (~3,000 tests, about 2 minutes, fully offline) covers much more — splice grounding (`test_splice_grounding.py`), the validator gate, Agent 0 and the Protocols among them.
+217 tests in these four files. `tests/unit/test_no_silent_drop.py` covers the coverage rule (F-13) end to end in the sandbox: a partial run, a run that automates nothing, a title clash, a dry run, and `ai-update` filling the gap. The whole unit suite (~5,200 tests, a minute or two on all CPUs, fully offline) covers much more — splice grounding (`test_splice_grounding.py`), the validator gate, Agent 0 and the Protocols among them.
 
 ---
 
@@ -734,7 +734,8 @@ No Python agent file. The "intelligence" is the test code Agent 2 wrote; Agent 4
 3b. **Wait for earlier browser runs** (pull request, the nightly run, a full run started by hand): `scripts/e2e_turn.py` lists unfinished `pull_request`, `schedule` and `workflow_dispatch` runs (`TURN_EVENTS`) of OTHER branches with a lower run id; the step polls every 30 s, up to `MAX_WAIT_SECONDS` (900), then proceeds; it never waits if the runs cannot be read. A shared concurrency group is not used because GitHub cancels a pending run when a newer one queues, and the sweeper reads a cancelled run as a stalled PR. A full run - nightly or started by hand - has its own concurrency group (`full-<ref>`) so a push to `main` cannot cancel it (only push runs cancel in progress). The job's timeout is 40 minutes: the wait, the run, and the retry.
 4. **Run tests** — two steps:
    ```bash
-   pytest tests/unit/ --junit-xml=reports/junit-unit.xml -v        # framework gate, no browser
+   pytest tests/unit/ -n auto --durations=15 \
+     --junit-xml=reports/junit-unit.xml -v                         # framework gate, no browser, one worker per CPU
    pytest tests/step_defs/ -v \
      --html=reports/pytest-report.html --self-contained-html \
      --junit-xml=reports/junit.xml                                 # app E2E (Playwright BDD)
@@ -1105,6 +1106,8 @@ Agent 2 calls these through `_wait_for_in_flight()` (status `waiting_for_open_pr
 **A fix on main retries the story (2 Dec 2026).** `post_blocked_once()` ends the first line with ` remedy: <spec>=<digest>,...` (`remedy_token`) and dedups on the line with it, so the same refusal after a change to main is posted again. `_refused_before()` in `agent2_coder.py` skips a story only while that latest remedy matches main (`remedy_changed` with `remedy_digest`, read from the checkout of main the scan runs on); otherwise it logs *what its fix needed has changed on main* and the story runs as a normal first run - one retry per change. `scripts/close_merged_story.py` takes `--pr`: a story branch that is not `auto/` moves the story only when `changes_story_scenarios()` finds a marker for the story (`owner:`, or one of its linked test cases) on an added line of a changed feature file (the merged file when the patch is empty); otherwise it writes `story_code=false` to `GITHUB_OUTPUT` and the notes step is skipped. A budget stop (`BudgetExceeded`, a `BaseException`) in the draft call is caught there and the comment is posted with *No method was drafted: the model budget is used up*; any other failure (a call cut at its cap, say) with *No method was drafted: the drafting call failed (<type>)*. With a remedy, the advice's "then run Agent 2 with this story's key" is reworded to merging the fix (`_AUTO_RETRY_WORDING`; a test fails when an advice text no longer carries the phrase it rewords) and the comment ends with **Agent 2 starts again by itself**.
 
 `run()` computes the fingerprint after reading the story and its test cases, before any model call. With `skip_if_blocked=True` - every pass of the scheduled scan (normal, regenerate, update; `run_update()` reads the same fingerprint through `_refused_before()`) - a match returns status `blocked` (`[BLOCK]`). A `ValueError` from `_validate_generated_files()` posts the comment (not in a dry run) and is re-raised - in `run()` and in `run_update()`; the final gate raises `GateFailure`, a `ValueError` carrying the remaining errors.
+
+**`core/yaml_io.py`** - the framework's one YAML reader (3 Dec 2026). `load_file(path)` and `load_text(text)` parse with `yaml.safe_load` once per distinct text (`functools.lru_cache`, 64 texts) and return a deep copy, so one caller changing its dict never changes another's; a parse error is not cached. The key is the text, not the path or its timestamp, so a rewritten file is read afresh even within the same second. Before it, `config/config.yaml` was parsed at every use - `_load_configured_inventory()` in the validator gate once per file checked - and the unit suite spent about two thirds of its time parsing the same text (412 s serial before, 117 s after). `tests/unit/test_one_yaml_reader.py` fails when a file in `agents/`, `core/`, `validators/`, `integrations/`, `pages/`, `scripts/`, `config/` or `inventory_tools/` calls `yaml.safe_load` (or `yaml.load`) itself; a test that injects config patches `yaml_io.load_file`.
 
 **`core/test_runtime.py`** (standard library only) holds one rule, `runs_app_tests(paths)`: False only when every
 changed path is one no test reads (`prompts/`, `docs/`, Markdown). Agent 4's `pr_changes` step runs it on a pull

@@ -81,9 +81,9 @@ def main(argv=None) -> int:
         return 2
     stage = args.stage
     if stage is None:
-        import yaml
+        from core import yaml_io
         from config.paths import CONFIG_YAML
-        agents = (yaml.safe_load(CONFIG_YAML.read_text(encoding="utf-8")) or {}).get("agents") or {}
+        agents = (yaml_io.load_file(CONFIG_YAML) or {}).get("agents") or {}
         stage = stage_from_labels(story.get("labels") or [], agents.get("agent1_analyst") or {},
                                   agents.get("agent2_coder") or {})
     a = spend_budget.assess(args.story, stage, tracker)

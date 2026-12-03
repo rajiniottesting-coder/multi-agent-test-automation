@@ -1444,9 +1444,9 @@ def _load_configured_inventory(project_root: Path) -> dict | None:
     """
     try:
         import json
-        import yaml
+        from core import yaml_io
         config_yaml = project_root / "config" / "config.yaml"
-        cfg = yaml.safe_load(config_yaml.read_text(encoding="utf-8")) or {}
+        cfg = yaml_io.load_file(config_yaml) or {}
         rel = (cfg.get("app_under_test") or {}).get("inventory_file")
         if not rel:
             return None

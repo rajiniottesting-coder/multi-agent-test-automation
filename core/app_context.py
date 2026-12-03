@@ -33,7 +33,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
-import yaml
+from core import yaml_io
 
 from config.paths import CONFIG_YAML, PAGES_DIR, PROJECT_ROOT
 
@@ -341,7 +341,7 @@ def project_inventory(root: Path) -> Optional[dict]:
     relative), or None when it is not there or not readable."""
     import json
     try:
-        aut = (yaml.safe_load(CONFIG_YAML.read_text(encoding="utf-8")) or {}).get(
+        aut = (yaml_io.load_file(CONFIG_YAML) or {}).get(
             "app_under_test") or {}
         path = Path(root) / str(aut.get("inventory_file") or "")
         if not aut.get("inventory_file") or not path.is_file():
@@ -569,8 +569,7 @@ class AppContext:
                         required fields are absent.
         """
         path = config_path or CONFIG_YAML
-        with open(path) as f:
-            full_config = yaml.safe_load(f) or {}
+        full_config = yaml_io.load_file(path) or {}
 
         aut = full_config.get("app_under_test")
         if not aut:

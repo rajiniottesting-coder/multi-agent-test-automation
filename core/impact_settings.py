@@ -84,9 +84,9 @@ def impact_settings(raw: dict | None = None) -> dict:
     """The effective settings. `raw` overrides config.yaml (tests)."""
     if raw is None:
         try:
-            import yaml
+            from core import yaml_io
             from config.paths import CONFIG_YAML
-            data = yaml.safe_load(CONFIG_YAML.read_text(encoding="utf-8")) or {}
+            data = yaml_io.load_file(CONFIG_YAML) or {}
             raw = (data.get("agents") or {}).get("agent0_impact") or {}
         except Exception:                      # unreadable config -> safe defaults
             raw = {}
