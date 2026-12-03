@@ -56,9 +56,9 @@ DEFAULTS = {"enabled": False, "smoke_tag": "smoke", "full_label": "full-suite",
 def settings(agent_config: dict | None = None) -> dict:
     if agent_config is None:
         try:
-            import yaml
+            from core import yaml_io
             from config.paths import CONFIG_YAML
-            data = yaml.safe_load(CONFIG_YAML.read_text(encoding="utf-8")) or {}
+            data = yaml_io.load_file(CONFIG_YAML) or {}
             agent_config = ((data.get("agents") or {}).get("agent4_runner") or {})
         except Exception as e:                                     # noqa: BLE001
             logger.warning("config not read (%s) - the whole suite runs.", e)

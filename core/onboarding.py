@@ -220,6 +220,7 @@ def configured_adapters(root: Path | str) -> tuple[str, str]:
     Without one, the types this deployment is configured for are used.
     """
     import yaml
+    from core import yaml_io
 
     from integrations import repo_host as hosts
     from integrations import tracker as trackers
@@ -228,7 +229,7 @@ def configured_adapters(root: Path | str) -> tuple[str, str]:
     cfg_path = Path(root) / "config" / "config.yaml"
     if cfg_path.is_file():
         try:
-            data = yaml.safe_load(cfg_path.read_text(encoding="utf-8")) or {}
+            data = yaml_io.load_file(cfg_path) or {}
         except (OSError, yaml.YAMLError):   # unreadable or malformed -> fall back
             data = {}
         tracker_type = (data.get("tracker") or {}).get("type") or tracker_type
@@ -274,8 +275,8 @@ def _configured_budget(root: Path) -> int:
     from core.impact_settings import DEFAULTS
     default = int(DEFAULTS["context_update"]["module_budget_chars"])
     try:
-        import yaml
-        data = yaml.safe_load((root / "config" / "config.yaml").read_text(encoding="utf-8")) or {}
+        from core import yaml_io
+        data = yaml_io.load_file((root / "config" / "config.yaml")) or {}
         value = (((data.get("agents") or {}).get("agent0_impact") or {})
                  .get("context_update") or {}).get("module_budget_chars")
         return int(value) if value else default

@@ -431,9 +431,17 @@ jobs:
         env:
           UNIT_TESTS_NO_SKIPS: "1"
           UNIT_TESTS_BROWSER: ${{ steps.browser.outcome == 'success' }}
+        #
+        # `-n auto`: one worker per CPU (pytest-xdist). The tests share no
+        # state between them, and the no-skip gate reads every worker's
+        # results in the main process (tests/unit/test_unit_suite_runs_in_parallel.py).
+        # `--durations=15` lists the slowest tests in the log, so a test that
+        # starts costing seconds is seen the day it lands.
         run: |
           mkdir -p reports
           pytest tests/unit/ \
+            -n auto \
+            --durations=15 \
             --junit-xml=reports/junit-unit.xml \
             -v
 

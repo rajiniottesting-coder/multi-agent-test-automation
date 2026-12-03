@@ -38,14 +38,34 @@ def draft(tmp_path, monkeypatch):
 
     @contextmanager
     def fake_browser(headless=True):
-        yield MagicMock()
+        yield _rendered_page()
 
     monkeypatch.setattr(vl, "browser_page", fake_browser)
     return path
 
 
+def _rendered_page():
+    """A fake page on which every selector finds one element.
+
+    A bare MagicMock never "renders": `count()` returns a mock that cannot be
+    compared with 0, so the render wait polled until its 15-second real-time
+    limit ran out - one test took 15 s while testing nothing about waiting.
+    """
+    page = MagicMock()
+    found = MagicMock()
+    found.count.return_value = 1
+    found.nth.return_value = found
+    found.first = found
+    for lookup in ("locator", "get_by_role", "get_by_text", "get_by_label",
+                   "get_by_placeholder", "get_by_alt_text", "get_by_title",
+                   "get_by_test_id"):
+        getattr(page, lookup).return_value = found
+    return page
+
+
 def _main(monkeypatch, *argv):
-    monkeypatch.setattr(sys, "argv", ["verify_locators", "--headless", *argv])
+    # --pause 0: the highlight pause is for a person watching, not a test.
+    monkeypatch.setattr(sys, "argv", ["verify_locators", "--headless", "--pause", "0", *argv])
     return vl.main()
 
 

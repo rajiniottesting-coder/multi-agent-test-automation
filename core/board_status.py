@@ -41,7 +41,7 @@ from __future__ import annotations
 import logging
 from typing import Optional
 
-import yaml
+from core import yaml_io
 
 from config.paths import CONFIG_YAML
 
@@ -55,7 +55,7 @@ def load_status_workflow() -> dict:
     means disabled, so an existing deployment behaves exactly as before.
     """
     try:
-        data = yaml.safe_load(CONFIG_YAML.read_text(encoding="utf-8")) or {}
+        data = yaml_io.load_file(CONFIG_YAML) or {}
     except Exception as e:                       # unreadable config -> disabled
         logger.debug(f"status_workflow unreadable ({e}); board moves disabled.")
         return {"enabled": False, "on_label": {}}

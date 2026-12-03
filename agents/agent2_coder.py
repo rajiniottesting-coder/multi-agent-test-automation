@@ -50,7 +50,7 @@ from pathlib import Path
 import sys
 from dataclasses import dataclass, field
 from typing import Optional
-import yaml
+from core import yaml_io
 
 # Started as `python -m agents.agent2_coder` (every workflow does), this file
 # is the module `__main__`. Modules that import `agents.agent2_coder` -
@@ -833,8 +833,7 @@ def extract_code_from_response(response_text: str) -> str:
 
 
 def load_agent_config(agent_key: str = "agent2_coder") -> dict:
-    with open(CONFIG_YAML) as f:
-        full_config = yaml.safe_load(f)
+    full_config = yaml_io.load_file(CONFIG_YAML)
     return full_config.get("agents", {}).get(agent_key, {})
 
 

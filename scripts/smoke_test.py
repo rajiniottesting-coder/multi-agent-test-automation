@@ -105,10 +105,10 @@ def _app_base_url() -> str:
     no application URL is hardcoded in the framework."""
     if os.getenv("BASE_URL"):
         return os.getenv("BASE_URL")
-    import yaml
+    from core import yaml_io
     from pathlib import Path
     cfg_path = Path(__file__).resolve().parent.parent / "config" / "config.yaml"
-    cfg = yaml.safe_load(open(cfg_path, encoding="utf-8"))
+    cfg = yaml_io.load_file(cfg_path)
     url = (cfg.get("app_under_test") or {}).get("base_url")
     if not url:
         print("\u274c No BASE_URL env var and no app_under_test.base_url in config.yaml")

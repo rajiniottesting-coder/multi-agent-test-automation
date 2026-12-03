@@ -37,9 +37,9 @@ def selections(agent_key: str, config: dict | None = None) -> list:
     """Every non-empty `*selection` block of agents.<agent_key>, `selection`
     first: Agent 2's normal, regenerate and update passes; Agent 1's one."""
     if config is None:
-        import yaml
+        from core import yaml_io
         from config.paths import CONFIG_YAML
-        config = yaml.safe_load(CONFIG_YAML.read_text(encoding="utf-8")) or {}
+        config = yaml_io.load_file(CONFIG_YAML) or {}
     block = ((config.get("agents") or {}).get(agent_key)) or {}
     names = sorted((k for k, v in block.items()
                     if k.endswith("selection") and isinstance(v, dict) and v),
