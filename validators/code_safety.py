@@ -350,9 +350,9 @@ def settings(raw: dict | None = None) -> dict:
     out = {"enabled": True, "allow": [], "code_dirs": list(CODE_DIRS)}
     if raw is None:
         try:
-            import yaml
+            from core import yaml_io
             from config.paths import CONFIG_YAML
-            data = yaml.safe_load(CONFIG_YAML.read_text(encoding="utf-8")) or {}
+            data = yaml_io.load_file(CONFIG_YAML) or {}
             raw = (((data.get("agents") or {}).get("agent2_coder") or {})
                    .get("code_safety") or {})
         except Exception:                                          # noqa: BLE001
@@ -376,9 +376,9 @@ def trusted_paths(config: dict | None = None) -> set:
     `conftest.py` is the framework's too (`is_framework_file`)."""
     if config is None:
         try:
-            import yaml
+            from core import yaml_io
             from config.paths import CONFIG_YAML
-            config = yaml.safe_load(CONFIG_YAML.read_text(encoding="utf-8")) or {}
+            config = yaml_io.load_file(CONFIG_YAML) or {}
         except Exception:                                          # noqa: BLE001
             config = {}
     reserved = ((config or {}).get("app_under_test") or {}).get("reserved_paths") or []

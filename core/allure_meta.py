@@ -291,9 +291,8 @@ def write_allure_metadata(results_dir, config: Optional[dict] = None,
 
         if config is None:
             try:
-                import yaml
-                config = yaml.safe_load(
-                    (root / "config" / "config.yaml").read_text(encoding="utf-8"))
+                from core import yaml_io
+                config = yaml_io.load_file(root / "config" / "config.yaml")
             except Exception:                             # noqa: BLE001
                 config = {}
 

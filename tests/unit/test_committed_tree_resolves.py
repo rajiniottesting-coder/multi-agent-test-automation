@@ -407,11 +407,18 @@ def test_no_framework_file_names_anything_the_application_coins():
     files = _framework_files()
     assert files, "no framework files found - the scan would be vacuous"
 
+    # Each file is read once, and a token's pattern is tried line by line only
+    # in a file that contains the token at all: every pattern matches the
+    # token's literal text, so a file without that text cannot have a match.
+    # (Reading every file again for every token, and searching every line,
+    # was ~84,000 reads and 25 million searches - 10 s for the same answer.)
+    texts = [(path, path.read_text(encoding="utf-8", errors="replace")) for path in files]
     offences = []
     for token, kind in coined.items():
         pattern = _leak_pattern(token)
-        for path in files:
-            text = path.read_text(encoding="utf-8", errors="replace")
+        for path, text in texts:
+            if token not in text:
+                continue
             for number, line in enumerate(text.splitlines(), 1):
                 if pattern.search(line):
                     rel = path.relative_to(_PROJECT)

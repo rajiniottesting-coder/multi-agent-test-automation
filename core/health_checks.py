@@ -57,11 +57,11 @@ def _triggers(doc: dict):
 
 def scheduled_workflows(root: Path) -> list:
     """File names of the workflows that run on a schedule, sorted."""
-    import yaml
+    from core import yaml_io
     out = []
     for path in sorted((Path(root) / ".github" / "workflows").glob("*.y*ml")):
         try:
-            on = _triggers(yaml.safe_load(path.read_text(encoding="utf-8")))
+            on = _triggers(yaml_io.load_file(path))
         except Exception as e:                                     # noqa: BLE001
             logger.warning("Workflow %s unreadable (%s); not watched.", path.name, e)
             continue
@@ -181,9 +181,9 @@ def cron_fires(expr: str, start: _dt.datetime, end: _dt.datetime) -> int | None:
 
 def schedule_lines(path: Path) -> list:
     """The cron lines of one workflow file."""
-    import yaml
+    from core import yaml_io
     try:
-        on = _triggers(yaml.safe_load(Path(path).read_text(encoding="utf-8")))
+        on = _triggers(yaml_io.load_file(Path(path)))
     except Exception:                                              # noqa: BLE001
         return []
     sched = on.get("schedule") if isinstance(on, dict) else None

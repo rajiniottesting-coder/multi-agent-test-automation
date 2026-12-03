@@ -47,6 +47,10 @@ pytest-html==4.1.1
 # temporary HTTP error from the application under test (--only-rerun in
 # agent4_runner.yml); scripts/collapse_junit_reruns.py keeps the final attempt.
 pytest-rerunfailures==16.1
+# pytest-xdist - the framework's unit tests run on every CPU of the runner
+# (`-n auto` in agent4_runner.yml's "Framework self-test" step). The no-skip
+# gate in tests/unit/conftest.py still fails the run from the main process.
+pytest-xdist==3.8.0
 
 
 # ─────────────────────────────────────────────────────────────────────────────
