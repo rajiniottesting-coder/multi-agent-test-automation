@@ -395,9 +395,9 @@ def get_tracker(tracker_type: Optional[str] = None, *, fresh: bool = False) -> T
 def _configured_type() -> str:
     """`tracker.type` from config.yaml, or "jira"."""
     try:
-        import yaml
+        from core import yaml_io
         from config.paths import CONFIG_YAML
-        data = yaml.safe_load(CONFIG_YAML.read_text(encoding="utf-8")) or {}
+        data = yaml_io.load_file(CONFIG_YAML) or {}
         return (data.get("tracker") or {}).get("type", "jira")
     except Exception:                      # missing/rewritten config -> default
         return "jira"
@@ -437,9 +437,9 @@ def tracker_settings() -> dict:
     """
     raw: dict = {}
     try:
-        import yaml
+        from core import yaml_io
         from config.paths import CONFIG_YAML
-        data = yaml.safe_load(CONFIG_YAML.read_text(encoding="utf-8")) or {}
+        data = yaml_io.load_file(CONFIG_YAML) or {}
         raw = data.get("tracker") or {}
     except Exception:                      # missing/rewritten config -> defaults
         raw = {}

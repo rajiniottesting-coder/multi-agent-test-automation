@@ -29,17 +29,17 @@ logger = logging.getLogger("app_probe")
 
 
 def _base_url() -> str:
-    import yaml
+    from core import yaml_io
     from config.paths import CONFIG_YAML
-    data = yaml.safe_load(CONFIG_YAML.read_text(encoding="utf-8")) or {}
+    data = yaml_io.load_file(CONFIG_YAML) or {}
     return (os.getenv("BASE_URL") or (data.get("app_under_test") or {}).get("base_url")
             or data.get("base_url") or "")
 
 
 def _browser_settings() -> dict:
-    import yaml
+    from core import yaml_io
     from config.paths import CONFIG_YAML
-    data = yaml.safe_load(CONFIG_YAML.read_text(encoding="utf-8")) or {}
+    data = yaml_io.load_file(CONFIG_YAML) or {}
     return data.get("browser") or {}
 
 

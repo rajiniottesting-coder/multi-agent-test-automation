@@ -75,7 +75,7 @@ These files contain zero project-specific knowledge. Reuse as-is:
 - `pages/base_page.py` — 86 generic Playwright-native helpers. Universal across projects.
 
 ### Unit tests (the test suite is project-agnostic)
-- everything under `tests/unit/` (~3,000 offline tests) — synthetic fixtures (banking, CMS, a fake tracker and repo host), for example:
+- everything under `tests/unit/` (~5,200 offline tests) — synthetic fixtures (banking, CMS, a fake tracker and repo host), for example:
 - `tests/unit/test_orphan_cleanup.py` — uses banking + CMS fixtures
 - `tests/unit/test_pipeline_tool_agnostic.py` — the pipeline against an in-memory tracker
 - `tests/unit/test_validators.py` — a fixture uses "Admin" as a generic role placeholder, not tied to any app

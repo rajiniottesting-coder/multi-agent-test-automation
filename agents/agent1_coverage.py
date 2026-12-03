@@ -58,9 +58,9 @@ def settings() -> dict:
     """agents.agent1_analyst.coverage_map in config.yaml (defaults if absent).
     Read here, not through agents.agent1_analyst: that module is started with
     `python -m`, and importing it by name would load a second copy of it."""
-    import yaml
+    from core import yaml_io
     from config.paths import CONFIG_YAML
-    agents = (yaml.safe_load(CONFIG_YAML.read_text(encoding="utf-8")) or {}).get("agents") or {}
+    agents = (yaml_io.load_file(CONFIG_YAML) or {}).get("agents") or {}
     s = dict((agents.get("agent1_analyst") or {}).get("coverage_map") or {})
     s.setdefault("max_stories_per_run", DEFAULT_LIMIT)
     s.setdefault("max_output_tokens", DEFAULT_OUTPUT_TOKENS)

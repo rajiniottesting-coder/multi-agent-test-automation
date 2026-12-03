@@ -290,9 +290,9 @@ def get_repo_host(host_type: Optional[str] = None, *, fresh: bool = False) -> Re
 def _configured_type() -> str:
     """`repo_host.type` from config.yaml, or "github"."""
     try:
-        import yaml
+        from core import yaml_io
         from config.paths import CONFIG_YAML
-        data = yaml.safe_load(CONFIG_YAML.read_text(encoding="utf-8")) or {}
+        data = yaml_io.load_file(CONFIG_YAML) or {}
         return (data.get("repo_host") or {}).get("type", "github")
     except Exception:
         return "github"

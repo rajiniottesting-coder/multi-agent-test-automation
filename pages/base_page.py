@@ -291,9 +291,9 @@ class BasePage:
         """The parsed app inventory, loaded once per process."""
         if BasePage._INVENTORY_CACHE is None:
             import json
-            import yaml
+            from core import yaml_io
             from config.paths import CONFIG_YAML, PROJECT_ROOT
-            cfg = yaml.safe_load(CONFIG_YAML.read_text(encoding="utf-8")) or {}
+            cfg = yaml_io.load_file(CONFIG_YAML) or {}
             rel = (cfg.get("app_under_test") or {}).get("inventory_file")
             if not rel:
                 raise RuntimeError(
@@ -443,9 +443,9 @@ class BasePage:
         if BasePage._TIMEOUT_CACHE is None:
             value = BasePage.DEFAULT_TIMEOUT_MS
             try:
-                import yaml
+                from core import yaml_io
                 from config.paths import CONFIG_YAML
-                cfg = yaml.safe_load(CONFIG_YAML.read_text(encoding="utf-8")) or {}
+                cfg = yaml_io.load_file(CONFIG_YAML) or {}
                 raw = (cfg.get("browser") or {}).get("timeout")
                 if isinstance(raw, bool):
                     raise TypeError("browser.timeout must be a number")
@@ -473,9 +473,9 @@ class BasePage:
         if BasePage._NAV_RETRY_CACHE is None:
             value = BasePage.DEFAULT_NAVIGATION_RETRY_DELAYS_MS
             try:
-                import yaml
+                from core import yaml_io
                 from config.paths import CONFIG_YAML
-                cfg = yaml.safe_load(CONFIG_YAML.read_text(encoding="utf-8")) or {}
+                cfg = yaml_io.load_file(CONFIG_YAML) or {}
                 raw = (cfg.get("browser") or {}).get("navigation_retry_delays_ms")
                 if raw is not None:
                     if not isinstance(raw, list) or any(
@@ -499,9 +499,9 @@ class BasePage:
             hosts: list = []
             try:
                 import os
-                import yaml
+                from core import yaml_io
                 from config.paths import CONFIG_YAML
-                cfg = yaml.safe_load(CONFIG_YAML.read_text(encoding="utf-8")) or {}
+                cfg = yaml_io.load_file(CONFIG_YAML) or {}
                 base = (os.getenv("BASE_URL")
                         or (cfg.get("app_under_test") or {}).get("base_url")
                         or cfg.get("base_url") or "")

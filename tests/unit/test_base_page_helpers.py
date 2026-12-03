@@ -165,8 +165,8 @@ def test_zero_is_not_treated_as_absent(monkeypatch):
 
 
 def test_unreadable_config_falls_back_to_the_constant(monkeypatch):
-    import yaml
-    monkeypatch.setattr(yaml, "safe_load", lambda *_a, **_k: (_ for _ in ()).throw(
+    from core import yaml_io
+    monkeypatch.setattr(yaml_io, "load_file", lambda *_a, **_k: (_ for _ in ()).throw(
         OSError("no config here")))
     assert BasePage._default_timeout_ms() == BasePage.DEFAULT_TIMEOUT_MS
 
@@ -174,22 +174,22 @@ def test_unreadable_config_falls_back_to_the_constant(monkeypatch):
 @pytest.mark.parametrize("bad", [None, "", "abc", 0, -1, True, {"a": 1}])
 def test_malformed_timeout_values_fall_back(monkeypatch, bad):
     """A junk or non-positive browser.timeout must not produce a junk wait."""
-    import yaml
-    monkeypatch.setattr(yaml, "safe_load",
+    from core import yaml_io
+    monkeypatch.setattr(yaml_io, "load_file",
                         lambda *_a, **_k: {"browser": {"timeout": bad}})
     assert BasePage._default_timeout_ms() == BasePage.DEFAULT_TIMEOUT_MS
 
 
 def test_timeout_is_resolved_once_not_per_call(monkeypatch):
     calls = {"n": 0}
-    import yaml
-    real = yaml.safe_load
+    from core import yaml_io
+    real = yaml_io.load_file
 
     def counting(*a, **k):
         calls["n"] += 1
         return real(*a, **k)
 
-    monkeypatch.setattr(yaml, "safe_load", counting)
+    monkeypatch.setattr(yaml_io, "load_file", counting)
     BasePage._default_timeout_ms()
     BasePage._default_timeout_ms()
     BasePage._default_timeout_ms()
