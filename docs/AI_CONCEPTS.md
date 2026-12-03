@@ -1,40 +1,39 @@
 # AI Concepts in This Project — and Demo Q&A
 
-A map of which AI/LLM engineering concepts this project uses, which it
-deliberately doesn't, and the questions peers are likely to ask in a demo.
+Which AI and LLM engineering concepts this project uses, which it deliberately
+does not (each explained with an example), and the questions to expect in a
+demo. The failure catalog at the end is why the prompts and checks look the way
+they do.
+
+**The rule behind every choice:** the model is called only to **create or judge
+something new** from a story - test cases, automation code, a review, a report.
+Everything routine - reading Jira, labels, status, comments, branches, pull
+requests, checks, deciding what runs next - is plain code calling the Jira and
+GitHub APIs, at zero token cost. A new story takes about 9 model calls in total
+(1 draft, 1 plan, typically 3 files, 2 audits after the gate, 1 review, 1
+report); everything else costs nothing.
 
 ---
 
 ## 1. Guardrails — "why aren't guardrails implemented?"
 
-**They are. This project has extensive guardrails — they're just implemented
-as deterministic code, not as a guardrails library.** "Guardrails" as a
-concept means: constraints that prevent an LLM from producing or acting on
-unsafe/invalid output. This project enforces them at four layers:
+**They are - as deterministic code, not as a guardrails library.** A guardrail
+is a constraint that stops a model from producing, or acting on, unsafe or
+invalid output. This project has four layers:
 
 | Layer | Guardrail | Where |
 |---|---|---|
-| **Input** | Label state machine — LLM only ever sees stories a human explicitly marked `ai-ready` / `human-approved` / `impact-check`. No arbitrary input reaches the model. | config.yaml selection blocks + JQL |
-| **Output schema** | Structured outputs via Pydantic: the JSON schema goes into the prompt and the reply is parsed back through it (provider-agnostic — no tool-calling needed). One repair attempt, then it raises before any side effect. 22 schemas. | `LLMClient.invoke_structured()` + `core/schemas.py` |
-| **Output content** | 36 static checks on generated code (filename consistency, Gherkin structure, step coverage, path policy, imports, method resolution, selector boundaries, waiting predicates, absence kept and proven, …); test-case rules and acceptance-criteria coverage on Agent 1's drafts (every criterion mapped to a test that can fail; a removal needs a step asserting it is gone); Agent 0's evidence check (a verdict citing no real graph path or verbatim step is dropped, invented element keys are dropped). Invalid output never reaches a commit or a ticket. | `validators/`, `agents/agent2_coder.py`, `core/test_case_rules.py`, `core/impact_analysis.py` |
-| **Action / blast radius** | Path policy (reserved files can NEVER be written; extendable files can never be wiped), `max_stories_per_run` caps, human gates before any test-case revision (Impact Review), before code gen and before any merge, one-shot label consumption, Agent 0 shadow mode, Agent 3 blocking only for a named failure, context updates as PRs (never auto-merged). | `validate_paths_against_policy()`, config caps, GitHub branch rules |
+| **Input** | The model only sees stories a person marked (`ai-ready`, `human-approved`, `impact-check`); no arbitrary input reaches it | config.yaml selection blocks + JQL |
+| **Output schema** | Pydantic: the JSON schema goes into the prompt and the reply is parsed back through it (works with any provider - no tool calling needed); one repair attempt, then it raises before any side effect. 35 models, 17 of them a model's answer | `LLMClient.invoke_structured()`, `core/schemas.py` |
+| **Output content** | 37 static checks on generated code before a branch exists (file names, Gherkin structure, step coverage, path policy, imports, method resolution, selector boundaries, waiting predicates, absence kept and proven, code safety, ...); test-case rules and criterion coverage on Agent 1's drafts; Agent 0's evidence check (a verdict citing no real graph path or verbatim step is dropped) | `validators/`, `agents/agent2_coder.py`, `core/test_case_rules.py`, `core/impact_analysis.py` |
+| **Action / blast radius** | Reserved files can never be written; extendable files never wiped; the code-safety check refuses process, environment, file-changing and network calls in generated code; budget per story and per day; human gates before any test-case revision (Impact Review), before code generation and before any merge; Agent 3 blocks only for a named failure; context updates are pull requests, never auto-merged | `validate_paths_against_policy()`, `validators/code_safety.py`, `core/spend_budget.py`, branch rules |
 
-What we do NOT have (and why that's fine at current scope):
-- **Content-safety filters** (toxicity, PII): the model only generates
-  Playwright test code from internal Jira tickets — the input and output
-  domains are narrow and non-user-facing.
-- **A guardrails framework** (Guardrails-AI, NeMo Guardrails): those shine
-  when you need declarative rail specs over many free-form outputs. Our
-  outputs are code, and code has a better validator than any rail spec:
-  parsers, AST analysis, and test execution.
-
-If asked "what's your riskiest unguarded surface?" the honest answer is:
-prompt injection via Jira ticket content — a malicious story description
-could try to steer the coder agent. Mitigations in place: human-approval
-gate (a human reads every story and test case before Agent 2 runs), path
-policy (even a steered LLM cannot touch reserved files or workflows), and
-PR review (a human reads every diff before merge). For a change story the
-Impact Review adds a gate before any existing test is revised.
+Not used, and why that is fine here:
+- **Content-safety filters** (toxicity, PII): the model writes test code from
+  internal tickets - narrow, non-user-facing input and output.
+- **A guardrails framework** (Guardrails-AI, NeMo Guardrails): those suit
+  declarative rules over free-form text. Our output is code, and code has better
+  validators than any rule file: parsers, AST analysis and running the tests.
 
 ---
 
@@ -42,77 +41,164 @@ Impact Review adds a gate before any existing test is revised.
 
 | Concept | Industry name | Where in this repo |
 |---|---|---|
-| Multiple specialized agents with durable handoffs | **Multi-agent architecture / agentic pipeline** | 6 agents (0–5); Jira labels, marker comments + GitHub as the shared state |
-| Labels controlling triggering, idempotency, one-shot actions | **Agent state machine / orchestration** (what LangGraph models in memory, we model in Jira) | config.yaml selection blocks |
-| Plan first, then generate per-file | **Prompt chaining / decomposition** (Plan-and-Execute pattern) | `build_plan()` → `generate_file_content()` loop |
-| Pydantic-enforced JSON, schema in the prompt | **Structured outputs** | `invoke_structured()`, `core/schemas.py` |
-| Validators feed errors back to the LLM for retry | **Reflexion / self-correction loop** | `_attempt_step_coverage_repair()`, max 4 attempts; one corrective retry in Agent 1 and in the splice writers |
-| Graph finds candidates, the model judges, a formula ranks | **Hybrid retrieval + LLM-as-judge, deterministic scoring** | Agent 0: `core/impact_graph.py` → `ImpactAssessment` → `rank()`; the model's verdict caps the tier |
-| A verdict must cite a real path or a verbatim step | **Grounding / citation check** | Agent 0's evidence check in `core/impact_analysis.py` |
-| Run beside production, write nothing, measure | **Shadow deployment / online evaluation** | Agent 0 shadow mode; Agent 5 scores each prediction (`record_prediction_outcome()`); `scripts/agent0_backtest.py` for offline evaluation |
-| Every model writer gets the facts it must not invent | **Grounded generation** | readable values, real page-object signatures; `tests/unit/test_splice_grounding.py` fails an ungrounded writer |
-| Already-generated method signatures injected into later prompts | **Context injection (RAG-style, in-run retrieval)** | `_build_sibling_page_object_context()` — AST-extracted, not embeddings |
-| One gold-standard example the LLM mimics | **Few-shot prompting / reference-based generation** | reference_files in config.yaml |
-| Catalogued failures → prompt rules + validators | **Prompt engineering as institutional memory** | the "Lessons learned" section below |
-| Human must approve before revisions, code gen and merge | **Human-in-the-loop (HITL)** | Impact Review, `human-approved` label, PR review |
-| Snapshots let a rejected change be rolled back | **Compensating actions / undo** | Agent 1 snapshots; reconcile restores them when the PR is closed unmerged |
-| SHA-256 hash markers to detect changed inputs | **Content-addressable change detection** (not ML, but ask-worthy) | `# JIRA: KEY (hash: xxx)` markers |
+| Six specialised agents, each with one job | **Multi-agent architecture / agentic pipeline** | Agents 0-5; the state they share lives in Jira (labels, marker comments) and GitHub |
+| Labels decide what runs next; each action happens once | **Agent state machine / orchestration** - kept in Jira, not in memory (see 3.2) | config.yaml selection blocks |
+| Plan first, then generate each file | **Prompt chaining / Plan-and-Execute** | `build_plan()` → `generate_file_content()` |
+| Pydantic-checked JSON, schema in the prompt | **Structured outputs** | `invoke_structured()`, `core/schemas.py` |
+| Check errors go back to the model to fix | **Reflexion / self-correction loop** | `_attempt_step_coverage_repair()` (at most 4 attempts); one corrective retry in Agent 1 and in the splice writers |
+| Exact context looked up before each call | **Context retrieval (RAG-style, by key - see 3.4)** | inventory elements by page, page-object signatures parsed from disk (`_build_sibling_page_object_context()`), app notes chosen by the story's Jira Components |
+| Code graph finds candidates, word overlap orders the rest, the model judges, a formula ranks | **Hybrid retrieval + LLM-as-judge, deterministic scoring** | Agent 0: `core/impact_graph.py`, `core/impact_analysis.py` (see 3.4) |
+| A verdict must cite a real path or a verbatim step | **Grounding / citation check** | Agent 0's evidence check |
+| Run beside production, write nothing, measure | **Shadow deployment / online evaluation** | Agent 0 shadow mode; Agent 5 scores each prediction; `scripts/agent0_backtest.py` |
+| One gold-standard example the model copies | **Few-shot / reference-based generation** | `reference_files` in config.yaml |
+| A replayed set of known inputs that must keep passing | **Prompt regression evals** | `scripts/prompt_regression.py` - a PR that changes Agent 1-3 prompts replays a fixed set as dry runs |
+| Catalogued failures turned into prompt rules and checks | **Prompt engineering as institutional memory** | the failure catalog below |
+| A person approves before revisions, code and merge | **Human-in-the-loop** | Impact Review, `human-approved`, PR review |
+| A rejected change is rolled back | **Compensating actions / undo** | Agent 1's snapshots, restored by reconcile when the PR closes unmerged |
+| A hash of the input shows what changed | **Content-addressable change detection** | `# JIRA: KEY (hash: xxx)` markers; the refused-input fingerprint |
 
-## 3. Concepts NOT used — and the honest reason
+---
+
+## 3. Concepts NOT used — each with an example
+
+### 3.1 MCP (Model Context Protocol)
+
+**MCP is the plug, not the cost.** It is a standard way for a model to call
+tools (Jira, GitHub, ...). The cost comes from a design where the **model drives
+every step**: each step is a model call, and each call re-sends the tool
+descriptions and every earlier result.
+
+*Example - "add the label `ai-coded` to a story and move it to In Review":*
+
+| Model drives it through MCP | Our pipeline |
+|---|---|
+| Turn 1: the request + every Jira tool's description → "read the issue" | `jira.add_label(key, "ai-coded")` |
+| Turn 2: all of turn 1 again + the issue's JSON → "add the label" | `jira.transition(key, "In Review")` |
+| Turn 3: all so far + the result → "list the transitions" | |
+| Turn 4: all so far + the transitions → "move it" | |
+| Turn 5: all so far → "done" | |
+| About 5 model calls, tokens growing every turn, and the path can differ between runs | 2 API calls, zero tokens, the same every time, under a second |
+
+MCP fits exploring, ad-hoc questions and one-off tasks, where the steps are not
+known in advance. A pipeline that repeats the same steps should be plain code.
+
+### 3.2 LangGraph, CrewAI, AutoGen (agent frameworks)
+
+The agents **do** hand work over and **do** keep state - the state just lives
+where people already look, not in a framework's memory.
+
+*Example - a story's test cases are approved three days after Agent 1 drafted them:*
+
+| | Agent framework | Our way |
+|---|---|---|
+| Where "approved, now code it" lives | In the graph's memory, or a checkpoint database to host | The `human-approved` label on the Jira story |
+| Who can see it | Developers, in logs or a database | Everyone, on the board |
+| A three-day wait | The graph is paused, saved, and resumed | Nothing waits: the next scan reads the label |
+| A crash or restart | Resume from a checkpoint | Nothing lost: every agent run is short and starts from Jira and GitHub |
+| Cost of coordinating | A framework and its hosting | Zero: labels and GitHub events |
+
+A refused story is the same: "waiting for a fix" is its `[agent2:blocked]`
+comment, which records where the fix lives on main; each scan compares it with
+main at no cost and runs the story again once the fix merges. CrewAI and
+AutoGen let agents talk to each other; ours never do - each does one job and
+leaves its result in Jira or GitHub, so there are fewer model calls and every
+step is visible. With a checkpoint database a framework could also keep this
+state, but then there would be two records of the truth; we keep one.
+
+### 3.3 LangChain
+
+**Used, thinly:** `ChatOpenAI` and the message types - the client that sends
+a prompt to the model (two imports in `core/llm_client.py`). Not used: chains,
+agents, tools, memory, output parsers.
+
+*Example - getting test cases back as checked JSON.* A chain would be
+`prompt template | model | parser`, each block adding its own text and retries
+out of sight, and a library upgrade can change them. Ours is written directly:
+put the schema in the prompt, send, check the reply with Pydantic, retry once
+with the error. What is sent and paid for is visible, and changes only when we
+change it.
+
+### 3.4 RAG with a vector database (retrieval by meaning)
+
+RAG means looking up context before the call. We do retrieve context - **by
+exact key, not by similarity of meaning** (embeddings in a vector database).
+
+*Example - Agent 2 needs the element for "the login error message":*
+- **Vector RAG:** embed every page and element, search for the 5 closest chunks
+  - and `signup_error` may come back, because it sounds close. A wrong element
+  is a wrong test.
+- **Our way:** the page object says `INVENTORY_PAGE = "login"`, so the prompt
+  gets that page's element keys from the inventory JSON; the methods that exist
+  are read from the files on disk (AST); the story's Jira Components choose
+  which app notes go in. Small, structured data with known keys: look it up.
+
+**Agent 0 (impact analysis) combines three ways of finding what a story
+affects - none of them embeddings:**
+
+| Layer | How | Example |
+|---|---|---|
+| 1 - structural | The code graph: scenario → step → page-object method → selector. A scenario that reaches an element the story changes is a candidate | The story renames the "Add to cart" button; every scenario whose steps reach `add_to_cart_button` |
+| 2 - word overlap | Scenarios on the story's Components that the graph did not reach, ordered by shared words with the story (Jaccard index of the word sets) to fill the short list | A cart scenario that never touches the button but talks about "adding to cart" |
+| 3 - meaning | The model reads the short list and judges each candidate (must-update, review, unaffected), citing a real path or a verbatim step - the judgement by meaning happens here, on a few candidates, not by searching the whole suite | "The step asserts the old label 'Add to cart' - must update" |
+
+A deterministic formula then ranks them, and the model's verdict caps the
+tier. In the code, layer 2 is named `semantic_candidates`, but it matches
+words, not meaning.
+
+### 3.5 Other tools not used
 
 | Concept | Why not here |
 |---|---|
-| **LangGraph / CrewAI / agent frameworks** | Our "graph" is the Jira label machine (`ai-ready` -> `ai-processed` -> `human-approved` -> `ai-coded` -> `tests-run`), which is externally observable, survives process death, and costs zero tokens to coordinate — an in-memory graph does none of those. Raw API + custom orchestration also means no framework churn. **LangChain itself IS used**, but only as a provider-agnostic HTTP client (`ChatOpenAI` + message types, two imports in `llm_client.py`) — no chains, agents, tools or memory. Structured output is Pydantic, not LangChain. |
-| **Vector DB / embeddings / semantic RAG** | Dedup matches a scenario by its Jira marker first and its normalised title second; page-object retrieval is AST-based and exact; Agent 0's candidates come from a code graph plus lexical relevance within the story's Components. Embeddings would add infra and fuzziness where we need precision. |
-| **LangSmith / hosted tracing** | Token and cost tracking is `core/usage_ledger.py`, which records each run on the Jira story itself (hidden issue properties and one cost comment per attempt, or `[LLM-USAGE]` comments on a tracker without them) — the number lands on the work item, and no third party holds our prompts. LangSmith is present in `pip list` only as a transitive dependency of `langchain-core`; nothing imports it. |
-| **Fine-tuning** | Failure modes were fixable with prompt rules (see the "Lessons learned" section below); fine-tuning freezes behavior into an uninspectable artifact. |
-| **Runtime memory / learning loop** | Lessons are curated into prompts at development time — zero marginal token cost. see "Why not runtime learning" in the Lessons learned section below. |
-| **Per-call model routing** | Not used for what an agent decides. Routing is per agent and set in CI: the optional `LLM_MODEL_LIGHT` variable gives Agents 1 and 5 a cheaper model, while Agents 0, 2 and 3 use `LLM_MODEL` for every call that shapes their output. The light model also answers a few single calls that decide nothing on their own: the exploration's link choice (PW1) and a selector heal (PW2), each proposed in a pull request a person reviews; the draft of a method a reserved page object lacks (E289, comment text, never committed); and the health check's probe. Routing the main calls per call would make one agent's behaviour depend on which model answered. |
-| **Evals / benchmark harness** | Partially covered: the unit suite pins validator behaviour; the real "eval" is Agent 4 running the generated tests; Agent 0 has a backtest and per-story prediction scoring. A dedicated prompt-regression eval set for Agents 1–3 is a fair future item. |
+| **LangSmith / hosted tracing** | `core/usage_ledger.py` records each run's tokens and cost on the Jira story itself - the number lands on the work item, and no third party holds our prompts. LangSmith is installed only as a dependency of `langchain-core`; nothing imports it |
+| **Fine-tuning** | Failures were fixed with prompt rules and code checks a person can read and diff; a fine-tuned model is a black box and needs training data we do not have |
+| **Runtime memory / learning from past runs** | Lessons are curated into prompts and checks at development time (the catalog below). Injecting a failure log into every prompt pays for failures that may never recur; a vector database of failures is infrastructure for a table of 57 rows. Within a run the repair loop corrects; across runs the catalog does. If failures outgrow manual curation, log repair-loop failures and distil them into prompt rules |
+| **Per-call model routing** | Routing is per agent, set in CI: `LLM_MODEL_LIGHT` gives Agents 1 and 5 a cheaper model; Agents 0, 2 and 3 use `LLM_MODEL` for every call that shapes their output. The light model also answers a few single calls a person checks before anything changes: the exploration's link choice (PW1) and a selector heal (PW2), each a pull request; the draft of a method a reserved page object lacks (comment text, never committed); and the health check's probe |
 
-## 4. Demo Q&A — questions you should expect
+---
+
+## 4. Demo Q&A — questions to expect
 
 **Q: Why six agents instead of one big agent?**
-A: Context-window economics, natural human checkpoints (approve test cases before code), and durability — every agent's output is persisted (Jira issue, commit, PR comment) so a crash loses nothing. One mega-agent would lose its place.
+A: Context-window economics, natural human checkpoints (approve test cases before code), and durability - every agent's output is persisted (Jira issue, commit, PR comment), so a crash loses nothing.
 
 **Q: How do agents communicate without a message bus?**
-A: They don't talk to each other at all. Each reads state from Jira/GitHub and writes state back. The Jira label set IS the message. This makes the whole pipeline observable from the Jira board and recoverable from any point.
+A: They do not talk to each other. Each reads state from Jira and GitHub and writes state back; the label set is the message. The pipeline is observable from the board and recoverable from any point (3.2).
 
-**Q: What stops the LLM from hallucinating code that doesn't run?**
-A: 36 static checks + a repair loop before any commit — the model is also handed the real method signatures, so it has less to invent — then Agent 4 actually executes the tests, then a human reviews the PR. Three independent nets.
+**Q: Why not MCP, LangGraph, LangChain or RAG?**
+A: Section 3, one example each. In one line: the model creates and judges; moving work, remembering state and finding context are plain code and the team's own tools - Jira is the workflow engine, GitHub the record, exact lookups the retrieval.
 
-**Q: What happens when the LLM output fails validation?**
-A: Repairable failures go through the Reflexion loop — the exact validator errors are fed back and only the broken file is regenerated, up to 4 times. Non-repairable failures abort the run with the LLM output logged; no partial commits, no PR.
+**Q: What stops the model from hallucinating code that does not run?**
+A: It is handed the real method signatures and element keys, so it has less to invent; 37 static checks and a repair loop run before any commit; Agent 4 runs the tests; a person reviews the PR.
+
+**Q: What happens when the output fails validation?**
+A: Repairable failures go through the repair loop - the exact errors are fed back and only the broken file is regenerated, up to 4 times. Otherwise the story is refused: no branch, no PR, one `[agent2:blocked]` comment saying what to fix. Once that fix is merged to main (or a test case is edited), the next scan runs the story again by itself.
 
 **Q: How do you prevent the agent from modifying critical files?**
-A: Path policy validator. Reserved paths (reference files) can never appear in a plan; extendable paths can be appended to but never recreated. This is checked on the PLAN, before any generation happens.
+A: The path policy: reserved files can never appear in a plan; extendable files can be appended to but never recreated - checked on the plan, before any generation.
 
-**Q: How does it handle a Test Case being edited or deleted after code exists?**
-A: Hash markers. Every scenario carries `# JIRA: KEY (hash: 8char)` — the first 8 hex characters of the SHA-256 of the Jira description, whitespace-normalised. Edited → hash mismatch → surgical regeneration of just that scenario (`ai-update`). Deleted → orphan key → scenario removed, dead page-object methods detected via AST and commented out with `# AI-ORPHAN:` banners.
+**Q: How does it handle a test case edited or deleted after code exists?**
+A: Hash markers. Every scenario carries `# JIRA: KEY (hash: 8char)` - the first 8 hex characters of the SHA-256 of the test case text. Edited → mismatch → only that scenario is regenerated (`ai-update`). Deleted → its scenario is removed and page-object methods nothing uses any more are commented out with `# AI-ORPHAN:` banners.
 
 **Q: A story changes behaviour that existing tests check. How do you find them?**
-A: Agent 0. One call names the elements the story changes; a code graph (scenario → step → method → selector) finds the scenarios that reach them; a second call judges each with evidence; a weighted score ranks them, capped by the model's verdict. A person then approves, rejects or retires each test in an Impact Review — nothing is revised before that. Agent 5 later scores the prediction against what the PR actually changed and failed.
+A: Agent 0 (3.4): one model call names what the story changes; the code graph finds scenarios that reach it; word overlap fills the short list from the story's Components; a second model call judges each with evidence; a formula ranks them, capped by the model's verdict. A person approves, rejects or retires each test in an Impact Review before anything is revised, and Agent 5 later scores the prediction against what actually changed and failed.
 
 **Q: And if the change is rejected?**
-A: Agent 1 snapshots every test before revising it. If the PR is closed without merging (seen on two scans by default — `reconcile.closed_scans` — so a sweeper close-and-reopen doesn't count), reconcile restores each test's old text, un-retires tests, removes the links, resets the story's labels and moves the card back to To Do.
+A: Agent 1 snapshots every test before revising it. If the PR closes unmerged, reconcile restores the old text, un-retires tests, removes the links, resets the story's labels and moves the card back to To Do.
 
-**Q: Prompt injection — what if someone puts instructions in a Jira ticket?**
-A: Human-approval gate means a human reads the story and generated test cases before the coder runs; path policy caps what a steered model could touch; PR review catches anything that gets through, and every story notice is redacted before it is posted. We treat ticket text as data, but the real defense is that no output reaches production without two human checkpoints. One gap is open: a pull request's generated tests run in CI before a person reviews them, and the validators do not yet block `subprocess`, `os.environ` or network calls in generated code (backlog S1).
-
-**Q: Why not LangChain / LangGraph for orchestration?**
-A: LangChain is used only as the HTTP transport (`ChatOpenAI` + message types). The patterns it offers — chains, structured output, retries — are written directly, and the orchestration state lives in Jira, which beats an in-memory graph for durability and observability: the agents never share a process.
+**Q: Prompt injection - what if someone puts instructions in a Jira ticket?**
+A: A person reads the story and test cases before the coder runs; the path policy caps what a steered model could touch; generated tests run in CI before review, so the code-safety check (Agent 2's gate, and Agent 4 again before the browser run) refuses process, environment, file-changing and network calls; every story notice is redacted; a person reviews every diff. What stays open is listed in [KNOWN_LIMITATIONS.md](./KNOWN_LIMITATIONS.md) (L56).
 
 **Q: How does it learn from mistakes?**
-A: Two mechanisms. Within a run: the repair loop (validator errors → retry). Across runs: a curated failure catalog (the "Lessons learned" section below) distilled into prompt rules and validators — permanent, token-free, version-controlled. Deliberately not a runtime memory store; see the catalog for the trade-off analysis.
+A: Within a run, the repair loop. Across runs, the failure catalog below, distilled into prompt rules and checks - permanent, token-free, version-controlled (3.5).
 
-**Q: What does a run cost and how is cost bounded?**
-A: Measured, not estimated — and tokens and cost are tracked separately. Every LLM call records API-reported token usage (`core/llm_client.py`); each story run ends with two log lines: `LLM TOKEN USAGE` (exact counts) and `LLM COST` (input + output cost from the `LLM_PRICE_INPUT_PER_1M` / `LLM_PRICE_OUTPUT_PER_1M` repo variables). For the full story cost, every LLM-using agent records its run on the story, and the story's one cost comment per attempt - edited in place after every run - shows a row per agent and the total; Agent 5's report links to it (`core/usage_ledger.py`; with a tracker without issue properties, `[LLM-USAGE]` comments and a table in Agent 5's report) — the actual measured cost of Agents 0 (for a change story), 1, 2, 3 and 5 for that story in one place. Cost scales with test-case count and repair-loop retries on top of a fixed prompt-overhead floor. Bounding is separate from measurement: `budget.per_story_usd` (8) holds a story that loops, `budget.per_day_usd` (100) stops every agent before its next call with an alert at 50% (`core/spend_budget.py`), `max_stories_per_run` caps blast radius per cron tick, and the human-approval gate stops accidental mass processing. Measured over 3-12 Nov 2026: a clean story about $1.70 end to end (Agent 2's code run about $1.10, a PR review about $0.18); the busiest day $80 under heavy validation.
+**Q: What does a run cost, and how is cost bounded?**
+A: Measured, not estimated. Every call records the tokens the API reports; each story run logs `LLM TOKEN USAGE` and `LLM COST`, and the story's cost comment shows a row per agent and the total (`core/usage_ledger.py`). Bounds: `budget.per_story_usd` (8) holds a story that loops, `budget.per_day_usd` (100) stops every agent before its next call (`core/spend_budget.py`), `max_stories_per_run` caps each scan, and the human gates stop accidental mass processing. Measured 3-12 Nov 2026: a clean story about $1.70 end to end (Agent 2's code run about $1.10, a PR review about $0.18); the busiest day $80, under heavy validation.
 
 **Q: How would this scale to 50 stories a sprint?**
-A: Each story has its own branch and PR, but stories are not independent: they extend the same page objects and test the same live application with the same accounts. Two guards make concurrent stories safe - Agent 2 waits while another open PR changes a file it would write or adds one of its scenarios (`core/in_flight.py`), and Agent 4's browser runs take turns across PRs (`scripts/e2e_turn.py`). A last check right before the branch looks at every file the run commits, so an edit no plan named, or a PR opened during generation, also makes the story wait. Throughput is set by `max_stories_per_run` - one budget for the three scan passes, with no story started after `scan_deadline_minutes` - and the business-hours cron; the bottleneck becomes human review and merging, which also unblocks waiting stories. Each story's model cost lands on that story, a failed one included; Agent 3 waits for a runner result as long as Agent 4's browser queue can take (turn cap plus one run). One limit stays: the 15-minute turn cap covers about four queued PRs before runs overlap.
+A: Each story has its own branch and PR, but stories share page objects, the live application and its accounts. Agent 2 waits while another open PR changes a file it would write or adds one of its scenarios (`core/in_flight.py`), and Agent 4's browser runs take turns (`scripts/e2e_turn.py`). Throughput is set by `max_stories_per_run` and the business-hours scans; the bottleneck becomes human review and merging. One limit stays: the 15-minute turn cap covers about four queued PRs before runs overlap (M4).
 
 **Q: What's the weakest part of the system?**
-A: Honest answers impress: (1) dedup of a scenario that has no marker is title-based, so a reworded duplicate slips through, (2) no dedicated prompt-regression eval suite for Agents 1–3 yet, (3) Agent 0 is only as good as the scenario markers and inventory `components` it reads — gaps are reported as unknown, not as unaffected, (4) defects raised by people are not yet read before the pipeline raises its own (a duplicate is possible), (5) results are not kept beyond a few days, so there is no trend dashboard yet. Accepted limits are in [KNOWN_LIMITATIONS.md](./KNOWN_LIMITATIONS.md); everything still to build, with priorities, in [BACKLOG.md](./BACKLOG.md).
+A: Honest answers: (1) a scenario without a marker is matched by title, so a reworded duplicate can slip through (L2); (2) Agent 0 is only as good as the scenario markers and the inventory's `components` - gaps are reported as unknown, not as unaffected (L7); (3) Agent 3 can still file a blocking finding that is false - on 3 Dec 2026 it said an inventory key was missing that exists, and withdrew it in its own text while keeping the verdict; (4) a story that needs a method a reserved page object lacks waits for a person - the blocked comment drafts the method, and the model's names for one need can differ between attempts. Accepted limits are in [KNOWN_LIMITATIONS.md](./KNOWN_LIMITATIONS.md); everything still to build in [BACKLOG.md](./BACKLOG.md).
 
 ---
 
@@ -205,22 +291,3 @@ readiness, a row listed or gone, an exact count, "are there any") and on each
 known wrong shape, and requires every remedy a gate names to pass the
 whole gate. **When you add a validator or change a remedy, add its canonical
 shape and its wrong-to-right pair there.**
-
-### Why not runtime learning (RAG over past failures, fine-tuning, etc.)?
-
-Considered and deliberately rejected for now:
-
-1. **Injecting a failure log into every prompt** costs tokens on every run for
-   failures that may never recur; prompt rules cost those tokens too but are
-   curated, deduplicated, and phrased as instructions rather than history.
-2. **Fine-tuning** requires training data volume we don't have and freezes
-   lessons into a model we can't inspect or diff.
-3. **A vector DB of failures** adds infrastructure for what is currently a
-   table of about 50 rows.
-
-The validator + repair-loop combination gives *runtime* self-correction within
-a single run (the LLM sees its own errors and fixes them), while this catalog +
-prompt rules give *cross-run* permanence. If failure volume grows to where
-manual curation doesn't scale, revisit: the natural next step is auto-appending
-repair-loop failures to a structured log and periodically distilling them into
-prompt rules.
