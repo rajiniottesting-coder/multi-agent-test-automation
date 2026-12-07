@@ -1268,17 +1268,16 @@ def propose_additions(sources: dict, additions, offered: set, new_modules: dict,
     return res
 
 
-_INVENTORY_PAGE = re.compile(r"^\s*INVENTORY_PAGE\s*(?::\s*\w+\s*)?=\s*[\"']([^\"']+)[\"']", re.M)
-
-
 def components_from_tests(root: Path, keys, inventory: dict) -> tuple[list, list]:
     """(Components, pages) for a story with no Component, read from what its
     merged tests use: the feature files holding its test cases' scenarios,
     their step definitions' page-object fixtures (class `XyzPage` <-> fixture
     `xyz_page`), each class's INVENTORY_PAGE, and that inventory page's
     `components`. `always` pages (the menu) are left out - every story uses
-    them. ([], []) when nothing can be read: the caller keeps every module."""
-    import ast
+    them. ([], []) when nothing can be read: the caller keeps every module.
+    The page reading is core.app_context's (page_fixtures, step_file_fixtures),
+    shared with the scope of each feature file (X11)."""
+    from core.app_context import page_fixtures, step_file_fixtures
     root = Path(root)
     keys = {k.upper() for k in keys or [] if k}
     stems = []
@@ -1291,42 +1290,12 @@ def components_from_tests(root: Path, keys, inventory: dict) -> tuple[list, list
             stems.append(path.stem)
     fixtures: set = set()
     for stem in stems:
-        sd = root / "tests" / "step_defs" / f"test_{stem}.py"
-        try:
-            tree = ast.parse(sd.read_text(encoding="utf-8"))
-        except (OSError, SyntaxError):
-            continue
-        for node in ast.walk(tree):
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                fixtures |= {a.arg for a in node.args.args}
-    by_fixture = {}
-    for py in sorted((root / "pages").glob("*.py")):
-        try:
-            source = py.read_text(encoding="utf-8")
-            tree = ast.parse(source)
-        except (OSError, SyntaxError):
-            continue
-        for node in tree.body:
-            if isinstance(node, ast.ClassDef):
-                m = _INVENTORY_PAGE.search(ast.get_source_segment(source, node) or "")
-                if m:
-                    by_fixture[re.sub(r"(?<!^)(?=[A-Z])", "_", node.name).lower()] = m.group(1)
+        fixtures |= step_file_fixtures(root / "tests" / "step_defs" / f"test_{stem}.py")
+    by_fixture = page_fixtures(root)
     return components_of_pages(inventory, [by_fixture.get(fx) for fx in sorted(fixtures)])
 
 
-def components_of_pages(inventory: dict, names) -> tuple[list, list]:
-    """(Components, pages): the inventory `components` of each named page, in
-    order, and the pages that gave them. `always` pages (the menu - every
-    story uses them) and names that are not inventory pages are left out."""
-    page_map = (inventory or {}).get("pages") or {}
-    pages, comps = [], []
-    for name in names or []:
-        spec = page_map.get(name) if name else None
-        if not isinstance(spec, dict) or spec.get("always"):
-            continue
-        pages.append(name)
-        comps += [c for c in spec.get("components") or [] if c and c not in comps]
-    return comps, sorted(set(pages))
+from core.app_context import components_of_pages  # noqa: E402  (one reading, shared)
 
 
 def story_scenarios(root: Path, keys) -> str:

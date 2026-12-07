@@ -29,6 +29,7 @@ Usage:
 from __future__ import annotations
 
 import logging
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
@@ -151,7 +152,8 @@ def component_settings() -> dict:
     aliases = s.get("aliases") if isinstance(s.get("aliases"), dict) else {}
     return {"aliases": {str(k): str(v) for k, v in aliases.items() if k and v},
             "typo_similarity": float(s.get("typo_similarity", 0.85)),
-            "new_name_below": float(s.get("new_name_below", 0.7))}
+            "new_name_below": float(s.get("new_name_below", 0.7)),
+            "from_story_text": bool(s.get("from_story_text", True))}
 
 
 def _edits(a: str, b: str) -> int:
@@ -363,6 +365,218 @@ def resolve_project_components(components, root: Path = PROJECT_ROOT,
     return resolve_component_names(
         components, notes_module_names(root / "prompts" / "app_context"),
         inventory_component_names(inventory))
+
+
+# ── X11: a story's scope, and the scope of each feature file ──────────────
+# A story's Components choose the notes modules, the inventory pages and (X11)
+# the existing scenarios Agents 1 and 2 are shown. A story with no Component
+# used to get all of them, so its prompts grew with the whole application.
+# Now its Components are first read from its own text: the inventory pages and
+# notes modules it names (`Contact Us`, `contact us page`, `log in` for a
+# `login` page). Nothing named - everything, as before. Only ever used to
+# choose what to READ: never written to the tracker.
+
+_WORD = re.compile(r"[a-z0-9]+")
+
+
+def _phrase(name) -> list[str]:
+    return [_singular(w) for w in _WORD.findall(str(name or "").lower().replace("_", " "))]
+
+
+def _phrase_in(phrase: list[str], words: list[str]) -> bool:
+    """The phrase's words in the text, in order - or its letters written as
+    one to three words (`log in` for `login`, `contactus` for `contact us`)."""
+    compact = "".join(phrase)
+    if len(compact) < 3:
+        return False
+    n = len(phrase)
+    for i in range(len(words)):
+        if words[i:i + n] == phrase:
+            return True
+        joined = ""
+        for j in range(i, min(i + 3, len(words))):
+            joined += words[j]
+            if joined == compact:
+                return True
+            if len(joined) >= len(compact):
+                break
+    return False
+
+
+def components_named_in(text, inventory: Optional[dict], notes_names=()) -> list[str]:
+    """The Components a story's text names: every Component of an inventory
+    page whose key or Component it names (`always` pages - the menu - left
+    out: every story uses them), then each notes module it names. In
+    inventory order; [] when it names none."""
+    words = [_singular(w) for w in _WORD.findall(str(text or "").lower())]
+    found: list = []
+    keys: set = set()
+
+    def add(name):
+        k = _component_key(name)
+        if k and k not in keys:
+            keys.add(k)
+            found.append(str(name).strip())
+
+    pages = (inventory or {}).get("pages") if isinstance(inventory, dict) else None
+    for key, page in (pages or {}).items():
+        if not isinstance(page, dict) or page.get("always"):
+            continue
+        comps = [c for c in page.get("components") or [] if str(c or "").strip()]
+        if any(_phrase_in(_phrase(n), words) for n in [key, *comps]):
+            for c in comps:
+                add(c)
+    for stem in notes_names or ():
+        if _phrase_in(_phrase(stem), words):
+            add(stem)
+    return found
+
+
+def start_page_components(inventory: Optional[dict]) -> list[str]:
+    """The Components of the inventory page at the application's root path
+    ("/" or empty), `always` pages left out; [] when there is none."""
+    from urllib.parse import urlparse
+    pages = (inventory or {}).get("pages") if isinstance(inventory, dict) else None
+    for page in (pages or {}).values():
+        if not isinstance(page, dict) or page.get("always"):
+            continue
+        url = str(page.get("url") or "").strip()
+        path = urlparse(url).path if "://" in url else url
+        if url and path in ("", "/"):
+            return [c for c in page.get("components") or [] if str(c or "").strip()]
+    return []
+
+
+@dataclass(frozen=True)
+class StoryScope:
+    """What a story's prompts are scoped by. `components` () means everything;
+    `source`: "tracker" (the story's Components), "story text" (read from its
+    text - X11) or "none"."""
+    components: tuple
+    source: str
+
+    @property
+    def names(self) -> Optional[list]:
+        return list(self.components) or None
+
+
+def story_scope(components, text, root: Path = PROJECT_ROOT,
+                inventory: Optional[dict] = None) -> StoryScope:
+    """The story's Components when it has any; else the ones its text names
+    (`components.from_story_text`, on by default); else none - everything."""
+    given = tuple(str(c).strip() for c in components or [] if str(c or "").strip())
+    if given:
+        return StoryScope(given, "tracker")
+    if not component_settings().get("from_story_text", True):
+        return StoryScope((), "none")
+    root = Path(root)
+    if inventory is None:
+        inventory = project_inventory(root)
+    named = components_named_in(text, inventory,
+                                notes_module_names(root / "prompts" / "app_context"))
+    if named:
+        # The start page (the inventory page at "/") comes too: a test opens
+        # there whatever page the story is about, and a story seldom names it
+        # (replayed on the committed stories, 7 Dec 2026: "open the Test
+        # Cases page from the top menu" starts on the home page).
+        for c in start_page_components(inventory):
+            if _component_key(c) not in {_component_key(n) for n in named}:
+                named.append(c)
+        logger.info("Story scope: the story has no Component; its text names %s", named)
+        return StoryScope(tuple(named), "story text")
+    logger.info("Story scope: no Component on the story and none named in its text - "
+                "every module, page and scenario is read.")
+    return StoryScope((), "none")
+
+
+_INVENTORY_PAGE = re.compile(r"^\s*INVENTORY_PAGE\s*(?::\s*\w+\s*)?=\s*[\"']([^\"']+)[\"']", re.M)
+
+
+def page_fixtures(root: Path) -> dict:
+    """{page-object fixture name: inventory page} - class `XyzPage` <-> fixture
+    `xyz_page`, the page from the class's INVENTORY_PAGE."""
+    import ast
+    out: dict = {}
+    for py in sorted((Path(root) / "pages").glob("*.py")):
+        try:
+            source = py.read_text(encoding="utf-8")
+            tree = ast.parse(source)
+        except (OSError, SyntaxError):
+            continue
+        for node in tree.body:
+            if isinstance(node, ast.ClassDef):
+                m = _INVENTORY_PAGE.search(ast.get_source_segment(source, node) or "")
+                if m:
+                    out[re.sub(r"(?<!^)(?=[A-Z])", "_", node.name).lower()] = m.group(1)
+    return out
+
+
+def step_file_fixtures(path: Path) -> set:
+    """Every argument name of every function in a step-definition file."""
+    import ast
+    try:
+        tree = ast.parse(Path(path).read_text(encoding="utf-8"))
+    except (OSError, SyntaxError):
+        return set()
+    return {a.arg for node in ast.walk(tree)
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+            for a in node.args.args}
+
+
+def components_of_pages(inventory: dict, names) -> tuple[list, list]:
+    """(Components, pages): the inventory `components` of each named page, in
+    order, and the pages that gave them. `always` pages (the menu - every
+    story uses them) and names that are not inventory pages are left out."""
+    page_map = (inventory or {}).get("pages") or {}
+    pages, comps = [], []
+    for name in names or []:
+        spec = page_map.get(name) if name else None
+        if not isinstance(spec, dict) or spec.get("always"):
+            continue
+        pages.append(name)
+        comps += [c for c in spec.get("components") or [] if c and c not in comps]
+    return comps, sorted(set(pages))
+
+
+def feature_components(root: Path = PROJECT_ROOT, inventory: Optional[dict] = None) -> dict:
+    """{feature file name: its Components}, read from what its steps use:
+    tests/step_defs/test_<stem>.py, its page-object fixtures, their inventory
+    pages' `components`. [] for a feature whose pages cannot be read."""
+    root = Path(root)
+    if inventory is None:
+        inventory = project_inventory(root)
+    by_fixture = page_fixtures(root)
+    out: dict = {}
+    for path in sorted((root / "features").glob("**/*.feature")):
+        fixtures = step_file_fixtures(root / "tests" / "step_defs" / f"test_{path.stem}.py")
+        out[path.name] = components_of_pages(
+            inventory, [by_fixture.get(fx) for fx in sorted(fixtures)])[0]
+    return out
+
+
+def feature_files_in_scope(components, root: Path = PROJECT_ROOT,
+                           inventory: Optional[dict] = None) -> Optional[set]:
+    """The feature files a story scoped by `components` is shown the
+    scenarios of: each whose Components share one with the story's, and each
+    whose Components cannot be read (never hidden for want of a reading).
+    None - every file - when there are no Components, or no feature file has
+    any of them (a Component the tests do not use yet hides nothing)."""
+    if not components:
+        return None
+    root = Path(root)
+    if inventory is None:
+        inventory = project_inventory(root)
+    keys = {_component_key(n) for n in matched_names(
+        resolve_project_components(list(components), root, inventory))}
+    keys.discard("")
+    if not keys:
+        return None
+    by_file = feature_components(root, inventory)
+    sharing = {name for name, comps in by_file.items()
+               if any(_component_key(c) in keys for c in comps)}
+    if not sharing:
+        return None
+    return sharing | {name for name, comps in by_file.items() if not comps}
 
 
 def select_note_modules(folder: Path, components: Optional[list[str]] = None) -> list[Path]:

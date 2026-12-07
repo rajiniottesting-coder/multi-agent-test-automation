@@ -126,6 +126,12 @@ components:
   # Story Component -> this project's name, for what no spelling rule finds
   # (a synonym), e.g.  Catalog: "Products"
   aliases: {}
+  # X11: a story with no Component is scoped by the inventory pages and notes
+  # modules its own text names (summary and description; Agent 2 also reads
+  # its test cases) - the notes modules, inventory pages and existing
+  # scenarios its prompts get. It names none: everything, as before. Never
+  # written to the tracker. false: a story with no Component reads everything.
+  from_story_text: true
 
 # ────────────────────────────────────────────────────────────
 # Pipeline health (F-23): ONE tracker issue people watch. An alert opens with a
@@ -563,6 +569,12 @@ agents:
     # 16384 since 12 Nov 2026: the largest draft (3-12 Nov) used 11,061 of
     # 12,288 (90%); room costs nothing until a draft uses it.
     max_output_tokens: 16384
+    # X10: the most a draft's prompt may be (tokens, characters / 4). A prompt
+    # over it is refused before it is sent - nothing spent - and the story is
+    # handed back with one [agent1:stopped] comment naming this key. Largest
+    # real prompt (last 100 runs to 7 Dec 2026): 14,557. Nothing is ever cut
+    # out of a prompt to fit.
+    max_input_tokens: 100000
     selection:
       issue_type: "Story"
       allowed_statuses:
@@ -629,6 +641,12 @@ agents:
   #   Agent 2 skips the dedup check, creates a new branch with -rev2/
   #   -rev3/... suffix, and removes the label after success (one-shot).
   agent2_coder:
+    # X10: the most one of Agent 2's prompts may be (tokens, characters / 4) -
+    # plan, files, repairs, audits, splices, review fixes. Over it the call is
+    # refused before it is sent, nothing spent, and the story fails with a
+    # message naming this key. Largest real run (last 100 runs to 7 Dec 2026):
+    # about 31,800 per call on average. Nothing is ever cut out of a prompt.
+    max_input_tokens: 100000
     # R5: only these may approve - add the approval label - and start coding.
     # Tracker groups (keeps people's names out of the repository) and/or
     # people (account id, display name or email). Both empty: anyone.

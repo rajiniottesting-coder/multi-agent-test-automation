@@ -542,7 +542,7 @@ def run(pr_number: int, review_id: int | None = None, comment_id: int | None = N
     from core.spend_budget import BudgetExceeded, begin_story, hold_story
     if not dry_run:
         begin_story(story_key, tracker)             # F-24: within the story's budget
-    llm = llm or LLMClient(temperature=0.2)
+    llm = llm or LLMClient(temperature=0.2, input_cap_setting="agents.agent2_coder.max_input_tokens")
 
     not_done = False
     stopped = ""

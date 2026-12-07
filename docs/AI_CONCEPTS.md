@@ -46,7 +46,7 @@ Not used, and why that is fine here:
 | Plan first, then generate each file | **Prompt chaining / Plan-and-Execute** | `build_plan()` → `generate_file_content()` |
 | Pydantic-checked JSON, schema in the prompt | **Structured outputs** | `invoke_structured()`, `core/schemas.py` |
 | Check errors go back to the model to fix | **Reflexion / self-correction loop** | `_attempt_step_coverage_repair()` (at most 4 attempts); one corrective retry in Agent 1 and in the splice writers |
-| Exact context looked up before each call | **Context retrieval (RAG-style, by key - see 3.4)** | inventory elements by page, page-object signatures parsed from disk (`_build_sibling_page_object_context()`), app notes chosen by the story's Jira Components |
+| Exact context looked up before each call | **Context retrieval (RAG-style, by key - see 3.4)** | inventory elements by page, page-object signatures parsed from disk (`_build_sibling_page_object_context()`), app notes and existing scenarios chosen by the story's Jira Components - or, for a story with none, by the pages and modules its text names (X11) |
 | Code graph finds candidates, word overlap orders the rest, the model judges, a formula ranks | **Hybrid retrieval + LLM-as-judge, deterministic scoring** | Agent 0: `core/impact_graph.py`, `core/impact_analysis.py` (see 3.4) |
 | A verdict must cite a real path or a verbatim step | **Grounding / citation check** | Agent 0's evidence check |
 | Run beside production, write nothing, measure | **Shadow deployment / online evaluation** | Agent 0 shadow mode; Agent 5 scores each prediction; `scripts/agent0_backtest.py` |

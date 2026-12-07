@@ -208,11 +208,13 @@ def _own_test_case_keys(jira, story_id: str) -> set:
         return set()
 
 
-def existing_scenario_titles(own_keys=None, owner: str | None = None) -> set:
+def existing_scenario_titles(own_keys=None, owner: str | None = None,
+                             files: set | None = None) -> set:
     """Every scenario title in the feature files, normalised as the impact-
     aware draft compares them (a leading [Type] tag dropped). A replay (C3)
     leaves out the story's own scenarios - by test case key, or by the
-    marker's owner."""
+    marker's owner. `files` (X11): only the scenarios of these feature files
+    (core.app_context.feature_files_in_scope); None - every file."""
     from agents.agent2_coder import build_marker_index, plain_test_case_title
     from config.paths import FEATURES_DIR
     from validators.gherkin_analyzer import normalize_scenario_name
@@ -223,8 +225,9 @@ def existing_scenario_titles(own_keys=None, owner: str | None = None) -> set:
         return set()
     own = set(own_keys or ())
     titles = [e.title for e in index.by_key.values()
-              if e.key not in own and not (owner and (e.owner or "").upper() == owner.upper())]
-    titles += [t for _f, t in index.unmarked]
+              if e.key not in own and not (owner and (e.owner or "").upper() == owner.upper())
+              and (files is None or e.file in files)]
+    titles += [t for f, t in index.unmarked if files is None or f in files]
     return {normalize_scenario_name(plain_test_case_title(t)) for t in titles if t}
 
 
@@ -384,18 +387,26 @@ def run(story_id: str, dry_run: bool = False, replay: bool = False) -> dict:
     # those in place and drafts new ones only for uncovered criteria. A story
     # with no impacted cases - every story today - continues below unchanged.
     impacted = _impacted_test_cases(jira, story_id)
+    # X11: what the prompt is scoped by - the story's Components, or for a
+    # story with none the pages and modules its text names (else everything).
+    # The same scope chooses the notes modules and the existing scenarios shown.
+    from core.app_context import feature_files_in_scope, story_scope
+    scope = story_scope(story.get("components"),
+                        f"{story.get('summary') or ''}\n{story.get('description') or ''}")
+    shown_files = feature_files_in_scope(scope.components)
     if impacted:
         from agents.agent1_impact import run_impact_aware
         logger.info(f"{story_id} impacts {len(impacted)} approved test case(s): "
                     f"impact-aware mode")
         from agents.agent1_impact import output_budget
-        llm = LLMClient(temperature=0.3, max_output_tokens=output_budget(len(impacted)))
+        llm = LLMClient(temperature=0.3, max_output_tokens=output_budget(len(impacted)),
+                        input_cap_setting="agents.agent1_analyst.max_input_tokens")
         result = run_impact_aware(
             jira, story_id, story,
             {"app_name": ctx.name, "app_base_url": ctx.base_url,
-             "app_context": load_app_context_block(story.get("components")),
+             "app_context": load_app_context_block(scope.names),
              "story_text": story_text},
-            llm, dry_run, load_agent_config())
+            llm, dry_run, load_agent_config(), shown_files=shown_files)
         from core.llm_client import log_usage_summary, reset_usage
         result["llm_usage"] = log_usage_summary(f"story {story_id} (analyst, impact-aware)")
         reset_usage()
@@ -411,7 +422,7 @@ def run(story_id: str, dry_run: bool = False, replay: bool = False) -> dict:
     # Pass the story's Jira Components so module-wise app context (backlog 2.1)
     # injects only the relevant module files. Harmless in single-file mode — the
     # components arg is simply ignored there.
-    app_context_block = load_app_context_block(story.get("components"))
+    app_context_block = load_app_context_block(scope.names)
     # The acceptance criteria are read from the story text here, not left to the
     # model: a criterion it forgot to list would never be checked.
     from core.acceptance_coverage import criteria_block, extract_criteria
@@ -425,11 +436,18 @@ def run(story_id: str, dry_run: bool = False, replay: bool = False) -> dict:
         .replace("{criteria_block}", criteria_block(criteria))
         .replace("{story_text}", story_text)
     )
-    existing = existing_scenario_titles(
-        own_keys=_own_test_case_keys(jira, story_id) if replay else None,
-        owner=story_id if replay else None)
+    own = _own_test_case_keys(jira, story_id) if replay else None
+    existing = existing_scenario_titles(own_keys=own, owner=story_id if replay else None)
+    # X11: the prompt lists only the scenarios in the story's scope; the
+    # repeat check and a cited title are still held to every scenario.
+    shown = (existing if shown_files is None else
+             existing_scenario_titles(own_keys=own, owner=story_id if replay else None,
+                                      files=shown_files))
+    if shown_files is not None:
+        logger.info(f"{story_id}: existing scenarios shown: {len(shown)} of {len(existing)} "
+                    f"(scope: {', '.join(scope.components)} - {scope.source})")
     user_prompt = user_prompt.replace(
-        "{existing_titles_block}", "\n".join(f"- {t}" for t in sorted(existing)) or "(none)")
+        "{existing_titles_block}", "\n".join(f"- {t}" for t in sorted(shown)) or "(none)")
 
     # max_output_tokens=12288 (not the default 4096): a TestCaseList of 7
     # detailed test cases (each with 5-10 steps carrying action + expected
@@ -444,7 +462,8 @@ def run(story_id: str, dry_run: bool = False, replay: bool = False) -> dict:
     # max_output_tokens) - the truncation message names that key.
     cap = int(load_agent_config().get("max_output_tokens") or 16384)
     llm = LLMClient(temperature=0.3, max_output_tokens=cap,
-                    cap_setting="agents.agent1_analyst.max_output_tokens")
+                    cap_setting="agents.agent1_analyst.max_output_tokens",
+                    input_cap_setting="agents.agent1_analyst.max_input_tokens")
     test_case_list = _draft_test_cases(llm, user_prompt, criteria, existing)
 
     logger.info(f"LLM generated {len(test_case_list.test_cases)} test cases:")
@@ -553,12 +572,14 @@ STOPPED = "[agent1:stopped]"
 
 def stops_retrying(error: Exception) -> bool:
     """True for a failure the next scheduled run would only repeat, at the
-    same cost: the answer did not fit its output budget, or the draft broke
-    the test-case rules twice. A network error, a quota or a budget stop is
-    not one of them - the next run may well succeed."""
-    from core.llm_client import OutputTruncatedError
+    same cost: the answer did not fit its output budget, the prompt was over
+    the input cap (X10 - refused before it was sent, and the same story builds
+    the same prompt), or the draft broke the test-case rules twice. A network
+    error, a quota or a budget stop is not one of them - the next run may
+    well succeed."""
+    from core.llm_client import OutputTruncatedError, PromptTooLargeError
     from core.test_case_rules import DraftRejected
-    return isinstance(error, (OutputTruncatedError, DraftRejected))
+    return isinstance(error, (OutputTruncatedError, PromptTooLargeError, DraftRejected))
 
 
 def hand_back(tracker, story_id: str, error, agent_config: dict) -> list:
