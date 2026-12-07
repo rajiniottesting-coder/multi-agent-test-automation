@@ -558,9 +558,12 @@ It reads the application as the tests use it:
 | read again | under `--compare`, a page with uncovered elements is loaded a second time and given up to 15 s, as the first reading is, to render and show each missing element. A new element gone on that load is printed `TRANSIENT`, kept out of `new_elements` and listed under `new_element_declarations.<page>.transient`: never proposed, healed from or hinted (L59). A second load that fails, lands elsewhere or does not render judges nothing |
 
 Exit codes: `0` clean; `1` under `--fail-on-breakage` when something would break
-a test (stale, ambiguous, invalid or returned selectors, a page unreachable or
-not rendered - a new element alone does not), or under `--fail-on-drift` when
-anything was found; `2` login failed; `3` unknown `--page`.
+a test (stale, ambiguous, invalid or returned selectors, a page gone or not
+rendered - a new element alone does not, nor a page not read just now), or
+under `--fail-on-drift` when anything was found; `2` login failed; `3` unknown
+`--page`; `4` under `--fail-on-breakage` when nothing would break a test but a
+page was not read just now (an incomplete reading, not drift). The report's
+`pages_not_read` lists those pages; `breaking` counts only gone ones.
 
 Both tools honour `multi_match`, `conditional`, `removed` and `planned`, so a
 declared family, an element shown only after a click, one a change story removed
@@ -583,8 +586,9 @@ Its summary (`scripts/inventory_health_report.py`) then reads:
 | Summary | Means | Do |
 |---|---|---|
 | ✅ Inventory healthy | every selector read as expected: one element, or what its declaration states (removed, conditional, planned, a family). The verifier's summary counts the declared readings apart and names each key declared removed and measured gone | nothing |
-| ❌ Selector drift detected | stale, ambiguous, invalid or returned selectors, or a page unreachable or not rendered, on an application that is up (or the check could not run) | a stale or replaced key: the inventory-update pull request proposes it when Agent 0 is on; the rest by hand, as the summary says |
+| ❌ Selector drift detected | stale, ambiguous, invalid or returned selectors, or a page gone (it answered "not found") or not rendered, on an application that is up (or the check could not run) | a stale or replaced key: the inventory-update pull request proposes it when Agent 0 is on; the rest by hand, as the summary says |
 | ⚠️ Login failed — inventory NOT checked | the verifier could not sign in; the check found the application up | check `APP_USER_REGISTERED` / `APP_PASSWORD` and the login form's selectors |
+| ⚠️ Some pages were not read — not drift | nothing that was read would break a test, but some page answered with a timeout, a refusal or a server error (the output lists it under `not read just now`; the verifier exits 4). On 4 Dec 2026 five pages answered HTTP 521/525 while the rest of the application was up, and the summary called it drift. The run is **not** red: the pipeline health issue gets the alert `pages-not-read-inventory-health`, which the next check that reads every page closes. Red only when the alert cannot be posted | **change nothing** in the inventory; if the same pages stay unread night after night, open them in a browser - the application's server is the problem. Agent 0 seeds nothing from them |
 | ⚠️ The application is not up — inventory NOT checked | the check found the application not serving its own pages; the summary says what the browser was shown. The run is **not** red: the pipeline health issue gets the alert `application-unavailable-inventory-health` (X9), which the next check with the application up closes. Red only when the alert cannot be posted | **change nothing** - neither drift nor credentials; the next night checks again |
 
 A report read while the application was not up is not kept or handed on (its

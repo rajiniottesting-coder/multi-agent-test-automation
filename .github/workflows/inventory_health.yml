@@ -123,7 +123,9 @@ jobs:
         # the next step, so a login failure and real drift can be reported
         # differently. `tee` keeps the human-readable output in the log.
         # --fail-on-breakage: 1 when something would break a test (a new
-        # element alone does not); 2 when the login failed (no report).
+        # element alone does not); 2 when the login failed (no report); 4
+        # when nothing read would break a test but some page was not read
+        # just now (a timeout, refusal or server error - not drift).
         # --compare adds the elements no selector covers, for Agent 0.
         continue-on-error: true
         env:
