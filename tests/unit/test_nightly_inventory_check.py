@@ -32,7 +32,7 @@ INV = {"pages": {
 @pytest.fixture
 def crawl(tmp_path, monkeypatch):
     state = {"counts": {}, "later": {}, "visits": [], "logins": [], "logged_in": True,
-             "ids": {}, "advice": []}
+             "ids": {}, "advice": [], "unreachable": {}}
 
     def run(*flags, inventory=INV, creds=("u", "p")):
         path = tmp_path / "inv.json"
@@ -49,6 +49,10 @@ def crawl(tmp_path, monkeypatch):
             path_ = url.replace(BASE, "")
             state["visits"].append(path_)
             page.url = url
+            if path_ in state["unreachable"]:
+                if detail is not None:
+                    detail.update(state["unreachable"][path_])
+                return {}, set(), False
             return ({s: state["counts"].get(s, 1) for s in sels},
                     set(state["ids"].get(path_, ())), True)
 
@@ -206,6 +210,26 @@ def test_a_new_test_id_alone_is_drift_but_breaks_nothing(crawl):
     assert code == 1
 
 
+@pytest.mark.parametrize("status, reason, code", [
+    (521, "HTTP 521", 4),                                   # a server error
+    (None, "navigation failed: TimeoutError", 4),           # a timeout
+    (404, "HTTP 404", 1),                                   # gone
+])
+def test_only_a_gone_page_breaks_a_test(crawl, capsys, status, reason, code):
+    """4 Dec 2026: five pages answered HTTP 521/525 while the rest of the
+    application was up; the night read BREAKING DRIFT with every count at 0."""
+    state, run = crawl
+    state["unreachable"] = {"/list": {"status": status, "reason": reason}}
+    got, report = run("--fail-on-breakage")
+    gone = code == 1
+    assert got == code and report["breaking"] is gone
+    assert report["pages_not_read"] == ([] if gone else ["list"])
+    assert report["unreachable_pages"] == ["list"] and report["has_drift"] is True
+    out = capsys.readouterr().out
+    assert ("INCOMPLETE READING" in out) is not gone and ("BREAKING DRIFT" in out) is gone
+    assert run("--fail-on-drift")[0] == 1, "--fail-on-drift still fails on any unread page"
+
+
 def test_page_reads_only_that_page(crawl):
     state, run = crawl
     code, report = run("--page", "list")
@@ -333,3 +357,7 @@ def test_the_summary_quotes_the_first_problem_of_the_check():
     assert _first_problem("  [list] NOT RENDERED - none of its keys\n").startswith("[list] NOT")
     assert _first_problem("  LOGIN FAILED at /login (still on the form)\n    STALE a: b\n") \
         .startswith("LOGIN FAILED")
+    # 4 Dec 2026: the note quoted the first line, progress, as the reason.
+    assert _first_problem("signed in at /login.\n  [list] not read - HTTP 521\n") \
+        == "[list] not read - HTTP 521"
+    assert _first_problem("signed in at /login.\n  pages checked : 4\n") == ""

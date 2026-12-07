@@ -111,6 +111,41 @@ def test_an_unreachable_tracker_is_none(monkeypatch):
     assert ihr.alert_app_down(DOWN, False, "run") is None
 
 
+NOT_READ_BODY = ("signed in at /login.\n  [list] not read - HTTP 521\n"
+                 "  stale selectors    : 0\nINCOMPLETE READING — not drift: 1 page(s)\n")
+
+
+@pytest.mark.parametrize("state, exit_code", [(True, 0), (None, 1), (False, 1)])
+def test_pages_not_read_are_an_alert_not_drift(tmp_path, monkeypatch, capsys, state, exit_code):
+    """4 Dec 2026: pages answering HTTP 521 on an application that was up read
+    as "Selector drift detected". An incomplete reading is its own headline,
+    and an alert rather than a red run - red when the alert is not posted."""
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    monkeypatch.setattr(ihr, "alert_app_down", lambda *a: False)
+    monkeypatch.setattr(ihr, "alert_pages_not_read", lambda code, body, url: state)
+    code = ihr.main(["--code", "4", "--retry-code", "4", "--alert",
+                     *_files(tmp_path, first=NOT_READ_BODY, second=NOT_READ_BODY, probe=UP)])
+    out = capsys.readouterr().out
+    assert code == exit_code and out.startswith("## ⚠️ Some pages were not read — not drift")
+    assert "Selector drift" not in out
+    assert "(exit '4'): `[list] not read - HTTP 521`" in out
+    assert ("not marked failed" in out) is (state is True)
+
+
+def test_the_pages_not_read_alert_opens_once_and_closes_on_a_full_reading(monkeypatch):
+    from core import pipeline_health as ph
+    t = _Tracker()
+    monkeypatch.setattr("integrations.tracker.get_tracker", lambda: t)
+    monkeypatch.setattr(ph, "issue_key", lambda tracker, create=True: "OPS-1")
+    monkeypatch.setattr(ph, "refresh_view", lambda tracker, now=None: True)
+    assert ihr.alert_pages_not_read("4", NOT_READ_BODY, "run1") is True
+    assert ihr.alert_pages_not_read("4", NOT_READ_BODY, "run2") is True
+    assert len(t.comments) == 1 and "[list] not read - HTTP 521" in t.comments[0]
+    assert ihr.alert_pages_not_read("1", "", "run3") is False and len(t.comments) == 1
+    assert ihr.alert_pages_not_read("0", "", "run4") is False
+    assert len(t.comments) == 2 and ihr.PAGES_NOT_READ in t.comments[1]
+
+
 def _steps():
     wf = yaml.safe_load((ROOT / ".github/workflows/inventory_health.yml").read_text())
     return {s.get("id") or s.get("name"): s for s in wf["jobs"]["verify"]["steps"]}

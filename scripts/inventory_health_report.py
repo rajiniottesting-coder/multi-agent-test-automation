@@ -6,7 +6,10 @@
 The verifier (scripts/check_inventory_staleness.py --fail-on-breakage since
 X10; verify_locators before) exits 0 when every selector read as the inventory
 expects, 1 when something would break a test (stale, ambiguous or invalid
-selectors, a page unreachable or not rendered), 2 when it could not sign in. On anything but 0 the workflow first asks whether the APPLICATION was
+selectors, a page gone or not rendered), 2 when it could not sign in, 4 when
+nothing read would break a test but some page was not read just now (a
+timeout, refusal or server error). On anything but 0 the workflow first asks
+whether the APPLICATION was
 up (scripts/app_probe.py, core/app_probe.py - a browser and no model, so no
 token is spent). Its report decides the headline:
 
@@ -28,8 +31,11 @@ Exit code 0 only when the inventory is healthy, so the scheduled run's colour
 stays what it was; the pipeline health check counts failed nights. The one
 exception (--alert, X9): an application that is not up opens the pipeline
 health alert APP_DOWN instead of a red run - nothing about the inventory
-failed - and a later reading with the application up closes it. When the
-alert cannot be posted the run stays red, so it is never silent.
+failed - and a later reading with the application up closes it. Pages not read
+just now on an application that is up (4) open PAGES_NOT_READ the same way
+(4 Dec 2026: pages answering HTTP 521/525 turned a night with nothing wrong in
+the inventory into "Selector drift detected"); a healthy reading closes it.
+When an alert cannot be posted the run stays red, so it is never silent.
 Generic: no application, page or element name lives here.
 """
 from __future__ import annotations
@@ -84,6 +90,16 @@ def headline(code: str, probe: dict | None) -> tuple:
                   ["Check `APP_USER_REGISTERED` / `APP_PASSWORD`, and that the "
                    "application is up.", ""])
         return lines, 1
+    if code == NOT_READ:
+        return (["## ⚠️ Some pages were not read — not drift", "",
+                 "Every page that was read showed nothing that would break a test. "
+                 "The pages under `not read just now` in the output answered with a "
+                 "timeout, a refusal or a server error, so they say nothing about the "
+                 "inventory: this is **not** drift, and Agent 0 seeds nothing from them. "
+                 "**Change nothing in the inventory.**", "",
+                 "If the same pages are not read night after night, open them in a "
+                 "browser: the application's server, not the inventory, is the "
+                 "problem. The next scheduled run reads them again.", ""], 1)
     if code == "1":
         return (["## ❌ Selector drift detected", "",
                  "One or more selectors no longer resolve to exactly one "
@@ -128,6 +144,8 @@ def render(code: str, body: str, probe: dict | None) -> tuple:
 
 
 APP_DOWN = "application-unavailable-inventory-health"
+PAGES_NOT_READ = "pages-not-read-inventory-health"
+NOT_READ = "4"          # check_inventory_staleness --fail-on-breakage: an incomplete reading
 
 
 def _first_problem(body: str) -> str:
@@ -135,11 +153,14 @@ def _first_problem(body: str) -> str:
     lines = [l.strip() for l in body.splitlines() if l.strip()]
     for wanted in (lambda t: t.startswith("ERROR") or "FAILED" in t,
                    lambda t: t.startswith(("STALE", "AMBIG", "INVALID", "BACK"))
-                   or "NOT RENDERED" in t):
+                   or "NOT RENDERED" in t,
+                   lambda t: "] not read - " in t):
         found = next((t for t in lines if wanted(t)), None)
         if found:
             return found[:200]
-    return lines[0][:200] if lines else ""
+    # Nothing recognisable: quote nothing rather than the first line, which
+    # is progress ("signed in at /login.") and read as the reason.
+    return ""
 
 
 def retried_note(first_code: str, first_body: str) -> list:
@@ -169,6 +190,38 @@ def alert_app_down(probe: dict | None, healthy_reading: bool, run_url: str) -> b
             return APP_DOWN in ph.open_alerts(tracker)      # posted, now or before
         if healthy_reading or (probe and probe.get("available") is True):
             ph.resolve_alert(tracker, APP_DOWN, f"The application was up again: {run_url}")
+        return False
+    except Exception as e:                                         # noqa: BLE001
+        from core.redaction import error_text
+        print(f"::warning::Pipeline health alert not reached: {error_text(e)}")
+        return None
+
+
+def _not_read_lines(body: str) -> list:
+    """The verifier's `[page] not read - <reason>` lines."""
+    return [l.strip() for l in body.splitlines() if "] not read - " in l]
+
+
+def alert_pages_not_read(code: str, body: str, run_url: str) -> bool | None:
+    """Open PAGES_NOT_READ for an incomplete reading, close it on a healthy one.
+    True: the alert is open (posted now or before); False: closed or nothing
+    to do; None: the tracker could not be reached."""
+    if code not in (NOT_READ, "0"):
+        return False
+    try:
+        from core import pipeline_health as ph
+        from integrations.tracker import get_tracker
+        tracker = get_tracker()
+        if code == NOT_READ:
+            pages = "\n".join(_not_read_lines(body)[:20]) or "(see the run)"
+            ph.raise_alert(tracker, PAGES_NOT_READ,
+                           "The nightly inventory check could not read some pages",
+                           f"Run: {run_url}\n\nNot read just now:\n{pages}\n\n"
+                           "Nothing that was read would break a test, and a page not read "
+                           "is not drift. This alert closes on the next inventory check "
+                           "that reads every page.")
+            return PAGES_NOT_READ in ph.open_alerts(tracker)
+        ph.resolve_alert(tracker, PAGES_NOT_READ, f"Every page was read again: {run_url}")
         return False
     except Exception as e:                                         # noqa: BLE001
         from core.redaction import error_text
@@ -206,6 +259,11 @@ def main(argv=None) -> int:
         if state is True and code != "0":
             text += ("\nThe pipeline health issue carries this as an alert, so the run "
                      "is not marked failed: nothing about the inventory failed.\n")
+            exit_code = 0
+        elif not (probe and probe.get("available") is False) \
+                and alert_pages_not_read(code, body, args.run_url) is True:
+            text += ("\nThe pipeline health issue carries this as an alert, so the run "
+                     "is not marked failed: no page that was read would break a test.\n")
             exit_code = 0
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
