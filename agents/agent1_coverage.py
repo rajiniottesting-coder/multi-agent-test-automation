@@ -301,7 +301,8 @@ def main(argv=None) -> int:
 
     def llm():
         return LLMClient(temperature=0.0, max_output_tokens=cap,
-                         cap_setting="agents.agent1_analyst.coverage_map.max_output_tokens")
+                         cap_setting="agents.agent1_analyst.coverage_map.max_output_tokens",
+                         input_cap_setting="agents.agent1_analyst.max_input_tokens")
     results, done = [], 0
     for key in keys:
         if done >= limit:

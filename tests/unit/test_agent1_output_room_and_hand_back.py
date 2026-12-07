@@ -114,6 +114,8 @@ def test_which_failures_stop_retrying():
     from core.spend_budget import BudgetExceeded
     from core.test_case_rules import DraftRejected
     assert stops_retrying(OutputTruncatedError("x")) and stops_retrying(DraftRejected("x"))
+    from core.llm_client import PromptTooLargeError
+    assert stops_retrying(PromptTooLargeError("x", setting="a.b")), "the same prompt again"
     assert not stops_retrying(ValueError("x")) and not stops_retrying(ConnectionError("x"))
     assert not stops_retrying(BudgetExceeded("day", "x"))
     assert issubclass(DraftRejected, ValueError), "callers catching ValueError still do"
@@ -201,3 +203,66 @@ def test_an_empty_truncated_answer_is_named_as_reasoning():
     lines = truncation_evidence("", {"output_token_details": {"reasoning": 12288}})
     assert "the answer never began" in lines[0] and "12,288 tokens" in lines[1]
     assert "not a loop" in truncation_evidence(None)[1]
+
+
+# ── X10: the input cap of Agents 1 and 2 ────────────────────────────────────
+
+def test_a_prompt_over_the_input_cap_is_refused_before_anything_is_spent(monkeypatch):
+    """Over the cap: nothing sent, the budget not even asked, and the message
+    names the key and what makes a prompt this large. At the cap: sent."""
+    from core import llm_client, spend_budget
+    from core.llm_client import LLMClient, PromptTooLargeError
+    monkeypatch.setenv("OPENAI_API_KEY", "test")
+    monkeypatch.setattr(llm_client, "_setting_value", lambda key: 100)
+    asked, sent = [], []
+    monkeypatch.setattr(spend_budget, "check_before_call", lambda: asked.append(1))
+    client = LLMClient(input_cap_setting="agents.x.max_input_tokens")
+    assert client.max_input_tokens == 100
+    msgs = [NS(content="s" * 100), NS(content=[{"type": "text", "text": "u" * 304}])]
+    with pytest.raises(PromptTooLargeError) as err:
+        client._call_with_quota_check(lambda m: sent.append(m), msgs)
+    assert (err.value.estimated, err.value.cap) == (101, 100) and not asked and not sent
+    assert err.value.setting == "agents.x.max_input_tokens"
+    assert "agents.x.max_input_tokens in config/config.yaml" in str(err.value)
+    assert "Nothing was sent" in str(err.value) and "add a Component" in str(err.value)
+    client._call_with_quota_check(lambda m: sent.append(m), msgs[:1] + [NS(content="u" * 300)])
+    assert asked and sent, "100 tokens is within a cap of 100"
+
+
+def test_a_client_without_an_input_cap_never_measures(monkeypatch):
+    from core import spend_budget
+    from core.llm_client import LLMClient
+    monkeypatch.setenv("OPENAI_API_KEY", "test")
+    monkeypatch.setattr(spend_budget, "check_before_call", lambda: None)
+    client = LLMClient()
+    assert client.max_input_tokens is None
+    assert client._call_with_quota_check(lambda m: "ok", [NS(content="x" * 10_000_000)]) == "ok"
+
+
+def test_a_named_cap_missing_from_config_falls_back_to_the_default(monkeypatch):
+    from core import llm_client
+    monkeypatch.setenv("OPENAI_API_KEY", "test")
+    monkeypatch.setattr(llm_client, "_setting_value", lambda key: None)
+    assert llm_client.LLMClient(input_cap_setting="a.b").max_input_tokens == \
+        llm_client.DEFAULT_MAX_INPUT_TOKENS
+
+
+def test_every_agent1_and_agent2_client_has_its_input_cap():
+    """Every model client Agents 1 and 2 build names its cap, and the cap is
+    set in config.yaml - a new client without one would bypass it."""
+    import re
+    import yaml
+    shipped = yaml.safe_load(Path("config/config.yaml").read_text())["agents"]
+    for agent, files in (("agent1_analyst", ["agent1_analyst.py", "agent1_coverage.py",
+                                             "agent1_impact.py"]),
+                         ("agent2_coder", ["agent2_coder.py", "agent2_review_fix.py",
+                                           "agent2_impact.py", "agent2_coverage.py",
+                                           "agent2_reserved_methods.py"])):
+        cap = shipped[agent]["max_input_tokens"]
+        assert isinstance(cap, int) and cap > 0
+        for name in files:
+            source = Path("agents", name).read_text()
+            for call in re.finditer(r"LLMClient\(", source):
+                args = source[call.end():call.end() + 400]
+                assert f'input_cap_setting="agents.{agent}.max_input_tokens"' in args, \
+                    f"agents/{name}: an LLMClient without its input cap"
