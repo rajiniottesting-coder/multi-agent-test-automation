@@ -1115,6 +1115,20 @@ class JiraClient:
             out["deleted"] = True
         return out
 
+    def delete_comment(self, issue_key: str, comment_id) -> bool:
+        """Delete one comment of this issue for good (scripts/revert_issue_writes.py).
+        False when the issue has no such comment - Jira answers 404 for a comment
+        id of another issue, so a wrong id never deletes someone else's comment.
+        Optional capability."""
+        try:
+            comment = self.client.comment(issue_key, str(comment_id))
+        except Exception as e:                                     # noqa: BLE001
+            if getattr(e, "status_code", None) == 404:
+                return False
+            raise
+        comment.delete()
+        return True
+
     def add_attachment(self, issue_key: str, path, name: Optional[str] = None) -> str:
         """Attach a file to the issue and return the wiki markup that shows it
         in a comment or description: an image inline (`!name|thumbnail!`),

@@ -1806,6 +1806,24 @@ when it kept any. Deletion cannot be undone; close an issue and label it
 first to make it eligible. The tracker account needs the project's *Delete
 issues* permission. The defect history (D7) leaves `test-data` issues out.
 
+**Reverting a validation run on a real story.** A live check proves a change
+on an existing story, which must then be back as it was. Labels, status and
+links are put back from Jira's own screen; the test cases the run created are
+closed, labelled `test-data` and deleted as above. What Jira's screen cannot
+undo - the agents' comments, and the hidden issue properties behind the cost
+ledger (`llm.usage.*`, `llm.reset.*`, `llm.comment`), the report fingerprint
+(`agent5.report`) and the results trend (`trend.*`) - the *Revert issue
+writes* workflow does (`.github/workflows/revert_issue_writes.yml`,
+`scripts/revert_issue_writes.py`, by hand only): one issue, the comment ids
+to delete, the property keys to delete, the properties to set back as a JSON
+object (`{"llm.comment": {"ref": "<the earlier cost comment>"}}`), confirm
+`REVERT`. Every comment id must be a comment of that issue (the tracker's
+`delete_comment` capability; Jira answers 404 for another issue's) and every
+property to delete one it has; anything else is reported and left alone, at
+most 50 items a run, and the run fails when an item was not done. Record the
+issue's comments and properties before the validation, so the lists are
+exact. A deleted comment cannot be restored.
+
 ### Scheduled runs that do not start (X8)
 
 GitHub may delay a scheduled run by hours or drop it, most on a quiet
