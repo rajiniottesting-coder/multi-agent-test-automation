@@ -602,17 +602,26 @@ def hand_back(tracker, story_id: str, error, agent_config: dict) -> list:
             removed.append(label)
         except Exception as e:                                     # noqa: BLE001
             logger.warning(f"Could not remove '{label}' from {story_id}: {e}")
+    from core.llm_client import PromptTooLargeError
     reason = str(error).split(" To re-run", 1)[0]
+    # The reason is shortened BEFORE the setting is added, so the key a person
+    # raises is always there whole (7 Dec 2026: the input-cap reason ran past
+    # the old 600-character cut and the comment ended "raise ... in con").
+    if len(reason) > 600:
+        reason = reason[:597].rstrip() + "..."
     setting = getattr(error, "setting", None)
     if setting:                       # a setting a person may raise, not a code change
         reason += f" For a story that genuinely needs more room, raise {setting} in config.yaml."
     again = " or ".join(f"`{label}`" for label in labels) or "the trigger label"
-    why = ("the next run would repeat the same answer at the same cost"
-           if isinstance(error, Exception) else
-           "the next run would stop on it again, and take a place another story waits for")
+    if isinstance(error, PromptTooLargeError):
+        why = "the next run would build the same prompt and be refused again"
+    elif isinstance(error, Exception):
+        why = "the next run would repeat the same answer at the same cost"
+    else:
+        why = "the next run would stop on it again, and take a place another story waits for"
     body = (f"{STOPPED} Agent 1 stopped on this story and will not retry it on its own: "
             f"{why}.\n\n"
-            f"Reason: {reason[:600]}\n\nNothing was written to the tracker. "
+            f"Reason: {reason}\n\nNothing was written to the tracker. "
             f"Add {again} again to retry; the run log says more.")
     try:
         from integrations.tracker import add_markdown_comment
