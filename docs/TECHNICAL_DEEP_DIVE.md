@@ -171,7 +171,7 @@ features/  tests/step_defs/                      — generated and reference tes
 tests/unit/                                      — ~5,200 offline framework tests
 app_inventory/<app>.json                         — APP-SPECIFIC (pages, selectors, notes, components)
 config/config.yaml                               — app config, agent selection rules, Agent 0, board
-.github/workflows/                               — 11 workflows: agents 0–5 (Agent 4 + 5 share one, with the nightly run and the defect triage), Agent 2's review fix, artifact cleanup, inventory health, pipeline health, story-done-on-merge, sweeper
+.github/workflows/                               — 17 workflows: agents 0–5 (Agent 4 + 5 share one, with the nightly run and the defect triage), Agent 1's coverage map by hand, Agent 2's review fix, artifact cleanup, delete closed issues, deployment signal, inventory health, pipeline health, prompt regression, raise PR defects, reports, story-done-on-merge, sweeper
 ```
 
 File sizes change with almost every pull request, so they are not listed here; `wc -l` gives current figures.
@@ -204,7 +204,7 @@ File sizes change with almost every pull request, so they are not listed here; `
   - another open PR changes a planned file → waits (plan call spent); next scan retries
   - Validates plan against path policy (reserved/extendable)
   - Stage 2: LLM generates each file (feature → page objects → step defs)
-  - 36 static checks; the repair loop regenerates only broken files (up to 4 attempts)
+  - 37 static checks; the repair loop regenerates only broken files (up to 4 attempts)
   - Injects JIRA marker comments above each scenario
   - Branch: auto/<STORY-KEY>-<feature-name>
   - Commits files, opens PR, adds 'ai-coded' label
@@ -1493,7 +1493,7 @@ Agent prompts (`prompts/agent2_coder_plan.md`, `prompts/agent2_coder_generate.md
 | `prompts/agent*.md` (10 files) | NO |
 | `pages/base_page.py` | NO (universal helpers) |
 | `tests/unit/*.py` | NO |
-| `.github/workflows/*.yml` (13 workflows) | NO |
+| `.github/workflows/*.yml` (17 workflows) | NO |
 
 This isolation is enforced by code, not just convention:
 - Path policy validator rejects plans touching reserved files
