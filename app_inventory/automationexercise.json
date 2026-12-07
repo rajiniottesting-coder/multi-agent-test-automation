@@ -141,7 +141,8 @@
         "brands_heading": "text=\"Brands\"",
         "category_heading": "text=\"Category\"",
         "kids_link": "a[href='#Kids']",
-        "women_link": "a[href='#Women']"
+        "women_link": "a[href='#Women']",
+        "men_link": "a[href='#Men']"
       },
       "multi_match": [
         "product_cards",
