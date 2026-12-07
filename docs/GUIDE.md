@@ -3008,6 +3008,19 @@ second reading failed too: check the application and the `APP_*` credentials.
 An application that is not up is an alert on the pipeline health issue, not a
 red run.
 
+### Inventory Health says "Some pages were not read — not drift"
+
+Some pages answered with a timeout, a refusal or a server error, and nothing
+on the pages that were read would break a test. The output lists them under
+`not read just now` with their reason (`[page] not read - HTTP 521`). That says
+nothing about the inventory, so change nothing: Agent 0 seeds nothing from
+those pages, and the pipeline health issue carries the alert
+`pages-not-read-inventory-health` until a night reads every page. Before 4 Dec
+2026 the same night read "Selector drift detected" with every selector count
+at 0 (five pages answered HTTP 521/525 while the rest of the application was
+up). If the same pages stay unread night after night, open them in a browser:
+the application's server is the problem.
+
 ### `LLM returned None — could not produce valid <Schema>`
 
 Structured-output mode failed. Two common causes:
