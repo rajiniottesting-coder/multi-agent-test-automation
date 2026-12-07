@@ -1,0 +1,90 @@
+# ─────────────────────────────────────────────────────────────
+# Revert what a run wrote on one issue (by hand only)
+#
+# A live validation proves a change on a real story; afterwards the story
+# must be as it was. Labels and status are put back from the tracker's own
+# screen; the agents' comments and the hidden issue properties behind the
+# cost ledger, the report fingerprints and the results trend cannot be.
+# This deletes the listed comments and properties of ONE issue and sets the
+# listed properties back to the values they had (scripts/revert_issue_writes.py).
+# Guards: the confirm input must be REVERT; a comment id must be a comment of
+# that issue and a property to delete one it has - anything else is reported
+# and left alone; at most 50 items a run. A deleted comment cannot be
+# restored: record what the run wrote first.
+# Run workflow -> issue "PRJ-7", comments "101,102", delete_properties
+# "llm.usage.X", set_properties '{"llm.comment": {"ref": "..."}}', confirm "REVERT".
+# ─────────────────────────────────────────────────────────────
+
+name: Revert issue writes
+
+on:
+  workflow_dispatch:
+    inputs:
+      issue:
+        description: "The issue key (one)"
+        required: true
+        type: string
+      comments:
+        description: "Comment ids to delete, comma-separated"
+        required: false
+        type: string
+        default: ""
+      delete_properties:
+        description: "Issue property keys to delete, comma-separated"
+        required: false
+        type: string
+        default: ""
+      set_properties:
+        description: 'Properties to set back, as a JSON object {"key": value}'
+        required: false
+        type: string
+        default: ""
+      confirm:
+        description: "Type REVERT - a deleted comment cannot be restored"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: revert-issue-writes
+  cancel-in-progress: false
+
+jobs:
+  revert:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: "pip"
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Revert
+        shell: bash            # -o pipefail: an item not done fails the run through tee
+        env:
+          ISSUE: ${{ inputs.issue }}
+          COMMENTS: ${{ inputs.comments }}
+          DELETE_PROPERTIES: ${{ inputs.delete_properties }}
+          SET_PROPERTIES: ${{ inputs.set_properties }}
+          CONFIRM: ${{ inputs.confirm }}
+          JIRA_URL: ${{ vars.JIRA_URL }}
+          JIRA_EMAIL: ${{ secrets.JIRA_EMAIL }}
+          JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
+          JIRA_PROJECT_KEY: ${{ vars.JIRA_PROJECT_KEY }}
+        run: |
+          python -m scripts.revert_issue_writes --issue "$ISSUE" --comments "$COMMENTS" \
+            --delete-properties "$DELETE_PROPERTIES" --set-properties "$SET_PROPERTIES" \
+            --confirm "$CONFIRM" | tee -a "$GITHUB_STEP_SUMMARY"

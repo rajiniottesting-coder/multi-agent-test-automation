@@ -266,3 +266,17 @@ def test_every_agent1_and_agent2_client_has_its_input_cap():
                 args = source[call.end():call.end() + 400]
                 assert f'input_cap_setting="agents.{agent}.max_input_tokens"' in args, \
                     f"agents/{name}: an LLMClient without its input cap"
+
+
+def test_a_long_reason_never_cuts_the_setting_off():
+    """7 Dec 2026, live (scan run 47886844825): the input-cap reason ran past
+    the 600-character cut and the stop comment ended "raise ... in con"."""
+    from agents.agent1_analyst import hand_back
+    from core.llm_client import PromptTooLargeError
+
+    t = _Tracker()
+    hand_back(t, "AB-1", PromptTooLargeError("x " * 400, setting="agents.a.max_input_tokens"),
+              {"selection": {"required_labels": ["go"]}})
+    body = t.comments[0][1]
+    assert "raise agents.a.max_input_tokens in config.yaml." in body
+    assert "build the same prompt and be refused again" in body
