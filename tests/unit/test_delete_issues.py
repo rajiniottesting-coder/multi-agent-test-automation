@@ -117,3 +117,66 @@ def test_the_label_can_be_switched_off(tracker, monkeypatch):
     monkeypatch.setattr(ops, "section", lambda n: {"delete_label": ""} if n == "cleanup" else real(n))
     assert di.main(["--keys", "PRJ-1", "--confirm", "DELETE"]) == 0
     assert tracker.label is None
+
+
+
+# ── scripts/revert_issue_writes.py: undo a validation run's writes on one issue ──
+
+from scripts import revert_issue_writes as rv  # noqa: E402
+
+
+def test_nothing_is_reverted_without_every_guard():
+    ok = dict(issue="prj-7", comments="101, 102 101", delete_properties="llm.a",
+              set_properties='{"llm.comment": {"ref": "c"}}', confirm="REVERT")
+    work, why = rv.plan(**ok)
+    assert why == "" and work == {"issue": "PRJ-7", "comments": ["101", "102"],
+                                  "delete": ["llm.a"], "set": {"llm.comment": {"ref": "c"}}}
+    for change, said in ((dict(confirm="revert"), "--confirm REVERT"),
+                         (dict(issue="DROP TABLE"), "not an issue key"),
+                         (dict(comments="101, x"), "not comment ids"),
+                         (dict(set_properties="{not json"), "not JSON"),
+                         (dict(set_properties="[1]"), "JSON object"),
+                         (dict(set_properties='{"llm.a": 1}'), "both deleted and set"),
+                         (dict(comments="", delete_properties="", set_properties=""), "1 to 50")):
+        work, why = rv.plan(**{**ok, **change})
+        assert work is None and said in why, (change, why)
+    assert rv.plan(**{**ok, "comments": ",".join(str(i) for i in range(60))})[0] is None
+
+
+class _Issue:
+    def __init__(self):
+        self.comments, self.props, self.done = {"101", "102"}, {"llm.a": 1, "llm.b": 2}, []
+
+    def delete_comment(self, issue, cid):
+        if cid not in self.comments:
+            return False                 # Jira's 404: a comment of another issue
+        self.done.append(("comment", cid))
+        return True
+
+    def property_keys(self, issue):
+        return list(self.props)
+
+    def delete_property(self, issue, key):
+        self.done.append(("delete", key))
+
+    def set_property(self, issue, key, value):
+        self.done.append(("set", key, value))
+
+
+def test_only_what_the_issue_has_is_reverted_and_a_miss_fails_the_run():
+    t = _Issue()
+    lines, failed = rv.run(t, {"issue": "PRJ-7", "comments": ["101", "999"],
+                               "delete": ["llm.a", "llm.zzz"], "set": {"llm.c": {"ref": "x"}}})
+    assert t.done == [("comment", "101"), ("delete", "llm.a"), ("set", "llm.c", {"ref": "x"})]
+    assert failed == 2 and "KEPT     comment 999 - not a comment of PRJ-7" in lines
+    assert "KEPT     property llm.zzz - PRJ-7 has no such property" in lines
+    assert lines[-1] == "PRJ-7: 3 done, 2 not done."
+
+
+def test_the_revert_workflow_is_by_hand_and_passes_every_input_through_the_environment():
+    wf = yaml.safe_load((ROOT / ".github/workflows/revert_issue_writes.yml").read_text())
+    trigger = wf.get("on") or wf.get(True)
+    assert list(trigger) == ["workflow_dispatch"], "never on a schedule or an event"
+    run = wf["jobs"]["revert"]["steps"][-1]
+    assert "${{" not in run["run"], "inputs reach the script through env, never the shell text"
+    assert {"ISSUE", "COMMENTS", "DELETE_PROPERTIES", "SET_PROPERTIES", "CONFIRM"} <= set(run["env"])

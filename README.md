@@ -213,7 +213,7 @@ Attaching Agent 0 to another application: [docs/REUSE_FOR_NEW_PROJECT.md → Att
 | **Design pattern** | Page Object Model | Selectors resolved by key from the inventory (`self.sel("key")`) |
 | **Tracker** | Jira Cloud (adapter behind the `Tracker` Protocol) | Stories, Test Cases, labels, Impact Reviews |
 | **Code host** | GitHub (adapter behind the `RepoHost` Protocol) | Branches, PRs, PR-based human gates |
-| **CI** | GitHub Actions (17 workflows) | Agents 0–5 (Agents 4 and 5 share one), Agent 1's coverage map by hand, Agent 2's review fix, inventory health, pipeline health, deployment signal, prompt regression, raising defects from a PR, reports, Done on merge, sweeper, artifact cleanup, delete closed issues |
+| **CI** | GitHub Actions (18 workflows) | Agents 0–5 (Agents 4 and 5 share one), Agent 1's coverage map by hand, Agent 2's review fix, inventory health, pipeline health, deployment signal, prompt regression, raising defects from a PR, reports, Done on merge, sweeper, artifact cleanup, delete closed issues, revert a run's writes on one issue |
 | **Reporting** | Allure, pytest-html, JUnit XML, Plotly, ReportLab | Reports on the PR and in Jira; a results history, dashboard, traceability matrix and PDF summary on GitHub Pages |
 
 Prompts are Markdown files under `prompts/`, filled by plain string replacement — versioned and reviewable in a PR.
@@ -322,6 +322,7 @@ multi-agent-test-automation/
 │   ├── pull_reports.py              # Copy the published reports into a local folder
 │   ├── prune_allure_history.py      # Allure history: only the tests the run reported
 │   ├── delete_issues.py             # Delete closed throw-away (test-data) issues by key
+│   ├── revert_issue_writes.py       # Undo a validation run's comments and properties on one issue
 │
 ├── .github/workflows/
 │   ├── agent0_impact.yml            # Scan, reconcile, PR code change, nightly drift
@@ -335,6 +336,7 @@ multi-agent-test-automation/
 │   ├── pipeline_health.yml          # Health check: failing scheduled workflows, credentials
 │   ├── reports.yml                  # After each run on main: results store + GitHub Pages site
 │   ├── delete_issues.yml            # By hand: delete closed throw-away issues by key
+│   ├── revert_issue_writes.yml      # By hand: undo a run's comments and properties on one issue
 │   ├── story_done_on_merge.yml      # Only a human merge moves a story to Done; then its notes addition
 │   └── sweeper.yml                  # Re-triggers stalled PRs
 │
