@@ -35,7 +35,11 @@ verify_locators stays the tool a person runs to SEE a page's selectors.
 Exit codes: 2 when the login failed (no report is written); 3 for an unknown
 --page; 1 with --fail-on-drift when anything was found (drift, an invalid
 selector, a page that did not render), or with --fail-on-breakage when
-something would break a test (all but a new element); otherwise 0.
+something would break a test (all but a new element, and all but a page not
+read just now); 4 with --fail-on-breakage when nothing would break a test but
+some page was not read just now - a timeout, a refusal or a server error says
+nothing about the inventory (introspect.split_unreachable), so it is not drift,
+and the run reports it apart; otherwise 0.
 
 Examples:
     python -m scripts.check_inventory_staleness
@@ -439,8 +443,14 @@ def main() -> int:
     # X10: found, but neither drift nor proposed for removal - a person fixes them.
     report["invalid_selectors"] = sum(len(v) for v in invalid_by_page.values())
     report["pages_not_rendered"] = not_rendered
+    # Only a page that answered "not found" is gone and breaks a test. One not
+    # read just now (a timeout, refusal or server error - 4 Dec 2026, pages
+    # answering HTTP 521/525 while the rest of the application was up) is the
+    # application's moment, not the inventory's: reported, never breaking.
+    gone_pages, not_read_pages = introspect.split_unreachable(report)
+    report["pages_not_read"] = not_read_pages
     report["breaking"] = bool(report["stale_selectors"] or report["ambiguous_selectors"]
-                              or report["reappeared_selectors"] or report["unreachable_pages"]
+                              or report["reappeared_selectors"] or gone_pages
                               or report["invalid_selectors"] or not_rendered)
     if args.page:
         report["only_page"] = args.page
@@ -465,7 +475,7 @@ def main() -> int:
     print(f"  ambiguous selectors: {report['ambiguous_selectors']}")
     print(f"  removed, but back  : {report['reappeared_selectors']}")
     print(f"  invalid selectors  : {report['invalid_selectors']}")
-    gone, not_read = introspect.split_unreachable(report)
+    gone, not_read = gone_pages, not_read_pages
     print(f"  unreachable pages  : {report['unreachable_pages'] or 'none'}")
     if report["unreachable_pages"]:
         print(f"    gone (not found) : {gone or 'none'}")
@@ -559,6 +569,10 @@ def main() -> int:
     if args.fail_on_drift and (report["has_drift"] or report["breaking"]):
         print("DRIFT DETECTED — failing (--fail-on-drift).")
         return 1
+    if args.fail_on_breakage and not_read_pages:
+        print(f"INCOMPLETE READING — not drift: {len(not_read_pages)} page(s) not read just "
+              f"now ({', '.join(not_read_pages)}); nothing that was read would break a test.")
+        return 4
     return 0
 
 
