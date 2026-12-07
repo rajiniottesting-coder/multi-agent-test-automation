@@ -99,7 +99,7 @@ from validators.method_resolution_validator import (
     validate_persistent_state_snapshots,
     validate_page_method_names_are_specific,
 )
-from core.llm_client import QuotaExhaustedError, LLMClient, OutputTruncatedError
+from core.llm_client import QuotaExhaustedError, LLMClient, OutputTruncatedError, PromptTooLargeError
 from core.schemas import CodePlan, FilePlan, GeneratedFile, CodeGenerationOutput
 from validators.absence_claims import (
     absence_claims,
@@ -642,6 +642,16 @@ def build_marker_index(features_dir: Path) -> MarkerIndex:
             f"using {files[0]}."
         )
     return index
+
+
+def _story_scope(story: dict, test_cases):
+    """X11: the story's Components, or for a story with none the ones its own
+    text and its test cases' text name (core.app_context.story_scope)."""
+    from core.app_context import story_scope
+    text = "\n".join([str(story.get("summary") or ""), str(story.get("description") or "")]
+                     + [f"{tc.get('summary') or ''}\n{tc.get('description') or ''}"
+                        for tc in test_cases or [] if isinstance(tc, dict)])
+    return story_scope(story.get("components"), text)
 
 
 def classify_against_index(test_cases: list[dict], index: MarkerIndex) -> dict:
@@ -2580,7 +2590,8 @@ def _reserved_method_suggester(generated_files, sites, ctx):
             collect=_collect_repairable_errors,
             llm_factory=lambda: LLMClient(
                 temperature=0.0, max_output_tokens=_reserved_method_output_budget(limit),
-                model=os.getenv("LLM_MODEL_LIGHT") or None),
+                model=os.getenv("LLM_MODEL_LIGHT") or None,
+                input_cap_setting="agents.agent2_coder.max_input_tokens"),
             limit=limit,
             allow=safety_settings().get("allow", []),
             rules=reserved.page_object_rules(load_prompt("agent2_coder_generate.md")))
@@ -3509,7 +3520,7 @@ def _attempt_step_coverage_repair(
                 )
                 if _normalize_path(step_def_path).startswith("pages/"):
                     defined_now |= _methods_defined(repaired_content)
-            except OutputTruncatedError:
+            except (OutputTruncatedError, PromptTooLargeError):
                 # A budget breach is not a repairable failure. Every further
                 # attempt would truncate at the identical cap, so swallowing
                 # this would burn the remaining retries and then report a
@@ -4902,9 +4913,10 @@ def run_update(story_id: str, dry_run: bool = False, skip_if_blocked: bool = Fal
 
     references = ctx.load_reference_files()
     # Backlog 2.2 — inject only the pages relevant to this story's Jira
-    # Components. Safe default (no/unknown components) = full inventory.
-    page_inventory = ctx.load_page_inventory_json(story.get("components"))
-    llm = LLMClient(temperature=0.2)
+    # Components; X11 - for a story with none, the pages its text and its
+    # test cases name. Safe default (none named or unknown) = full inventory.
+    page_inventory = ctx.load_page_inventory_json(_story_scope(story, test_cases).names)
+    llm = LLMClient(temperature=0.2, input_cap_setting="agents.agent2_coder.max_input_tokens")
 
     spliced_content = existing_content
 
@@ -5461,9 +5473,10 @@ def run(story_id: str, dry_run: bool = False, is_regenerate: bool = False,
     # 2. CONTEXT — read references and inventory once
     references = ctx.load_reference_files()
     # Backlog 2.2 — inject only the pages relevant to this story's Jira
-    # Components. Safe default (no/unknown components) = full inventory.
-    page_inventory = ctx.load_page_inventory_json(story.get("components"))
-    llm = LLMClient(temperature=0.2)
+    # Components; X11 - for a story with none, the pages its text and its
+    # test cases name. Safe default (none named or unknown) = full inventory.
+    page_inventory = ctx.load_page_inventory_json(_story_scope(story, test_cases).names)
+    llm = LLMClient(temperature=0.2, input_cap_setting="agents.agent2_coder.max_input_tokens")
 
     # 3. STAGE 1: PLAN
     # The plan also sees each revision, so it can extend page objects the

@@ -464,7 +464,8 @@ def test_the_drafter_asks_the_light_model(monkeypatch, tmp_path):
     # room for the light model's reasoning AND the drafts (2 Dec 2026: 4,000 tokens
     # went on reasoning and the answer was cut 920 characters in)
     assert made == [{"temperature": 0.0, "max_output_tokens": 12288 + 2048 * 3,
-                     "model": "small-model"}]
+                     "model": "small-model",
+                     "input_cap_setting": "agents.agent2_coder.max_input_tokens"}]
     assert a2._reserved_method_output_budget(1) == 12288 + 2048
     assert a2._reserved_method_output_budget(0) == 12288 + 2048
     assert a2._reserved_method_output_budget(50) == a2._RESERVED_METHOD_MAX_TOKENS == 32768
