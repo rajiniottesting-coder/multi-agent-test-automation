@@ -185,8 +185,12 @@ def _steps_text(description: str) -> str:
 
 
 def run_impact_aware(tracker, story_id: str, story: dict, prompt_header: dict,
-                     llm, dry_run: bool, agent_config: dict) -> dict:
-    """prompt_header: {"app_name", "app_base_url", "app_context", "story_text"}."""
+                     llm, dry_run: bool, agent_config: dict,
+                     shown_files: set | None = None) -> dict:
+    """prompt_header: {"app_name", "app_base_url", "app_context", "story_text"}.
+    shown_files (X11): the feature files whose scenarios the prompt lists
+    (core.app_context.feature_files_in_scope); None - every file. The
+    duplicate checks still compare with every scenario."""
     from config.paths import FEATURES_DIR, PROMPTS_DIR
     settings = impact_settings()
 
@@ -199,6 +203,9 @@ def run_impact_aware(tracker, story_id: str, story: dict, prompt_header: dict,
     # a leading [Type] tag), so a tagged scenario title cannot slip past it.
     existing_titles = {_norm(e.title) for e in index.by_key.values()}
     existing_titles |= {_norm(t) for _f, t in index.unmarked}
+    shown_titles = existing_titles if shown_files is None else (
+        {_norm(e.title) for e in index.by_key.values() if e.file in shown_files}
+        | {_norm(t) for f, t in index.unmarked if f in shown_files})
 
     prompt = (PROMPTS_DIR / "agent1_impact_aware.md").read_text(encoding="utf-8")
     for name, value in prompt_header.items():
@@ -211,7 +218,7 @@ def run_impact_aware(tracker, story_id: str, story: dict, prompt_header: dict,
               .replace("{retired_block}", "\n".join(f"- {c['key']} - {c['summary']}"
                                                     for c in retired) or "(none)")
               .replace("{existing_titles_block}", "\n".join(f"- {t}" for t in
-                                                            sorted(existing_titles)) or "(none)"))
+                                                            sorted(shown_titles)) or "(none)"))
 
     draft, near = _draft(llm, prompt, set(approved), existing_titles,
                          {k: c.get("summary", "") for k, c in approved.items()}, criteria)

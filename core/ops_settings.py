@@ -312,6 +312,10 @@ DEFAULTS: dict = {
         # name a new notes module and a new inventory page. Between the two:
         # nothing is guessed and the name is reported.
         "new_name_below": 0.7,
+        # X11: a story with no Component is scoped by the inventory pages and
+        # notes modules its own text names (core.app_context.story_scope);
+        # false - it reads everything, as before.
+        "from_story_text": True,
     },
     # PW1 and PW2: the two steps that read the live application in a browser
     # (Playwright, signed in as the nightly check signs in). Each opens a pull

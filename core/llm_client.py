@@ -63,6 +63,43 @@ def _code_gen_max_output_tokens(model_name: str) -> int:
 # Kept for backwards compat with older imports; prefer the helper above.
 CODE_GENERATION_MAX_OUTPUT_TOKENS = 16384
 
+# The input cap (X10, 7 Dec 2026): a client built with `input_cap_setting`
+# measures every prompt before it is sent and refuses one over the cap - the
+# same estimate Agent 3's review cap uses (characters / 4). Agent 3 splits a
+# large review into parts; a story's draft or code cannot be split, so here
+# the call stops before anything is sent or spent, with a message saying why
+# and what to change. Nothing is ever cut out of a prompt: a shortened prompt
+# would lose context silently. This value applies when the setting is named
+# but missing from config.yaml.
+DEFAULT_MAX_INPUT_TOKENS = 100_000
+
+
+def estimate_prompt_tokens(messages) -> int:
+    """Characters / 4 over every message's text - Agent 3's estimate."""
+    chars = 0
+    for m in messages or []:
+        content = getattr(m, "content", m)
+        if isinstance(content, str):
+            chars += len(content)
+        elif isinstance(content, list):
+            chars += sum(len(part.get("text", "")) if isinstance(part, dict) else len(str(part))
+                         for part in content)
+    return chars // 4
+
+
+def _setting_value(dotted: str):
+    """The value at `agents.agent1_analyst.max_input_tokens`-style path in
+    config.yaml, or None when any part is missing or unreadable."""
+    try:
+        from config.paths import CONFIG_YAML
+        from core import yaml_io
+        node = yaml_io.load_file(CONFIG_YAML)
+        for part in dotted.split("."):
+            node = node[part]
+        return node
+    except Exception:                                              # noqa: BLE001
+        return None
+
 
 def _is_quota_error(exc: Exception) -> bool:
     """Detect rate-limit / quota errors (HTTP 429 or provider-specific)."""
@@ -148,6 +185,22 @@ class OutputTruncatedError(RuntimeError):
     def __init__(self, message: str, setting: str | None = None):
         super().__init__(message)
         self.setting = setting
+
+
+class PromptTooLargeError(RuntimeError):
+    """Raised BEFORE a call whose prompt is over the client's input cap.
+
+    Nothing was sent and nothing was spent. The same prompt would be refused
+    again on the next run, so - like OutputTruncatedError - it is not retried
+    blindly: `setting` is the config.yaml key a person may raise, and the
+    message says what usually makes a prompt this large."""
+
+    def __init__(self, message: str, setting: str | None = None,
+                 estimated: int = 0, cap: int = 0):
+        super().__init__(message)
+        self.setting = setting
+        self.estimated = estimated
+        self.cap = cap
 
 
 # ─────────────────────────────────────────────────────────────
@@ -660,18 +713,33 @@ class LLMClient:
     # Where a person raises max_output_tokens; a class default, so a client
     # built without __init__ (tests, subclasses) still has it.
     cap_setting: str | None = None
+    # The input cap (X10): no cap unless the client is built with one.
+    input_cap_setting: str | None = None
+    max_input_tokens: int | None = None
 
     def __init__(self, temperature: float = 0.2, max_output_tokens: int = DEFAULT_MAX_OUTPUT_TOKENS,
-                 cap_setting: str | None = None, model: str | None = None):
+                 cap_setting: str | None = None, model: str | None = None,
+                 input_cap_setting: str | None = None):
         """cap_setting: where a person raises max_output_tokens (a config.yaml
         key), named by the truncation message - else the code call is named.
         model: a model for this client only (a light call inside a run whose
-        LLM_MODEL is the main one); None or empty means LLM_MODEL."""
+        LLM_MODEL is the main one); None or empty means LLM_MODEL.
+        input_cap_setting: the config.yaml key holding this client's input
+        cap (X10); every prompt over it is refused before it is sent. None:
+        no input cap (every client but Agents 1 and 2; Agent 3 caps and
+        splits its review itself)."""
         model_name = (model or "").strip() or os.getenv("LLM_MODEL", "claude-opus-4-8")
         self.model_name = model_name
         # Retained so a truncation message can quote the cap it breached.
         self.max_output_tokens = max_output_tokens
         self.cap_setting = cap_setting
+        self.input_cap_setting = input_cap_setting
+        if input_cap_setting:
+            value = _setting_value(input_cap_setting)
+            try:
+                self.max_input_tokens = int(value) if value is not None else DEFAULT_MAX_INPUT_TOKENS
+            except (TypeError, ValueError):
+                self.max_input_tokens = DEFAULT_MAX_INPUT_TOKENS
         api_key = os.getenv("OPENAI_API_KEY")
         api_base = os.getenv("OPENAI_API_BASE")
         # temperature=0 → deterministic; small temp adds slight creativity
@@ -691,8 +759,11 @@ class LLMClient:
 
         Every model call passes here, so the spend budget is checked here
         first (F-24): over a limit, core.spend_budget.BudgetExceeded is raised
-        BEFORE the call is made, and nothing is spent."""
+        BEFORE the call is made, and nothing is spent. So is the input cap
+        (X10), for a client that has one."""
         from core import spend_budget
+        if self.max_input_tokens and args and isinstance(args[0], (list, tuple)):
+            self._check_input_size(args[0])
         spend_budget.check_before_call()
         try:
             return callable_fn(*args, **kwargs)
@@ -712,6 +783,27 @@ class LLMClient:
                     f"Original error: {e}"
                 ) from e
             raise  # Non-quota error, propagate as-is
+
+    def _check_input_size(self, messages) -> None:
+        """Raise PromptTooLargeError for a prompt over this client's cap."""
+        estimated = estimate_prompt_tokens(messages)
+        cap = int(self.max_input_tokens or 0)
+        if not cap or estimated <= cap:
+            return
+        setting = self.input_cap_setting
+        message = (
+            f"The prompt is about {estimated:,} tokens (characters / 4), over the input cap "
+            f"of {cap:,} ({setting} in config/config.yaml). Nothing was sent and nothing was "
+            "spent. A prompt this large usually means the story has no Component and none "
+            "could be read from its text, so every notes module and inventory page went in - "
+            "add a Component to the story - or a notes module in prompts/app_context/ has "
+            "grown too large - split it by area. Raise the cap only if the prompt genuinely "
+            "needs the room.")
+        logger.error("=" * 66)
+        logger.error("PROMPT OVER THE INPUT CAP [%s]", setting)
+        logger.error("=" * 66)
+        logger.error("%s", message)
+        raise PromptTooLargeError(message, setting=setting, estimated=estimated, cap=cap)
 
     def invoke_structured(
         self,

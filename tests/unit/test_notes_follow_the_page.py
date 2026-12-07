@@ -14,6 +14,7 @@ Three ways the notes went wrong when one text sat in several places:
 Generic modules, pages and stories only; no application names.
 """
 import json
+from types import SimpleNamespace as NS
 
 import pytest
 
@@ -275,3 +276,35 @@ def test_agent0_passes_its_seeds():
     import inspect
     from agents import agent0_impact
     assert 'seeds=(report or {}).get("seeds")' in inspect.getsource(agent0_impact._propose_context)
+
+
+# ── X11: the scope of each feature file ─────────────────────────────────────
+
+def test_each_feature_file_has_the_components_of_the_pages_its_steps_use(project):
+    from core import app_context as ac
+    (project / "features" / "loose.feature").write_text("Feature: Loose\n  Scenario: z\n")
+    assert ac.feature_components(project, INV) == {"feedback.feature": ["Forms"],
+                                                   "loose.feature": []}
+    # In scope: a file sharing a Component, and one whose pages cannot be read.
+    assert ac.feature_files_in_scope(["Forms"], project, INV) == {"feedback.feature",
+                                                                  "loose.feature"}
+    # No feature file uses an Orders page yet: nothing is hidden.
+    assert ac.feature_files_in_scope(["Orders"], project, INV) is None
+    assert ac.feature_files_in_scope([], project, INV) is None, "no scope: every file"
+    assert ac.feature_files_in_scope(["Nothing known"], project, INV) is None
+
+
+def test_agent1_shows_the_scoped_scenarios_and_checks_against_all(project, monkeypatch):
+    """The prompt lists the scenarios in scope; the repeat check still sees
+    every scenario, so a draft repeating one out of scope is still caught."""
+    import config.paths
+    from agents.agent1_analyst import existing_scenario_titles, repeats_of_existing
+    monkeypatch.setattr(config.paths, "FEATURES_DIR", project / "features")
+    (project / "features" / "orders.feature").write_text(
+        "Feature: Orders\n\n  # JIRA: AB-31 (hash: 2222bbbb) owner: AB-30\n"
+        "  Scenario: Place an order\n    Given y\n")
+    every = existing_scenario_titles()
+    shown = existing_scenario_titles(files={"feedback.feature"})
+    assert len(every) == 2 and len(shown) == 1 and shown < every
+    assert repeats_of_existing([NS(title="[Positive] Place an order")], every)
+    assert existing_scenario_titles(files=None) == every

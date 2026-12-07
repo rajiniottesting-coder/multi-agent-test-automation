@@ -322,8 +322,55 @@ def test_the_settings_block_has_its_defaults_and_never_raises(monkeypatch):
     from core import ops_settings
     monkeypatch.setattr(ops_settings, "section", lambda name: {
         "aliases": "not a table", "typo_similarity": 0.9, "new_name_below": 0.6})
-    assert _REAL_SETTINGS() == {"aliases": {}, "typo_similarity": 0.9, "new_name_below": 0.6}
+    assert _REAL_SETTINGS() == {"aliases": {}, "typo_similarity": 0.9, "new_name_below": 0.6,
+                                "from_story_text": True}
     monkeypatch.setattr(ops_settings, "section", lambda name: {
         **ops_settings.DEFAULTS["components"], "aliases": {"Billing": "Invoices", "": "x"}})
     assert _REAL_SETTINGS() == {"aliases": {"Billing": "Invoices"}, "typo_similarity": 0.85,
-                                "new_name_below": 0.7}
+                                "new_name_below": 0.7, "from_story_text": True}
+
+
+# ── X11: a story with no Component is scoped by what its text names ─────────
+
+def test_the_components_a_story_text_names():
+    """A page's key or Component, as words, plural or written together; the
+    `always` page never; a notes module by its name; nothing invented."""
+    named = ac.components_named_in
+    assert named("Pay an invoice from its detail page", INVENTORY) == ["Invoices", "Payments"]
+    assert named("The USERS list gets a filter", INVENTORY) == ["User Management"]
+    assert named("New shipping rate for islands", INVENTORY) == ["Shipping Rates"]
+    assert named("A link in the menu", INVENTORY) == [], "the always page names nothing"
+    assert named("Something else entirely", INVENTORY) == []
+    assert named("Edit the usermanagement screen", INVENTORY) == ["User Management"]
+    assert named("A note about invoices", {"pages": {}}, ["invoices"]) == ["invoices"]
+
+
+def test_a_page_key_written_as_two_words_or_one():
+    inv = {"pages": {"signin": {"components": ["Access"]}, "check_out": {"components": ["Pay"]}}}
+    assert ac.components_named_in("After I sign in", inv) == ["Access"]
+    assert ac.components_named_in("At checkout", inv) == ["Pay"]
+
+
+def test_the_story_scope(monkeypatch):
+    monkeypatch.setattr(ac, "component_settings", lambda: {**SETTINGS, "from_story_text": True})
+    inv = {"pages": {**INVENTORY["pages"], "start": {"url": "/", "components": ["Start"]}}}
+    # The tracker's Components win, untouched.
+    assert ac.story_scope(["Payments"], "users", inventory=inv) == \
+        ac.StoryScope(("Payments",), "tracker")
+    # None on the story: what its text names, with the start page (tests open there).
+    s = ac.story_scope([], "Change the users list", inventory=inv)
+    assert s == ac.StoryScope(("User Management", "Start"), "story text")
+    assert s.names == ["User Management", "Start"]
+    # It names nothing: everything, as before - and never the start page alone.
+    assert ac.story_scope(None, "Something else", inventory=inv) == ac.StoryScope((), "none")
+    assert ac.StoryScope((), "none").names is None
+    monkeypatch.setattr(ac, "component_settings", lambda: {**SETTINGS, "from_story_text": False})
+    assert ac.story_scope([], "Change the users list", inventory=inv).source == "none"
+
+
+def test_the_start_page_is_the_page_at_the_root_path():
+    assert ac.start_page_components({"pages": {
+        "menu": {"always": True, "url": "/", "components": ["Menu"]},
+        "home": {"url": "https://example.test/", "components": ["Home"]}}}) == ["Home"]
+    assert ac.start_page_components({"pages": {"a": {"url": "/a", "components": ["A"]}}}) == []
+    assert ac.start_page_components(None) == []

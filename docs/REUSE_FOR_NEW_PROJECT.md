@@ -233,9 +233,12 @@ prompts/app_context/
   reported on the context-update, notes-addition and exploration pull requests -
   rename the Component in Jira. A notes file or an inventory page is only ever
   named as the project spells it, never by a misspelt Component.
-- A story with **no** components — or a component with **no** matching file —
-  injects **ALL** modules. This is a safe default that never silently drops
-  context. (A Login-tagged story injects ~49% fewer app-context tokens than the
+- A story with **no** components is scoped by the inventory pages and notes
+  modules its own text names, plus the start page (X11,
+  `components.from_story_text`, on by default); one that names none — or a
+  component with **no** matching file — injects **ALL** modules. This is a safe
+  default that never silently drops context. Name your inventory pages and
+  Components the way your stories speak of them, so a story's text finds them. (A Login-tagged story injects ~49% fewer app-context tokens than the
   old single file.)
 - **Keep each module small.** Every selected module goes into the prompt;
   `agents.agent0_impact.context_update.module_budget_chars` (8000) is the
