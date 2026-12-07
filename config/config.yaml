@@ -574,7 +574,7 @@ agents:
     # handed back with one [agent1:stopped] comment naming this key. Largest
     # real prompt (last 100 runs to 7 Dec 2026): 14,557. Nothing is ever cut
     # out of a prompt to fit.
-    max_input_tokens: 100000
+    max_input_tokens: 1000
     selection:
       issue_type: "Story"
       allowed_statuses:
@@ -646,7 +646,7 @@ agents:
     # refused before it is sent, nothing spent, and the story fails with a
     # message naming this key. Largest real run (last 100 runs to 7 Dec 2026):
     # about 31,800 per call on average. Nothing is ever cut out of a prompt.
-    max_input_tokens: 100000
+    max_input_tokens: 1000
     # R5: only these may approve - add the approval label - and start coding.
     # Tracker groups (keeps people's names out of the repository) and/or
     # people (account id, display name or email). Both empty: anyone.
