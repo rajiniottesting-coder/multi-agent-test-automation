@@ -927,6 +927,9 @@ class LLMClient:
                        "sent once to %s.", self.model_name, _resilience()["max_retries"],
                        reason, alt)
         logger.warning("=" * 66)
+        # model_copy keeps every other setting of the call: max_tokens, the
+        # temperature, the transport's retries and timeout, the client. The
+        # input cap and the spend check ran once before the first attempt.
         alt_llm = primary.model_copy(update={"model_name": alt})
         try:
             response = getattr(alt_llm, name)(*args, **kwargs)

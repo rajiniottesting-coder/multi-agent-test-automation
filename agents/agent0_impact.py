@@ -451,10 +451,15 @@ def _render_report(report: dict, title: str, data_in: str | None = None) -> str:
                      "on the pages it changes.")
     if report.get("not_assessed"):
         na = report["not_assessed"]
+        where = ""
+        if "ranked" in na:
+            where = (f" {na['ranked']} are in the table below, tiered on their evidence alone "
+                     f"(reason \"Not assessed by the model\"); {na['not_judged']} scored too low "
+                     "to tier and are listed under Not judged.")
         lines.append(f"⚠ Not assessed by the model: {na['count']} candidate(s) - the model call "
-                     f"failed ({na.get('error') or 'error'}). Their tiers come from the evidence "
-                     "alone and none is shown as unaffected. Decide them in the review, or "
-                     "re-run the analysis with --force once the model answers.")
+                     f"failed ({na.get('error') or 'error'}).{where} None is shown as unaffected. "
+                     "Decide them in the review, or re-run the analysis with --force once the "
+                     "model answers.")
     if report.get("change_type"):
         lines.append(f"Change type: {report['change_type']}"
                      + (" - nothing that exists today changes." if report["change_type"]
@@ -472,7 +477,8 @@ def _render_report(report: dict, title: str, data_in: str | None = None) -> str:
         lines.append(f"|{r['tier']}|{r['score']}|{r['key'] or '-'}|{r['owner'] or '-'}|"
                      f"{r['title']}|{short_evidence(r).replace('|', '/')}|")
     if report["not_judged"]:
-        lines += ["", "Not judged (beyond max_candidates, never shown as unaffected): "
+        lines += ["", "Not judged (beyond max_candidates, or not assessed by the model; never "
+                  "shown as unaffected): "
                   + ", ".join(n["key"] or n["ref"] for n in report["not_judged"][:50])]
     lines += _manual_section(report)
     if data_in:
@@ -666,7 +672,10 @@ def analyse_requirement(tracker, story_key: str, llm, settings: dict, root: Path
                         key=lambda r: (-r["score"], r["ref"]))
         quiet = {r["ref"] for r in rows if r["tier"] == "unaffected"}
         not_judged = list(not_judged) + [c for c in unassessed if c.ref in quiet]
-        extra = {"not_assessed": {"count": len(unassessed), "error": failure}}
+        # Both places a reader finds them, so the banner's count adds up.
+        extra = {"not_assessed": {"count": len(unassessed),
+                                  "ranked": len(rows) - len(quiet), "not_judged": len(quiet),
+                                  "error": failure}}
     report = ia.report_dict(story_key, requirement_hash(story), sha, ranked, not_judged,
                             no_component, seeds, dropped, change_type=change.change_type)
     report.update(extra)
