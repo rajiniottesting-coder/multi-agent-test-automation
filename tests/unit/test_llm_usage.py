@@ -420,3 +420,25 @@ def test_the_answer_is_the_longest_whole_json_object_not_a_brace_slice():
     assert _extract_json_object('a {"tiny": 1} b {"verdict": "x", "summary": "longer"}') == \
         '{"verdict": "x", "summary": "longer"}'
     assert _extract_json_object("no json {here") == "no json {here"
+
+
+def test_text_with_code_fences_stays_inside_its_own_fence():
+    """8 Dec 2026, Agent 3 on #610 (runs 48127011468, 48127110545, 48129903139,
+    48130710603): a changed file sent whole held an odd number of ``` lines, so
+    the prompt's own closing fence opened a new block and the review rules after
+    it were read as code; the model continued the code instead of answering."""
+    from core.fences import fenced
+    from agents.agent3_reviewer import _file_block
+    plain = fenced("x = 1", "python")
+    assert plain == "```python\nx = 1\n```"
+    inner = 'doc = """\n```\nunclosed example\n"""'
+    block = fenced(inner)
+    fence = block.splitlines()[0]
+    assert fence == "````" and block.endswith("\n````")
+    assert inner in block
+    assert fenced("a ````` b").startswith("``````\n")
+    assert fenced(None) == "```\n\n```"
+    review = _file_block({"filename": "tests/x.py", "status": "modified", "additions": 1,
+                          "deletions": 0, "content": inner, "patch": ""}, full=True)
+    after = review.split(inner, 1)[1]
+    assert after.lstrip("\n").startswith("````"), "the file's fence must close after it"
