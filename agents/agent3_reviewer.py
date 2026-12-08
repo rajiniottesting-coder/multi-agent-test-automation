@@ -1414,6 +1414,8 @@ def main():
     )
     parser.add_argument("--dry-run", action="store_true", help="Don't post comment, just preview")
     args = parser.parse_args()
+    from core.config_schema import enforce
+    enforce()            # a misspelt or mistyped key in config.yaml stops the run here (P0-6)
 
     # Fast-fail on missing config
     validate_required_env(REQUIRED_LLM_ENV_VARS + REQUIRED_GITHUB_ENV_VARS)
