@@ -217,6 +217,11 @@ def _prompt(steps: list, limit: int) -> tuple:
     return build(steps[:1], True), 1
 
 
+def _note_skipped(check: str, reason: str) -> None:
+    from core.llm_client import note_skipped_check
+    note_skipped_check(check, reason)
+
+
 def audit(llm, generated_files, inventory: dict, prompt: str, project_root=None,
           skip=()) -> list:
     """`Step fidelity error` lines for the steps the model reads as stand-ins.
@@ -233,9 +238,11 @@ def audit(llm, generated_files, inventory: dict, prompt: str, project_root=None,
                                        output_schema=StepFidelityAudit)
     except Exception as e:                                         # noqa: BLE001
         logger.warning("Step fidelity audit not run (%s): %s", type(e).__name__, e)
+        _note_skipped("Step fidelity audit", f"{type(e).__name__}: {e}")
         return []
     if not isinstance(result, StepFidelityAudit):
         logger.warning("Step fidelity audit not run: the answer was not an audit")
+        _note_skipped("Step fidelity audit", "the model's answer was not an audit")
         return []
     by_id = {s["id"]: s for s in steps}
     errors = []

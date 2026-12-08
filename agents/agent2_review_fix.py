@@ -591,8 +591,11 @@ def run(pr_number: int, review_id: int | None = None, comment_id: int | None = N
 
     for o in outcomes:
         _reply(host, pr_number, o, bool(pushed))
+    from core.llm_client import fallback_note
+    note = fallback_note()                  # which model made the fix, if not the main one
     host.post_pr_comment(pr_number, summary_comment(key, outcomes, pushed, problem, not_done,
-                                                    [k for k, _t in also], ignored))
+                                                    [k for k, _t in also], ignored)
+                         + (f"\n\n{note}" if note else ""))
 
     usage = log_usage_summary(f"PR #{pr_number} review fix")
     reset_usage()

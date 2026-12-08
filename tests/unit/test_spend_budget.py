@@ -644,6 +644,141 @@ def test_a_rate_limit_is_still_a_quota_error_and_a_story_stop_does_not_stop_the_
     assert sb.BudgetExceeded("day", "x").stops_the_run
 
 
+# ── Provider outage (G1): retries with backoff, then the fallback model once ──
+
+def _http_error(status: int):
+    import httpx
+    import openai
+    response = httpx.Response(status, request=httpx.Request("POST", "http://gateway/v1"))
+    cls = {400: openai.BadRequestError, 429: openai.RateLimitError}.get(
+        status, openai.InternalServerError)
+    return cls(f"Error code: {status}", response=response, body=None)
+
+
+class _Chat:
+    """A ChatOpenAI stand-in: model_copy and invoke, failing for `down` models."""
+
+    def __init__(self, name, down, calls):
+        self.model_name, self.down, self.calls = name, down, calls
+
+    def model_copy(self, update):
+        return _Chat(update["model_name"], self.down, self.calls)
+
+    def invoke(self, messages):
+        self.calls.append(self.model_name)
+        if self.model_name in self.down:
+            raise self.down[self.model_name]
+        return SimpleNamespace(content=f"answer from {self.model_name}")
+
+
+def _client(monkeypatch, down, fallback_env="alt-model"):
+    monkeypatch.setattr(sb, "check_before_call", lambda: None)
+    monkeypatch.setenv("OPENAI_API_KEY", "k")
+    monkeypatch.setenv("LLM_MODEL", "main-model")
+    if fallback_env is None:
+        monkeypatch.delenv("LLM_MODEL_FALLBACK", raising=False)
+    else:
+        monkeypatch.setenv("LLM_MODEL_FALLBACK", fallback_env)
+    client = llm_client.LLMClient()
+    calls = []
+    client.llm = _Chat("main-model", down, calls)
+    llm_client.reset_usage()
+    return client, calls
+
+
+def test_the_transport_retries_with_backoff_and_bounds_each_request(monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "k")
+    client = llm_client.LLMClient()
+    assert client.llm.max_retries == 5 and client.llm.request_timeout == 600.0
+
+
+def test_a_provider_outage_falls_back_once_and_says_so(monkeypatch):
+    """7 Dec 2026: three 503s in 1.3 s failed Agent 2 runs 47889652927 and
+    47890084795 - the two default retries came 0.4 s and 0.9 s apart, and
+    there was no other model to try."""
+    client, calls = _client(monkeypatch, {"main-model": _http_error(503)})
+    response = client._call_with_quota_check(client.llm.invoke, ["prompt"])
+    assert response.content == "answer from alt-model"
+    assert calls == ["main-model", "alt-model"]                      # once each
+    used = llm_client.fallbacks_used()
+    assert [(u["from"], u["to"]) for u in used] == [("main-model", "alt-model")]
+    note = llm_client.fallback_note()
+    assert "Model fallback" in note and "`main-model` → `alt-model`" in note and "503" in note
+    llm_client.reset_usage()                                          # per story
+    assert llm_client.fallback_note() == ""
+
+
+def test_both_models_down_is_one_clear_error(monkeypatch):
+    client, calls = _client(monkeypatch, {"main-model": _http_error(503),
+                                          "alt-model": _http_error(502)})
+    with pytest.raises(llm_client.ModelUnavailableError, match="both failed") as e:
+        client._call_with_quota_check(client.llm.invoke, ["prompt"])
+    assert "next run tries again" in str(e.value) and llm_client.fallbacks_used() == []
+
+
+@pytest.mark.parametrize("status, raised", [(400, "BadRequestError"),
+                                            (429, "QuotaExhaustedError")])
+def test_a_refused_request_never_falls_back(status, raised, monkeypatch):
+    """Another model does not fix a bad request or a quota."""
+    client, calls = _client(monkeypatch, {"main-model": _http_error(status)})
+    with pytest.raises(Exception) as e:
+        client._call_with_quota_check(client.llm.invoke, ["prompt"])
+    assert type(e.value).__name__ == raised and calls == ["main-model"]
+
+
+def test_the_fallback_model_is_the_first_other_model(monkeypatch):
+    client, _ = _client(monkeypatch, {}, fallback_env="main-model")   # same: LLM_MODEL
+    monkeypatch.setenv("LLM_MODEL", "big-model")
+    assert client.fallback_model_name() == "big-model"
+    monkeypatch.setenv("LLM_MODEL", "main-model")
+    assert client.fallback_model_name() is None                      # no other model
+    probe, _ = _client(monkeypatch, {})
+    probe.allow_fallback = False                                      # the health probe
+    assert probe.fallback_model_name() is None
+    monkeypatch.setattr(llm_client, "_resilience",
+                        lambda: {"max_retries": 5, "request_timeout_s": 600.0, "fallback": False})
+    assert _client(monkeypatch, {})[0].fallback_model_name() is None
+
+
+def test_a_wrapped_outage_is_still_an_outage():
+    """langchain-openai re-raises a 503 as its own subclass, with the
+    provider's error as the cause."""
+    class Wrapper(RuntimeError):
+        pass
+    try:
+        try:
+            raise _http_error(503)
+        except Exception as inner:
+            raise Wrapper("model call failed") from inner
+    except Wrapper as e:
+        assert llm_client.is_transient_provider_error(e)
+    assert not llm_client.is_transient_provider_error(_http_error(400))
+
+
+def test_agent5_reports_without_the_model_when_its_call_fails(monkeypatch, tmp_path, capsys):
+    """G6: the provider and its fallback down - the results are still reported,
+    worded by code, instead of no report at all."""
+    import agents.agent5_reporter as a5
+    from core.schemas import RunReport
+    report = RunReport(total=2, passed=2, failed=0, pr_number=7)
+    monkeypatch.setattr(a5, "parse_junit_xml", lambda p: report)
+    monkeypatch.setattr(a5, "get_repo_host", lambda: SimpleNamespace(
+        get_pr_changed_files=lambda n: []))
+    monkeypatch.setattr(a5, "load_prompt", lambda: "{run_report_json}")
+
+    class LLM:
+        def __init__(self, *a, **k):
+            pass
+
+        def invoke_structured(self, **k):
+            raise llm_client.ModelUnavailableError("'m' and its fallback 'n' both failed")
+    monkeypatch.setattr(a5, "LLMClient", LLM)
+    result = a5.run("S-1", tmp_path, dry_run=True)
+    out = capsys.readouterr().out
+    assert result["title"] == "All 2 tests passed"
+    assert "Summary written without the model: the model call failed (ModelUnavailableError" in out
+
+
 def test_agent1_scan_stops_red_when_the_provider_refuses(monkeypatch, capsys):
     import agents.agent1_analyst as a1
     tracker = SimpleNamespace(find_stories_to_process=lambda *a, **k: [

@@ -156,9 +156,14 @@ def test_a_story_left_with_nothing_keeps_its_files_for_the_refusal(tmp_path):
 
 
 def test_nothing_is_named_when_the_call_fails_or_names_no_known_step(tmp_path):
+    from core import llm_client
     root = _root(tmp_path)
+    llm_client.reset_usage()
     assert step_fidelity.audit(_LLM(error=RuntimeError("down")), _files(), INVENTORY, "p",
                                root) == []
+    # G10: the pull request says the audit was not run
+    assert "**Step fidelity audit** - RuntimeError: down" in llm_client.skipped_checks_note()
+    llm_client.reset_usage()
     unknown = step_fidelity.StepFidelityAudit(stand_ins=[
         step_fidelity.StepFinding(id="S99", reason="x")])
     assert step_fidelity.audit(_LLM(unknown), _files(), INVENTORY, "p", root) == []

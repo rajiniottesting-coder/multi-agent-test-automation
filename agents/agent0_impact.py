@@ -345,7 +345,97 @@ def _propose_context(tracker, host, llm, story_key: str, settings: dict, root: P
         return {"context": out.get("context"), "context_pr": out.get("url")}
     except Exception as e:                                         # noqa: BLE001
         logger.error("context update for %s failed: %s", story_key, e, exc_info=True)
+        # The next scan proposes it again (retry_context_updates).
+        label = settings.get("labels", {}).get("context_retry")
+        if label:
+            try:
+                tracker.add_label(story_key, label)
+            except Exception as e2:                                # noqa: BLE001
+                logger.warning("Could not mark %s for a context retry: %s", story_key, e2)
         return {"context": "error", "context_error": str(e)}
+
+
+FAILED = "[agent0:failed]"
+AGENT = "Agent 0 (Impact Analyst)"
+
+
+def stops_retrying(error: Exception) -> bool:
+    """A failure the next scan would only repeat at the same cost: the answer
+    did not fit its output room, or the prompt is over the input cap."""
+    from core.llm_client import OutputTruncatedError, PromptTooLargeError
+    return isinstance(error, (OutputTruncatedError, PromptTooLargeError))
+
+
+def report_failure(tracker, story_key: str, error: Exception, settings: dict) -> bool:
+    """Say on the story why its analysis failed - a failure in the run log
+    alone left the story waiting with no word. A failure the next scan would
+    repeat takes the story out of the scan (its check label removed; adding it
+    again retries); any other is retried by the next scan, and said once per
+    kind of failure (the last such comment), not every 30 minutes. True when the story was handed
+    back. Never raises."""
+    from core.redaction import redact
+    check = (settings.get("labels") or {}).get("check") or "impact-check"
+    reason = redact(f"{type(error).__name__}: {str(error).split(' To re-run', 1)[0]}")
+    if len(reason) > 600:
+        reason = reason[:597].rstrip() + "..."
+    setting = getattr(error, "setting", None)
+    if setting:
+        reason += f" For a story that genuinely needs more room, raise {setting} in config.yaml."
+    stop = stops_retrying(error)
+    if stop:
+        body = (f"{FAILED} Agent 0 stopped on this story and will not retry it on its own: the "
+                f"next scan would repeat the same failure at the same cost.\n\nReason: "
+                f"{reason}\n\nNo report was written. Add `{check}` again to retry.")
+    else:
+        body = (f"{FAILED} Agent 0 could not analyse this story in this scan; the next scan "
+                f"tries again (`{check}` stays).\n\nReason: {reason}")
+    try:
+        last = next((c for c in reversed(tracker.get_comments(story_key))
+                     if c.lstrip().startswith(FAILED)), "")
+        if not stop and type(error).__name__ in last:
+            return False                  # this kind of failure is already on the story
+        if stop:
+            tracker.remove_label(story_key, check)
+        from integrations.tracker import add_markdown_comment
+        add_markdown_comment(tracker, story_key, body)
+    except Exception as e:                                         # noqa: BLE001
+        logger.warning("Could not report the failure on %s: %s", story_key, e)
+    return stop
+
+
+def retry_context_updates(tracker, host, llm, settings: dict, root: Path,
+                          dry_run: bool = False) -> list:
+    """A context update that failed is proposed again by the next scan: the
+    story carries `labels.context_retry` until one succeeds. Never raises."""
+    label = (settings.get("labels") or {}).get("context_retry")
+    if not label or dry_run or not (settings.get("context_update") or {}).get("enabled"):
+        return []
+    out = []
+    try:
+        stories = tracker.find_stories_to_process(
+            {**settings["selection"], "required_labels": [label],
+             "excluded_labels": [x for x in settings["selection"].get("excluded_labels", [])
+                                 if x != label]}, max_results=10)
+    except Exception as e:                                         # noqa: BLE001
+        logger.warning("Context updates to retry not read: %s", e)
+        return []
+    for st in stories:
+        result = {"story": st["key"], "action": "context-retry"}
+        result.update(_propose_context(tracker, host, llm, st["key"], settings, root))
+        if result.get("context") != "error":
+            try:
+                tracker.remove_label(st["key"], label)
+            except Exception as e:                                 # noqa: BLE001
+                logger.warning("Could not remove %s from %s: %s", label, st["key"], e)
+        _post_usage(tracker, st["key"])
+        out.append(result)
+    return out
+
+
+def failed(results: list) -> list:
+    """The stories this scan failed on: an analysis error or a context update
+    that failed. A held story or the daily budget is not a failure of the run."""
+    return [r for r in results if r.get("action") == "error" or r.get("context") == "error"]
 
 
 def _render_report(report: dict, title: str, data_in: str | None = None) -> str:
@@ -359,6 +449,12 @@ def _render_report(report: dict, title: str, data_in: str | None = None) -> str:
         lines.append(f"No Component: whole-suite analysis, {len(report['not_judged'])} "
                      "tests not judged. Add a Component to the story to focus the analysis "
                      "on the pages it changes.")
+    if report.get("not_assessed"):
+        na = report["not_assessed"]
+        lines.append(f"⚠ Not assessed by the model: {na['count']} candidate(s) - the model call "
+                     f"failed ({na.get('error') or 'error'}). Their tiers come from the evidence "
+                     "alone and none is shown as unaffected. Decide them in the review, or "
+                     "re-run the analysis with --force once the model answers.")
     if report.get("change_type"):
         lines.append(f"Change type: {report['change_type']}"
                      + (" - nothing that exists today changes." if report["change_type"]
@@ -471,10 +567,15 @@ def _review_rows(report: dict, decided: dict | None = None) -> list:
 # Stages 2-6 for each trigger
 # ─────────────────────────────────────────────────────────────
 
+NOT_ASSESSED_REASON = ("Not assessed by the model (its call failed): tier from the "
+                       "structural and component evidence alone.")
+
+
 def analyse_requirement(tracker, story_key: str, llm, settings: dict, root: Path,
                         host=None, uncovered: dict | None = None) -> dict:
     from core.app_context import AppContext
     from core.schemas import ChangeSeeds, ImpactAssessment
+    from core.spend_budget import BudgetExceeded
     from config.paths import PROMPTS_DIR
 
     story = tracker.get_story(story_key)
@@ -512,8 +613,12 @@ def analyse_requirement(tracker, story_key: str, llm, settings: dict, root: Path
         c.component = ia.component_match(c, graph, list(seeds.components))
     _owners_and_blocks(tracker, host, story_key, judged, settings)
 
-    # Stage 5: adjudication, at most max_candidates per call; layer 1 never dropped
+    # Stage 5: adjudication, at most max_candidates per call; layer 1 never dropped.
+    # A part whose call fails (after the client's retries and its fallback
+    # model) does not throw away the parts already judged and paid for: its
+    # candidates are ranked on their evidence alone and the report says so.
     judgements, dropped = {}, []
+    unassessed, failure = [], None
     template = (PROMPTS_DIR / "agent0_adjudicate.md").read_text(encoding="utf-8")
     for chunk in ia.chunks(judged, settings["max_candidates"]):
         if not chunk:
@@ -522,19 +627,50 @@ def analyse_requirement(tracker, story_key: str, llm, settings: dict, root: Path
             f"## {c.id} - {c.title} ({c.file})\n"
             + "".join(f"{p['id']}: {p['text']}\n" for p in c.paths)
             + "Steps:\n" + "\n".join(f"  {s}" for s in c.steps) for c in chunk)
-        assessment = llm.invoke_structured(
-            system_prompt="You are a senior QA analyst.",
-            user_prompt=template.replace("{story_text}", text)
-            .replace("{behaviours}", "\n".join(f"- {b}" for b in seeds.behaviours) or "(none)")
-            .replace("{candidates}", listing),
-            output_schema=ImpactAssessment)
+        try:
+            assessment = llm.invoke_structured(
+                system_prompt="You are a senior QA analyst.",
+                user_prompt=template.replace("{story_text}", text)
+                .replace("{behaviours}", "\n".join(f"- {b}" for b in seeds.behaviours)
+                         or "(none)")
+                .replace("{candidates}", listing),
+                output_schema=ImpactAssessment)
+        except BudgetExceeded:
+            raise                          # a budget stop is never a partial report
+        except Exception as e:                                     # noqa: BLE001
+            from core.redaction import redact
+            failure = redact(f"{type(e).__name__}: {str(e)[:200]}")
+            logger.error("%s: the assessment of %d candidate(s) failed (%s) - they are "
+                         "ranked on their evidence alone.", story_key, len(chunk), failure)
+            unassessed += chunk
+            continue
         kept, lost = ia.checked_assessments(assessment, chunk)
         judgements.update(kept)
         dropped += lost
+    if unassessed and len(unassessed) == len(judged):
+        # Nothing judged at all: a report would be the evidence alone with the
+        # story's label consumed. Fail instead - the next scan tries again.
+        raise RuntimeError(f"every candidate assessment failed ({failure})")
 
-    ranked = ia.rank(judged, judgements, settings["weights"], settings["thresholds"])
-    return ia.report_dict(story_key, requirement_hash(story), sha, ranked, not_judged,
-                          no_component, seeds, dropped, change_type=change.change_type)
+    failed_ids = {id(c) for c in unassessed}
+    assessed = [c for c in judged if id(c) not in failed_ids]
+    ranked = ia.rank(assessed, judgements, settings["weights"], settings["thresholds"])
+    extra = {}
+    if unassessed:
+        rows = ia.rank(unassessed, {}, settings["weights"], settings["thresholds"],
+                       signals=("structural", "component", "semantic"))
+        for r in rows:
+            r["reason"] = NOT_ASSESSED_REASON
+        # Never shown as unaffected: not judged is what it is.
+        ranked = sorted(ranked + [r for r in rows if r["tier"] != "unaffected"],
+                        key=lambda r: (-r["score"], r["ref"]))
+        quiet = {r["ref"] for r in rows if r["tier"] == "unaffected"}
+        not_judged = list(not_judged) + [c for c in unassessed if c.ref in quiet]
+        extra = {"not_assessed": {"count": len(unassessed), "error": failure}}
+    report = ia.report_dict(story_key, requirement_hash(story), sha, ranked, not_judged,
+                            no_component, seeds, dropped, change_type=change.change_type)
+    report.update(extra)
+    return report
 
 
 def analyse_code_change(base_root: Path, head_root: Path, change_ref: str, settings: dict,
@@ -825,12 +961,15 @@ def scan(tracker, host, llm, settings: dict | None = None, root: Path | None = N
     results = []
     from core.spend_budget import BudgetExceeded
     from core.usage_ledger import IMPACT_ANALYST, story_usage
-    for s in tracker.find_stories_to_process(settings["selection"], max_results=10):
+    from core import scan_attempts
+    for s in tracker.find_stories_to_process(
+            scan_attempts.selection_without_held(settings["selection"]), max_results=10):
         try:
             # A story that fails part-way posts its own cost (F-3).
             with story_usage(s["key"], IMPACT_ANALYST, jira=tracker, dry_run=dry_run):
                 results.append(analyse_and_publish(tracker, s["key"], llm, settings, root,
                                                    host, dry_run=dry_run, uncovered=uncovered))
+            scan_attempts.record_success(tracker, s["key"], AGENT, dry_run=dry_run)
         except BudgetExceeded as stop:
             # F-24: a held story is reported; the daily budget stops the scan
             # (the hand-overs below call the model too, so they wait as well).
@@ -842,9 +981,17 @@ def scan(tracker, host, llm, settings: dict | None = None, root: Path | None = N
                 return results
         except Exception as e:                                 # noqa: BLE001
             logger.error("Agent 0 failed on %s: %s", s["key"], e, exc_info=True)
-            results.append({"story": s["key"], "action": "error", "error": str(e)})
+            # G8: the same failure scan after scan holds the story (its own
+            # comment); otherwise one note says why (G3).
+            held = (not stops_retrying(e)
+                    and scan_attempts.record_failure(tracker, s["key"], AGENT, e, dry_run))
+            results.append({"story": s["key"], "action": "error", "error": str(e),
+                            "held": held,
+                            "handed_back": (not dry_run and not held
+                                            and report_failure(tracker, s["key"], e, settings))})
     if settings["shadow_mode"]:
         return results                    # shadow mode never writes past a report
+    results += retry_context_updates(tracker, host, llm, settings, root, dry_run=dry_run)
     # Reconcile (C7) is not run here: it has its own scheduled job
     # (scripts.impact_reconcile), which also covers hand-overs a person made
     # and shadow mode. Running it in two places would let two concurrent
@@ -904,10 +1051,17 @@ def _run_mode(args, ap, settings, tracker, host, uncovered) -> int:
     from config.paths import PROJECT_ROOT
     from core.llm_client import LLMClient
     if args.scan:
-        for r in scan(tracker, host, LLMClient(temperature=0.0), settings, PROJECT_ROOT,
-                      uncovered=uncovered, dry_run=args.dry_run):
+        results = scan(tracker, host, LLMClient(temperature=0.0), settings, PROJECT_ROOT,
+                       uncovered=uncovered, dry_run=args.dry_run)
+        for r in results:
             print(r)
-        return 0
+        # A story the scan failed on turns the run red, so the pipeline health
+        # check sees repeated failures (a green run hid them).
+        bad = failed(results)
+        if bad:
+            print(f"Agent 0 failed on {len(bad)} story(ies): "
+                  + ", ".join(r["story"] for r in bad))
+        return 1 if bad else 0
     if args.story:
         from core.usage_ledger import IMPACT_ANALYST, story_usage
         with story_usage(args.story.upper(), IMPACT_ANALYST, jira=tracker, dry_run=args.dry_run):

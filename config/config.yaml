@@ -80,6 +80,9 @@ status_workflow:
 
 tracker:
   type: "jira"
+  # One tracker request may take this long before it fails; the client
+  # retries it with backoff. A hung connection no longer holds the job.
+  request_timeout_s: 60
 
   # Link types (Agent 0 design, A4). The agents never name a tracker link
   # type; they ask for a KIND and the adapter maps it here.
@@ -152,6 +155,25 @@ pipeline_health:
   schedule_window_hours: 24      # a scheduled workflow whose schedule asked for
   schedule_min_expected: 3       #   at least this many runs in the window, none started
   schedule_min_share: 0.25       # ... or fewer than this share of them started (0 = off)
+
+# Provider outages (core/llm_client.py): a 5xx, timeout or dropped connection
+# is retried with exponential backoff (0.5 s doubling, at most 8 s apart);
+# then the call goes once to the fallback model - LLM_MODEL_FALLBACK, else
+# LLM_MODEL, the first that differs from the client's own - and the comment
+# or pull request the run posts says so. Quota, credit, truncation and
+# input-cap errors never fall back.
+model_resilience:
+  max_retries: 5                 # about 15 s of retries per model
+  request_timeout_s: 600         # one request; a long code generation fits
+  fallback: true
+
+# A story a scheduled scan (Agents 0, 1, 2) fails on this many times in a row
+# is held with hold_label and one comment saying why; a person removes the
+# label to retry. Outages (model provider, network, HTTP 5xx) are not counted
+# and a success clears the count (core/scan_attempts.py). 0 switches it off.
+scan_retries:
+  max_failures: 3
+  hold_label: "ai-retry-hold"
 
 # Flaky tests (F-19): a test that failed and then passed when Agent 4 retried
 # it once counts as passed and is recorded on the pipeline health issue; its
@@ -816,6 +838,8 @@ agents:
       # Not an impact- label: it stays on the nightly drift maintenance story
       # for its whole life, so the next night's drift reuses that story.
       drift: "inventory-drift"
+      # A story whose context update failed: the next scan proposes it again.
+      context_retry: "context-update-retry"
     # The Impact Review is a standard sub-task with a Decision column; a
     # person sets the decisions and moves it to done_status.
     review:

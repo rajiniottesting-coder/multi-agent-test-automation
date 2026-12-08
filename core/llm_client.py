@@ -11,9 +11,16 @@ Configuration is via three environment variables:
     LLM_MODEL        — model identifier (e.g., gpt-4o, claude-opus-4-6)
 
 Retry Strategy:
-- The underlying httpx transport retries on transient errors.
+- The underlying transport retries transient errors (5xx, timeouts, dropped
+  connections) with exponential backoff: `model_resilience.max_retries`
+  times, each request bounded by `model_resilience.request_timeout_s`.
   We do NOT add another retry layer on top — that would multiply API
   calls and burn through quota.
+- When those retries are used up on a transient error, the call is sent ONCE
+  to the fallback model (`LLM_MODEL_FALLBACK`, else `LLM_MODEL`, whichever
+  differs from the client's own model) and the run says so in what it posts
+  (`fallback_note()`). Quota, credit, truncation and input-cap errors never
+  fall back: another model does not fix them.
 - For rate-limit (429) we fail FAST with a clear message instead of
   retrying, because quota retries don't help.
 
@@ -99,6 +106,89 @@ def _setting_value(dotted: str):
         return node
     except Exception:                                              # noqa: BLE001
         return None
+
+
+def _resilience() -> dict:
+    """The `model_resilience` block of config.yaml over its defaults."""
+    from core.ops_settings import section
+    return section("model_resilience")
+
+
+class ModelUnavailableError(RuntimeError):
+    """The model and its fallback both failed on transient provider errors
+    (5xx, timeout, dropped connection) after the transport's retries."""
+
+
+def _error_chain(exc: BaseException):
+    """exc, then its causes: a wrapper (langchain-openai re-raises a 503 as
+    its own subclass) still shows the provider's error."""
+    seen = set()
+    while exc is not None and id(exc) not in seen:
+        seen.add(id(exc))
+        yield exc
+        exc = exc.__cause__ or exc.__context__
+
+
+def is_transient_provider_error(exc: BaseException) -> bool:
+    """A provider outage, not a fault of the request: HTTP 5xx (529 overloaded
+    included), a timeout or a dropped connection. 4xx is never transient here:
+    the same request would be refused by any model."""
+    try:
+        import openai
+    except ImportError:                                            # pragma: no cover
+        return False
+    for e in _error_chain(exc):
+        if isinstance(e, openai.APIConnectionError):                # timeouts included
+            return True
+        status = getattr(e, "status_code", None)
+        if isinstance(e, openai.APIStatusError) and isinstance(status, int) and status >= 500:
+            return True
+    return False
+
+
+# Calls that ran on the fallback model since the last reset_usage(): a person
+# reading what the run posted is told which model wrote it.
+_FALLBACKS: list[dict] = []
+
+
+def fallbacks_used() -> list[dict]:
+    """[{"from", "to", "reason"}] for this story's calls that fell back."""
+    return list(_FALLBACKS)
+
+
+# Checks a run skipped because their model call failed (the coverage and the
+# step-fidelity audits fail open): the pull request says so, so a reviewer
+# does not read "no findings" where nothing was checked.
+_SKIPPED_CHECKS: list[tuple[str, str]] = []
+
+
+def note_skipped_check(check: str, reason: str) -> None:
+    """Record that `check` was not run for this story, and why."""
+    from core.redaction import redact
+    _SKIPPED_CHECKS.append((check, " ".join(redact(str(reason)).split())[:200]))
+
+
+def skipped_checks_note() -> str:
+    """A pull-request section listing this story's skipped checks; ""."""
+    if not _SKIPPED_CHECKS:
+        return ""
+    lines = "\n".join(f"- **{c}** - {r}" for c, r in dict.fromkeys(_SKIPPED_CHECKS))
+    return ("\n\n---\n## Checks not run\n\nThese checks could not run, so no finding "
+            "from them is not a clean result - review what they cover yourself:\n\n"
+            f"{lines}\n")
+
+
+def fallback_note() -> str:
+    """One Markdown line for a comment or pull request when a call of this
+    story ran on the fallback model; "" when none did."""
+    if not _FALLBACKS:
+        return ""
+    pairs = sorted({(f["from"], f["to"]) for f in _FALLBACKS})
+    models = "; ".join(f"`{a}` → `{b}`" for a, b in pairs)
+    reason = _FALLBACKS[-1]["reason"]
+    return (f"> ⚠️ **Model fallback:** {len(_FALLBACKS)} model call(s) ran on the fallback "
+            f"model because the main one was unavailable ({models}; last error: {reason}). "
+            "Review the result as usual; re-run on the main model if it falls short.")
 
 
 def _is_quota_error(exc: Exception) -> bool:
@@ -650,6 +740,8 @@ def reset_usage() -> None:
     """Reset accumulated usage. Call between stories in scan mode so each
     story's summary reflects only its own calls."""
     _tracker.reset()
+    _FALLBACKS.clear()
+    _SKIPPED_CHECKS.clear()
 
 
 def log_usage_summary(context: str) -> dict:
@@ -719,7 +811,7 @@ class LLMClient:
 
     def __init__(self, temperature: float = 0.2, max_output_tokens: int = DEFAULT_MAX_OUTPUT_TOKENS,
                  cap_setting: str | None = None, model: str | None = None,
-                 input_cap_setting: str | None = None):
+                 input_cap_setting: str | None = None, fallback: bool = True):
         """cap_setting: where a person raises max_output_tokens (a config.yaml
         key), named by the truncation message - else the code call is named.
         model: a model for this client only (a light call inside a run whose
@@ -727,7 +819,10 @@ class LLMClient:
         input_cap_setting: the config.yaml key holding this client's input
         cap (X10); every prompt over it is refused before it is sent. None:
         no input cap (every client but Agents 1 and 2; Agent 3 caps and
-        splits its review itself)."""
+        splits its review itself).
+        fallback: False for a call that must reach this very model (the
+        pipeline health probe); otherwise a transient provider failure is
+        sent once to the fallback model."""
         model_name = (model or "").strip() or os.getenv("LLM_MODEL", "claude-opus-4-8")
         self.model_name = model_name
         # Retained so a truncation message can quote the cap it breached.
@@ -740,6 +835,7 @@ class LLMClient:
                 self.max_input_tokens = int(value) if value is not None else DEFAULT_MAX_INPUT_TOKENS
             except (TypeError, ValueError):
                 self.max_input_tokens = DEFAULT_MAX_INPUT_TOKENS
+        self.allow_fallback = fallback
         api_key = os.getenv("OPENAI_API_KEY")
         api_base = os.getenv("OPENAI_API_BASE")
         # temperature=0 → deterministic; small temp adds slight creativity
@@ -749,6 +845,7 @@ class LLMClient:
             max_tokens=max_output_tokens,
             api_key=api_key,
             base_url=api_base,
+            **self._transport_options(),
         )
         logger.info(
             f"LLM initialized: {model_name} (temp={temperature}, max_tokens={max_output_tokens})"
@@ -768,21 +865,77 @@ class LLMClient:
         try:
             return callable_fn(*args, **kwargs)
         except Exception as e:
-            if _is_credit_refusal(e):
-                raise spend_budget.BudgetExceeded(spend_budget.PROVIDER, (
-                    f"The model provider refuses calls for model '{self.model_name}': the "
-                    "key's own credit or budget is used up. No model call can run until a "
-                    "person raises it with the provider (budget.per_day_usd is a different "
-                    f"limit and does not help). Original error: {e}")) from e
-            if _is_quota_error(e):
-                raise QuotaExhaustedError(
-                    f"LLM API rate limit / quota exhausted for model '{self.model_name}'. "
-                    f"Options: (1) wait for rate limit reset, "
-                    f"(2) switch LLM_MODEL in .env to a different model, "
-                    f"(3) check your API plan limits with your provider. "
-                    f"Original error: {e}"
-                ) from e
-            raise  # Non-quota error, propagate as-is
+            self._raise_known(e, self.model_name)
+            if not is_transient_provider_error(e):
+                raise  # Not a provider outage: propagate as-is
+            alt = self.fallback_model_name()
+            if not alt:
+                raise
+            return self._call_fallback(callable_fn, alt, e, *args, **kwargs)
+
+    @staticmethod
+    def _transport_options() -> dict:
+        """Retries with backoff and a bound on each request, from config."""
+        s = _resilience()
+        return {"max_retries": max(0, int(s["max_retries"])),
+                "timeout": float(s["request_timeout_s"])}
+
+    def fallback_model_name(self) -> str | None:
+        """The model a transient failure falls back to: LLM_MODEL_FALLBACK,
+        else LLM_MODEL - the first that differs from this client's model.
+        None when switched off or no other model is configured."""
+        if not getattr(self, "allow_fallback", True) or not _resilience()["fallback"]:
+            return None
+        for candidate in (os.getenv("LLM_MODEL_FALLBACK"), os.getenv("LLM_MODEL")):
+            name = (candidate or "").strip()
+            if name and name != getattr(self, "model_name", None):
+                return name
+        return None
+
+    def _raise_known(self, e: Exception, model: str) -> None:
+        """Credit and quota refusals become their own errors; else returns."""
+        from core import spend_budget
+        if _is_credit_refusal(e):
+            raise spend_budget.BudgetExceeded(spend_budget.PROVIDER, (
+                f"The model provider refuses calls for model '{model}': the "
+                "key's own credit or budget is used up. No model call can run until a "
+                "person raises it with the provider (budget.per_day_usd is a different "
+                f"limit and does not help). Original error: {e}")) from e
+        if _is_quota_error(e) and not is_transient_provider_error(e):
+            raise QuotaExhaustedError(
+                f"LLM API rate limit / quota exhausted for model '{model}'. "
+                f"Options: (1) wait for rate limit reset, "
+                f"(2) switch LLM_MODEL in .env to a different model, "
+                f"(3) check your API plan limits with your provider. "
+                f"Original error: {e}"
+            ) from e
+
+    def _call_fallback(self, callable_fn, alt: str, primary_error: Exception, *args, **kwargs):
+        """The same call once more on `alt`, with the same settings."""
+        primary = getattr(callable_fn, "__self__", None)
+        if primary is None or not hasattr(primary, "model_copy"):
+            raise primary_error
+        from core.redaction import redact
+        reason = redact(f"{type(primary_error).__name__}: {str(primary_error)[:160]}")
+        logger.warning("=" * 66)
+        logger.warning("MODEL FALLBACK: %s unavailable after %s retries (%s) - the call is "
+                       "sent once to %s.", self.model_name, _resilience()["max_retries"],
+                       reason, alt)
+        logger.warning("=" * 66)
+        alt_llm = primary.model_copy(update={"model_name": alt})
+        try:
+            response = getattr(alt_llm, callable_fn.__name__)(*args, **kwargs)
+        except Exception as e2:
+            self._raise_known(e2, alt)
+            if is_transient_provider_error(e2):
+                raise ModelUnavailableError(
+                    f"The model provider is unavailable: '{self.model_name}' and its fallback "
+                    f"'{alt}' both failed after {_resilience()['max_retries']} retries each "
+                    f"({reason}; fallback: {type(e2).__name__}: {str(e2)[:160]}). Nothing is "
+                    "wrong with the story: the next run tries again.") from e2
+            raise
+        _FALLBACKS.append({"from": self.model_name, "to": alt, "reason": reason})
+        return response
 
     def _check_input_size(self, messages) -> None:
         """Raise PromptTooLargeError for a prompt over this client's cap."""
@@ -960,6 +1113,7 @@ class LLMClient:
                 max_tokens=cap,
                 api_key=os.getenv("OPENAI_API_KEY"),
                 base_url=os.getenv("OPENAI_API_BASE"),
+                **self._transport_options(),
             )
             logger.info(
                 f"Code generation LLM ready: {self.model_name} "
