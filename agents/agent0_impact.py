@@ -1034,6 +1034,8 @@ def main(argv=None) -> int:
                     help="--scan / --story: a check_inventory_staleness --compare report. "
                          "Used only when uncovered_hint is on and the report is fresh.")
     args = ap.parse_args(argv)
+    from core.config_schema import enforce
+    enforce()            # a misspelt or mistyped key in config.yaml stops the run here (P0-6)
 
     settings = impact_settings()
     if args.force and not args.story:

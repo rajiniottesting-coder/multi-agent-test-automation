@@ -1294,6 +1294,16 @@ For ad-hoc human branches without a key (e.g., `feature/foo`): Agent 5 detects t
 
 ## Configuration
 
+**config.yaml is checked against the framework's schema** (`config/config.schema.yaml`,
+`core/config_schema.py`). Every agent checks it at start: a key of the wrong
+type (`per_story_usd: "8"`) or a misspelt one (`enabeld:` - "did you mean
+'enabled'?") stops the run with every problem listed; a key the framework never
+reads is logged as a warning and ignored. `null` means "use the default".
+`python -m scripts.onboarding_check` reports the same without running an agent.
+A map keyed by data (`components.aliases`, `status_workflow.on_label`,
+`defects.trace_owners`, ...) accepts any key. Adding a setting to the code means
+adding its key to the schema: the unit suite fails otherwise.
+
 ### Environment variables (`.env`)
 
 | Variable | Required | Used by | Notes |

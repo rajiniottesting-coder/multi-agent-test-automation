@@ -355,7 +355,7 @@ Agent 0 needs two things from the new application before it can trace a change
 to tests: `components` on every inventory page, and a `# JIRA:` marker above every
 scenario (`python -m scripts.backfill_markers` adds missing ones). Then:
 
-1. `python -m scripts.onboarding_check` — readiness: layout, inventory, markers, adapters
+1. `python -m scripts.onboarding_check` — readiness: config.yaml against the framework's schema (a misspelt or mistyped key fails), layout, inventory, markers, adapters
 2. `enabled: true`, `shadow_mode: true` — reports only, scored by Agent 5
 3. `shadow_mode: false` once the shadow reports are trusted — Impact Reviews go live
 

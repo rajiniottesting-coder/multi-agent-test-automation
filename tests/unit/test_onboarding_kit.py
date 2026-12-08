@@ -352,3 +352,80 @@ def test_an_app_config_that_cannot_be_read_falls_back(synthetic_app, monkeypatch
 
     monkeypatch.setattr(Path, "read_text", failing)
     assert onboarding.configured_adapters(synthetic_app) == ("deploy-tracker", "deploy-host")
+
+
+# ── config.yaml against the framework's schema (P0-6) ────────────────────
+
+def test_the_shipped_config_and_every_code_default_match_the_schema():
+    """The schema names every key config.yaml holds and every code default:
+    a setting added to the code without its key here fails this test."""
+    from core import config_schema, impact_settings, ops_settings, test_selection
+    assert config_schema.check_file() == []
+    schema = config_schema.load_schema()
+
+    def missing(defaults, spec, path):
+        out = []
+        for key, value in defaults.items():
+            sub = spec.get(key, spec.get("*")) if isinstance(spec, dict) else None
+            if sub is None:
+                out.append(f"{path}.{key}")
+            elif isinstance(value, dict) and isinstance(sub, dict):
+                out += missing(value, sub, f"{path}.{key}")
+        return out
+    gaps = missing(ops_settings.DEFAULTS, schema, "")
+    gaps += missing(impact_settings.DEFAULTS, schema["agents"]["agent0_impact"],
+                    "agents.agent0_impact")
+    gaps += missing(test_selection.DEFAULTS, schema["agents"]["agent4_runner"]["pr_selection"],
+                    "agents.agent4_runner.pr_selection")
+    assert gaps == [], f"add to config/config.schema.yaml: {gaps}"
+
+
+def test_a_misspelt_or_mistyped_key_is_an_error_and_an_unread_one_a_warning():
+    from core.config_schema import ERROR, WARNING, problems
+    schema = {"budget": {"enabled": "bool", "per_story_usd": "number",
+                         "estimates_usd": {"*": "number"}},
+              "components": {"aliases": {"*": "list|str"}}}
+    config = {"budget": {"enabeld": True,                      # typo -> error
+                         "per_story_usd": "8",                 # string -> error
+                         "estimates_usd": {"step_a": 1.5, "step_b": "x"},
+                         "colour_of_the_sky": "blue"},         # unread -> warning
+              "components": {"aliases": {"Any Name": ["x"], "Other": "y"}},
+              "unknown_block_zz": {"k": 1}}
+    found = {(p.path, p.severity) for p in problems(config, schema)}
+    assert ("budget.enabeld", ERROR) in found
+    assert ("budget.per_story_usd", ERROR) in found
+    assert ("budget.estimates_usd.step_b", ERROR) in found
+    assert ("budget.estimates_usd.step_a", ERROR) not in found
+    assert ("budget.colour_of_the_sky", WARNING) in found
+    assert ("unknown_block_zz", WARNING) in found
+    assert not [p for p in found if p[0].startswith("components")], "data keys accepted"
+    msg = [p.message for p in problems(config, schema) if p.path == "budget.enabeld"][0]
+    assert "did you mean 'enabled'" in msg
+    assert problems({"budget": {"enabled": None, "per_story_usd": None}}, schema) == [], \
+        "null means: use the default"
+
+
+def test_a_key_the_code_reads_is_accepted_and_an_error_stops_the_agent(tmp_path):
+    """A setting the code reads with a default but the schema does not list
+    yet is not reported; an ERROR stops the run with every problem listed,
+    and the onboarding check FAILs on it."""
+    from core import config_schema
+    assert config_schema.problems({"budget": {"timezone": "UTC"}},
+                                  {"budget": {"enabled": "bool"}}) == []
+    (tmp_path / "config").mkdir()
+    bad = tmp_path / "config" / "config.yaml"
+    bad.write_text("budget:\n  per_story_usd: eight\n  enabeld: true\n", encoding="utf-8")
+    with pytest.raises(config_schema.ConfigError) as e:
+        config_schema.enforce(bad)
+    assert "budget.per_story_usd" in str(e.value) and "budget.enabeld" in str(e.value)
+    checks = onboarding.config_checks(tmp_path)
+    assert {c.status for c in checks} == {onboarding.FAIL}
+    assert config_schema.enforce() == [], "the shipped config passes"
+
+
+def test_every_agent_checks_the_config_at_start():
+    for name in ("agent0_impact", "agent1_analyst", "agent1_coverage", "agent2_coder",
+                 "agent2_review_fix", "agent3_reviewer", "agent5_reporter"):
+        src = (Path(__file__).resolve().parents[2] / "agents" / f"{name}.py").read_text()
+        main = src[src.index("\ndef main("):]
+        assert "enforce()" in main.split("\ndef ", 2)[1], name
