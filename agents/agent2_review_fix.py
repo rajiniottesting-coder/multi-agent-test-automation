@@ -817,6 +817,8 @@ def main(argv=None) -> int:
     who.add_argument("--comment-id", type=int, help="a `/fix` conversation comment")
     ap.add_argument("--dry-run", action="store_true", help="decide and generate, print the writes, make none")
     args = ap.parse_args(argv)
+    from core.config_schema import enforce
+    enforce()            # a misspelt or mistyped key in config.yaml stops the run here (P0-6)
     try:
         result = run(pr_number=args.pr, review_id=args.review_id,
                      comment_id=args.comment_id,

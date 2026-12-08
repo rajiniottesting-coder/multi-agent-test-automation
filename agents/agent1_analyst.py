@@ -724,6 +724,8 @@ def main():
         ),
     )
     args = parser.parse_args()
+    from core.config_schema import enforce
+    enforce()            # a misspelt or mistyped key in config.yaml stops the run here (P0-6)
 
     # Fast-fail on missing config
     validate_required_env(REQUIRED_JIRA_ENV_VARS + REQUIRED_LLM_ENV_VARS)

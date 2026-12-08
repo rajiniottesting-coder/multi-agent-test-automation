@@ -93,6 +93,23 @@ def adapter_check(kind: str, name: str, proto: type, registered: list[str],
 # Graph, layout, inventory, markers (3, 4, 5)
 # ─────────────────────────────────────────────────────────────
 
+def config_checks(root: Path) -> list[Check]:
+    """config/config.yaml against the framework's schema (core/config_schema):
+    a mistyped or misspelt key FAILs, a key the framework never reads WARNs."""
+    from core.config_schema import ERROR, check_file
+    path = root / "config" / "config.yaml"
+    if not path.is_file():
+        return [Check("config: schema", WARN, "no config/config.yaml",
+                      "Copy the framework's config/config.yaml and edit it.")]
+    found = check_file(path)
+    if not found:
+        return [Check("config: schema", OK, "every key known and of its type")]
+    return [Check(f"config: {p.path}", FAIL if p.severity == ERROR else WARN, p.message,
+                  "Fix the key (config/config.schema.yaml lists every setting and its type)."
+                  if p.severity == ERROR else "Remove it, or check its spelling.")
+            for p in found]
+
+
 def layout_checks(root: Path) -> list[Check]:
     out = []
     for rel in REQUIRED_LAYOUT:
@@ -307,6 +324,7 @@ def run_checks(root: Path | str, *, language: str = "python-pytest-bdd",
         adapter_check("repo host", repo_host.strip().lower(), RepoHost,
                       hosts.registered_types(), hosts.get_repo_host),
     ]
+    checks += config_checks(root)
     checks += layout_checks(root)
     try:
         inventory = _load_inventory(root, inventory_file)
