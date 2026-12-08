@@ -68,7 +68,8 @@ def main(argv=None) -> int:
     args = ap.parse_args(argv)
     try:
         from dotenv import load_dotenv
-        load_dotenv()
+        from config.paths import ENV_FILE       # the project's .env (QA_PROJECT_ROOT)
+        load_dotenv(ENV_FILE)
     except Exception:                                              # noqa: BLE001
         pass
     from core import spend_budget

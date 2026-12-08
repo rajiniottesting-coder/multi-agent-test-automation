@@ -57,7 +57,7 @@ from config import (
     REQUIRED_LLM_ENV_VARS,
     validate_required_env,
 )
-from config.paths import PROMPTS_DIR, CONFIG_YAML
+from config.paths import APP_CONTEXT_DIR, PROMPTS_DIR, CONFIG_YAML
 
 logging.basicConfig(
     level=logging.INFO,
@@ -96,10 +96,10 @@ def load_app_context_block(components: list[str] | None = None) -> str:
 
     Returns an empty string if no context is found at all.
     """
-    folder = PROMPTS_DIR / "app_context"
+    folder = APP_CONTEXT_DIR            # the project's notes (QA_PROJECT_ROOT)
 
     if not folder.is_dir():
-        path = PROMPTS_DIR / "app_context.md"
+        path = folder.parent / "app_context.md"
         if not path.exists():
             logger.warning(
                 "prompts/app_context.md not found — Agent 1 will run with the "

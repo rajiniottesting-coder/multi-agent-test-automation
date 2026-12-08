@@ -29,7 +29,8 @@ logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
 
 def main(argv=None) -> int:
     from dotenv import load_dotenv
-    load_dotenv()
+    from config.paths import ENV_FILE       # the project's .env (QA_PROJECT_ROOT)
+    load_dotenv(ENV_FILE)
     from core.impact_reconcile import reconcile_all, reconcile_one
     from core.impact_settings import impact_settings
     from integrations.repo_host import get_repo_host

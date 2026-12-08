@@ -319,7 +319,8 @@ def cmd_apply(args) -> int:
 
 def main(argv=None) -> int:
     from dotenv import load_dotenv
-    load_dotenv()
+    from config.paths import ENV_FILE       # the project's .env (QA_PROJECT_ROOT)
+    load_dotenv(ENV_FILE)
     ap = argparse.ArgumentParser(description="Backfill # JIRA: markers on unmarked scenarios.")
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("propose", help="write a proposals file; changes nothing")

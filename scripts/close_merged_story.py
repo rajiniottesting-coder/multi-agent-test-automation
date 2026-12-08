@@ -114,7 +114,8 @@ def _is_the_story_s_code(pr_number: int, story_key: str, tracker) -> bool:
         print(f"::notice::Could not read pull request #{pr_number} or {story_key}'s test "
               f"cases ({e}); the story is not moved.")
         return False
-    root = Path(__file__).resolve().parent.parent
+    from config.paths import PROJECT_ROOT
+    root = PROJECT_ROOT                  # QA_PROJECT_ROOT, else this repository
     return changes_story_scenarios(
         files, story_key, cases, read=lambda p: (root / p).read_text(encoding="utf-8"))
 

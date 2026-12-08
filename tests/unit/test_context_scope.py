@@ -71,7 +71,7 @@ def test_select_note_modules(repo, components, expected):
 
 def test_agent1_and_the_context_update_read_the_same_modules(repo, monkeypatch):
     import agents.agent1_analyst as a1
-    monkeypatch.setattr(a1, "PROMPTS_DIR", repo / "prompts")
+    monkeypatch.setattr(a1, "APP_CONTEXT_DIR", repo / "prompts" / "app_context")
     block = a1.load_app_context_block(["Basket"])
     offered, _ = cu.scoped_sources(_sources(repo), ["Basket"], repo)
     for name, text in MODULES.items():
