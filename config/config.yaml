@@ -163,8 +163,8 @@ pipeline_health:
 # or pull request the run posts says so. Quota, credit, truncation and
 # input-cap errors never fall back.
 model_resilience:
-  max_retries: 5                 # about 15 s of retries per model
-  request_timeout_s: 600         # one request; a long code generation fits
+  max_retries: 1                 # VALIDATION ONLY (E302): a request cut at 9 s,
+  request_timeout_s: 9           # under the main model's ~13 s for this review
   fallback: true
 
 # A story a scheduled scan (Agents 0, 1, 2) fails on this many times in a row
