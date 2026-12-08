@@ -407,3 +407,16 @@ def test_an_uncached_run_is_unaffected(monkeypatch):
     t = _priced_tracker(monkeypatch)
     t.add(10_000, 0)
     assert t.input_cost_usd() == (10_000 / 1_000_000) * 15.0
+
+def test_the_answer_is_the_longest_whole_json_object_not_a_brace_slice():
+    """8 Dec 2026, Agent 3 on #610: the reply quoted code with braces before
+    its JSON (`f"{block}"`, `{sorted(missing)}`); the slice from the first
+    "{" to the last "}" began inside the quote, and the review failed twice."""
+    from core.llm_client import _extract_json_object
+    answer = '{"verdict": "approve", "findings": [{"a": 1}]}'
+    assert _extract_json_object(
+        f'Looking at f"{{block}}" and {{sorted(missing)}}:\n{answer}\nThen {{x}}') == answer
+    assert _extract_json_object(f"```json\n{answer}\n```") == answer
+    assert _extract_json_object('a {"tiny": 1} b {"verdict": "x", "summary": "longer"}') == \
+        '{"verdict": "x", "summary": "longer"}'
+    assert _extract_json_object("no json {here") == "no json {here"
