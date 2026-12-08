@@ -60,10 +60,20 @@ def test_the_audit_reads_implied_checks_and_its_note_asks_for_a_look_first():
 def test_the_audit_never_stops_the_run():
     from agents import agent2_coverage as cov
 
+    from core import llm_client
+
     class Down:
         def invoke_structured(self, **k):
             raise RuntimeError("model down")
+    llm_client.reset_usage()
     assert cov.audit_partial(Down(), _batch_with_marked_scenario(), [{"key": "AB-1"}], "r") == []
+    # G10: never stops the run, but the pull request says it was not run - a
+    # reviewer must not read "no gaps" where nothing was checked.
+    section = llm_client.skipped_checks_note()
+    assert "## Checks not run" in section and "**Coverage audit** - RuntimeError: model down" \
+        in section
+    llm_client.reset_usage()
+    assert llm_client.skipped_checks_note() == ""
     called = []
 
     class Never:
@@ -85,3 +95,6 @@ def test_agent2_runs_the_audit_after_the_gate_and_before_the_pull_request():
     assert src.index("_validate_generated_files(generated_files") < src.index("audit_partial(") \
         < src.index("pr_body_with_footer += agent2_coverage.pr_section")
     assert (a2.PROMPTS_DIR / "agent2_coverage_audit.md").is_file()
+    # G10: both pull requests (create and update) carry the run notes
+    assert src.count("_run_notes_section()") == 1
+    assert "body=pr_body + _run_notes_section()" in inspect.getsource(a2)
