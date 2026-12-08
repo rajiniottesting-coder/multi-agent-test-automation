@@ -82,6 +82,24 @@ def redact(text: str, env=None) -> str:
     return _EMAIL.sub(MARK, text)
 
 
+def secrets_removed(text: str, env=None) -> str:
+    """`text` with credential VALUES removed - for what is sent to the model
+    gateway, not posted for people: every SECRET_ENV value, a private key
+    block, a token-shaped string. Emails and other test data stay: a prompt
+    carries the application's test data on purpose (core.md), and a changed
+    prompt would change what is generated. Unchanged text is returned as is,
+    so a cached prompt prefix keeps its bytes."""
+    env = os.environ if env is None else env
+    text = str(text or "")
+    out = text
+    values = sorted({(env.get(name) or "").strip() for name in SECRET_ENV}, key=len, reverse=True)
+    for value in values:
+        if len(value) >= 8:
+            out = out.replace(value, MARK)
+    out = _TOKEN.sub(MARK, _PEM.sub(MARK, out))
+    return text if out == text else out
+
+
 def error_text(error, limit: int = 300) -> str:
     """`<Type>: <message>` for a person, redacted: an HTTP error's status and
     the server's own text when the error carries them (`status_code`, `text`),

@@ -82,7 +82,7 @@ These files contain zero project-specific knowledge. Reuse as-is:
 
 ### Infrastructure
 - `.github/workflows/*.yml` — all eleven workflows
-- `requirements.txt`
+- `requirements.txt` and `requirements.lock` (compiled from it with hashes; SECURITY.md)
 - `pytest.ini`
 - `config/__init__.py`, `config/paths.py`
 

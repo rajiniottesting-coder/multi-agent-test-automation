@@ -622,6 +622,32 @@ def _prompt_cache_enabled() -> bool:
         not in _CACHE_DISABLED_VALUES
 
 
+def _without_secrets(messages):
+    """The messages with every credential value removed from their text
+    (core.redaction.secrets_removed); a message nothing was removed from is
+    passed on as the same object."""
+    from core.redaction import secrets_removed
+    out = []
+    for m in messages:
+        content = getattr(m, "content", None)
+        if isinstance(content, str):
+            clean = secrets_removed(content)
+        elif isinstance(content, list):
+            clean = [({**b, "text": secrets_removed(b["text"])}
+                      if isinstance(b, dict) and isinstance(b.get("text"), str) else b)
+                     for b in content]
+            clean = content if clean == content else clean
+        else:
+            out.append(m)
+            continue
+        out.append(m if clean is content else m.model_copy(update={"content": clean}))
+    removed = sum(a is not b for a, b in zip(out, messages))
+    if removed:
+        logger.warning("A credential or token-shaped string was removed from %d message(s) "
+                       "before the model call (core.redaction.secrets_removed).", removed)
+    return out
+
+
 def _system_message(system_prompt: str, cache_prefix: bool):
     """Build the SystemMessage, with a cache breakpoint when asked for.
 
@@ -859,6 +885,10 @@ class LLMClient:
         BEFORE the call is made, and nothing is spent. So is the input cap
         (X10), for a client that has one."""
         from core import spend_budget
+        if args and isinstance(args[0], (list, tuple)):
+            # No credential value reaches the model gateway, whatever a story,
+            # a test case, an error or a page quoted (SECURITY.md).
+            args = (_without_secrets(args[0]),) + tuple(args[1:])
         if self.max_input_tokens and args and isinstance(args[0], (list, tuple)):
             self._check_input_size(args[0])
         spend_budget.check_before_call()
