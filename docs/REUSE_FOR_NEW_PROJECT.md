@@ -13,6 +13,16 @@
 Porting to a new tool means adding ONE file under `integrations/` and changing
 one line in `config/config.yaml`. Nothing in `agents/` changes.
 
+## Where the new application's project lives
+
+| Where | How | When |
+|---|---|---|
+| Its own repository | Start from `templates/client/` (its README): the project's files only, a framework release checked out at `.qa-framework/` on `PYTHONPATH`, `QA_PROJECT_ROOT` at the project, the runtime files synced by `scripts/client_sync.py`, its browser tests in `.github/workflows/qa-tests.yml` | The application's team owns its tests and takes framework releases on its own schedule ([UPGRADING.md](./UPGRADING.md)) |
+| A folder of this repository (`examples/<app>/`) | The workflows set `QA_PROJECT_ROOT`/`QA_PROJECT_PATH` to the folder; its stories carry its own label | Several applications share one framework checkout and its agent workflows |
+| This repository's root | Replace this project's files (the changes below) | One application at a time |
+
+The changes below are the same in all three; make them in the project's files.
+
 > **Verification status (22 Oct 2026):** the full unit suite
 > passes (~3,000 offline tests). Deployed: v17/v18 prompt hardening, orphan
 > cleanup (`ai-update` AND `ai-regenerate`), dynamic sprint scoping
