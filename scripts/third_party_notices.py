@@ -37,8 +37,8 @@ def _licence(meta) -> str:
     if expression:
         return expression
     classifiers = [c.split("::")[-1].strip() for c in meta.get_all("Classifier") or []
-                   if c.startswith("License ::") and "OSI Approved ::" in c or
-                   c.startswith("License ::") and c.count("::") >= 2]
+                   if c.startswith("License ::")
+                   and ("OSI Approved ::" in c or c.count("::") >= 2)]
     if classifiers:
         return "; ".join(dict.fromkeys(classifiers))
     text = (meta.get("License") or "").strip()
