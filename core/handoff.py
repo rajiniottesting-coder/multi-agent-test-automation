@@ -58,6 +58,14 @@ def waiting(tracker, agent_key: str, config: dict | None = None, limit: int = 1)
     return found
 
 
+def project_inputs() -> dict:
+    """The `project` input of a workflow started for this run's project: its
+    folder (examples/<app>, scripts/qa_project.py), none for the root
+    project - so the next agent runs on the same project."""
+    from config.paths import PROJECT_PATH_IN_REPO
+    return {"project": PROJECT_PATH_IN_REPO} if PROJECT_PATH_IN_REPO else {}
+
+
 def parse_chain(raw) -> int:
     """The `chain` input as given: a schedule or a person gives none (0)."""
     try:
@@ -142,7 +150,7 @@ def start(tracker, host, agent_key: str, previous_chain=0, settings: dict | None
     if dispatch is None:
         return {**out, "error": True, "why": "the repo host cannot start a workflow"}
     try:
-        dispatch(workflow, "main", {"chain": str(chain)})
+        dispatch(workflow, "main", {"chain": str(chain), **project_inputs()})
     except Exception as e:                                         # noqa: BLE001
         return {**out, "error": True, "why": f"{workflow} not started ({type(e).__name__}: {e})"}
     return {**out, "started": True, "why": f"started {workflow} (run {chain} in a row)"}

@@ -199,6 +199,16 @@ jobs:
           # would slow every run for no benefit.
           fetch-depth: 2
 
+      - name: Select the project (scripts/qa_project.py)
+        # A pull request whose files are all in one project folder
+        # (examples/<app>) is that project's: its tests run there, with its
+        # config. Anything else - and every push, schedule and manual run - is
+        # this repository's own project, exactly as before.
+        uses: ./.github/actions/qa-project
+        with:
+          pr-number: ${{ github.event.pull_request.number }}
+          token: ${{ github.token }}
+
       # ── DID THIS PUSH TOUCH THE APP INVENTORY? ────────────────────
       # Page objects hold no selectors: they call self.sel("key") and BasePage
       # reads app_inventory/<app>.json AT RUNTIME. Editing the inventory
@@ -299,6 +309,10 @@ jobs:
           fi
           echo "changed files:"
           while IFS= read -r f; do echo "    $f"; done <<< "$FILES"
+          # Paths as the project sees them (QA_PROJECT_PATH stripped; files
+          # outside the project dropped) - scripts/qa_project.py.
+          to_project() { if [ -n "${QA_PROJECT_PATH:-}" ]; then sed -n "s#^$QA_PROJECT_PATH/##p"; else cat; fi; }
+          FILES=$(printf '%s\n' "$FILES" | to_project)
           if ! VERDICT=$(printf '%s\n' "$FILES" | python3 core/test_runtime.py); then
             echo "the runtime rule failed; running the E2E to be safe"
             VERDICT=true
@@ -334,14 +348,18 @@ jobs:
       # test-code file is checked.
       - name: Refuse unsafe test code before the browser run
         id: safety
+        working-directory: ${{ env.QA_DIR || '.' }}
         if: github.event_name == 'pull_request' && steps.pr_changes.outputs.e2e != 'false'
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           REPO: ${{ github.repository }}
         run: |
+          # Paths as the project sees them (QA_PROJECT_PATH stripped; files
+          # outside the project dropped) - scripts/qa_project.py.
+          to_project() { if [ -n "${QA_PROJECT_PATH:-}" ]; then sed -n "s#^$QA_PROJECT_PATH/##p"; else cat; fi; }
           if FILES=$(gh api "repos/$REPO/pulls/$PR_NUMBER/files" --paginate --jq '.[] | select(.status != "removed") | .filename'); then
-            printf '%s\n' "$FILES" | python -m scripts.check_code_safety --stdin
+            printf '%s\n' "$FILES" | to_project | python -m scripts.check_code_safety --stdin
           else
             echo "could not list the pull request's files - checking every test-code file"
             python -m scripts.check_code_safety --all
@@ -357,6 +375,7 @@ jobs:
       # (reports/selection.json), so Agent 3 knows what a green run ran.
       - name: Choose the tests for this pull request
         id: select
+        working-directory: ${{ env.QA_DIR || '.' }}
         if: github.event_name == 'pull_request' && steps.pr_changes.outputs.e2e != 'false'
         continue-on-error: true
         env:
@@ -365,9 +384,13 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           mkdir -p reports
-          if ! gh api "repos/$REPO/pulls/$PR_NUMBER/files" --paginate --jq '.[].filename' > "$RUNNER_TEMP/changed.txt"; then
-            : > "$RUNNER_TEMP/changed.txt"
+          # Paths as the project sees them (QA_PROJECT_PATH stripped; files
+          # outside the project dropped) - scripts/qa_project.py.
+          to_project() { if [ -n "${QA_PROJECT_PATH:-}" ]; then sed -n "s#^$QA_PROJECT_PATH/##p"; else cat; fi; }
+          if ! gh api "repos/$REPO/pulls/$PR_NUMBER/files" --paginate --jq '.[].filename' > "$RUNNER_TEMP/changed.repo.txt"; then
+            : > "$RUNNER_TEMP/changed.repo.txt"
           fi
+          to_project < "$RUNNER_TEMP/changed.repo.txt" > "$RUNNER_TEMP/changed.txt"
           # Read now, not from the event: adding the label and re-running the
           # job must see it.
           LABELS=$(gh api "repos/$REPO/issues/$PR_NUMBER/labels" --jq '[.[].name] | join(",")' || true)
@@ -432,6 +455,10 @@ jobs:
         env:
           UNIT_TESTS_NO_SKIPS: "1"
           UNIT_TESTS_BROWSER: ${{ steps.browser.outcome == 'success' }}
+          # The framework's own suite is this repository's root project's,
+          # whichever project the pull request is for (scripts/qa_project.py).
+          QA_PROJECT_ROOT: ${{ github.workspace }}
+          QA_PROJECT_PATH: ""
         #
         # `-n auto`: one worker per CPU (pytest-xdist). The tests share no
         # state between them, and the no-skip gate reads every worker's
@@ -492,6 +519,7 @@ jobs:
 
       - name: Run app tests (generated E2E)
         id: e2e
+        working-directory: ${{ env.QA_DIR || '.' }}
         # Runs only on a complete setup: `steps.browser.outcome == 'success'`
         # (the browser install has no always(), so its success means the
         # dependencies installed and nothing before it failed), and on a pull
@@ -555,6 +583,7 @@ jobs:
         # re-run attempt has no <failure> - Agent 5, the run summary and Agent 3
         # would count it as a pass. Never fails the job.
         if: always() && (github.event_name != 'push' || steps.changes.outputs.inventory != 'false') && steps.pr_changes.outputs.e2e != 'false'
+        working-directory: ${{ env.QA_DIR || '.' }}
         run: python -m scripts.collapse_junit_reruns reports/junit.xml
 
       - name: Check the application is up
@@ -570,6 +599,7 @@ jobs:
         # Up, or the check could not run (`unknown`): the retry runs as before.
         # Never fails the job; the report goes into the artifact.
         id: probe
+        working-directory: ${{ env.QA_DIR || '.' }}
         if: always() && (github.event_name != 'push' || steps.changes.outputs.inventory != 'false') && steps.pr_changes.outputs.e2e != 'false' && steps.e2e.outputs.exit_code == '1'
         continue-on-error: true
         run: python -m scripts.app_probe --report reports/app_probe.json
@@ -586,6 +616,7 @@ jobs:
         # outage: the application check above answers that. A failure past the
         # cap is never raised as a defect; one health alert lists it.
         id: retry
+        working-directory: ${{ env.QA_DIR || '.' }}
         if: always() && (github.event_name != 'push' || steps.changes.outputs.inventory != 'false') && steps.pr_changes.outputs.e2e != 'false' && steps.e2e.outputs.exit_code == '1' && steps.probe.outputs.available != 'false' && steps.browser.outcome == 'success' && (github.event_name != 'pull_request' || steps.safety.outcome == 'success')
         env:
           APP_PASSWORD: ${{ secrets.APP_PASSWORD }}
@@ -614,6 +645,7 @@ jobs:
         # Agent 5, Agent 3 and the defect triage read one answer (F-7, F-19).
         # Never fails the job.
         if: always() && (github.event_name != 'push' || steps.changes.outputs.inventory != 'false') && steps.pr_changes.outputs.e2e != 'false'
+        working-directory: ${{ env.QA_DIR || '.' }}
         run: python -m scripts.finalise_junit reports/junit.xml --retry reports/junit-retry.xml --app-probe reports/app_probe.json
 
       # ── Allure ────────────────────────────────────────────────────────
@@ -1055,6 +1087,7 @@ jobs:
           JIRA_EMAIL: ${{ secrets.JIRA_EMAIL }}
           JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
           JIRA_PROJECT_KEY: ${{ vars.JIRA_PROJECT_KEY }}
+        working-directory: ${{ env.QA_DIR || '.' }}
         run: python -m scripts.finalise_junit --verdict reports/junit.xml --exit-code "${{ steps.e2e.outputs.exit_code }}" --expected-failures
 
   # ─────────────────────────────────────────────────────────────
@@ -1099,6 +1132,12 @@ jobs:
           python -m pip install --upgrade pip
           pip install --require-hashes -r requirements.lock
 
+      - name: Select the project (scripts/qa_project.py)
+        uses: ./.github/actions/qa-project
+        with:
+          pr-number: ${{ github.event.pull_request.number }}
+          token: ${{ github.token }}
+
       - name: Download test reports from test job
         # The `test` job uploaded reports/ as an artifact. We download it
         # here so Agent 5 can parse junit.xml. Same workflow run, so no
@@ -1106,9 +1145,10 @@ jobs:
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
         with:
           name: pytest-report-${{ github.run_id }}
-          path: reports/
+          path: ${{ env.QA_DIR || '.' }}/reports/
 
       - name: Run Agent 5 (Reporter)
+        working-directory: ${{ env.QA_DIR || '.' }}
         # Agent 5 reads:
         #   - PR branch from GITHUB_HEAD_REF (auto-set by GHA on pull_request)
         #   - PR number from PR_NUMBER env var (set explicitly here)

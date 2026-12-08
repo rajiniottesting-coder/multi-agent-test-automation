@@ -1,0 +1,43 @@
+# Which application project this run is for (P0-4, scripts/qa_project.py).
+#
+# The root project (this repository's own) or a folder holding its own
+# config/config.yaml (examples/<app>/): named by the run's `project` input, or
+# - on a pull request - the one folder all its changed files sit in. Exports
+# QA_DIR (where the agents and the tests run: `working-directory:
+# ${{ env.QA_DIR }}`), and for a folder QA_PROJECT_ROOT, QA_PROJECT_PATH and
+# PYTHONPATH; reports/ at the root then links to the folder's reports/. For the
+# root project only QA_DIR=. is set: every step runs as it always did.
+#
+# Generic: no project is named here; a folder is a project by its config.
+name: QA project
+description: Selects the application project a run is for and exports its paths.
+inputs:
+  project:
+    description: The project folder (blank - the root project, or the pull request's)
+    required: false
+    default: ""
+  pr-number:
+    description: A pull request whose changed files decide the project when none is named
+    required: false
+    default: ""
+  token:
+    description: A token that can read the pull request's files
+    required: false
+    default: ""
+outputs:
+  dir:
+    description: The folder the agents and tests run in ("." for the root)
+    value: ${{ steps.select.outputs.dir }}
+  path:
+    description: The project folder ("" for the root)
+    value: ${{ steps.select.outputs.path }}
+runs:
+  using: composite
+  steps:
+    - id: select
+      shell: bash
+      env:
+        PROJECT: ${{ inputs.project }}
+        PR: ${{ inputs.pr-number }}
+        GITHUB_TOKEN: ${{ inputs.token }}
+      run: python3 "$GITHUB_WORKSPACE/scripts/qa_project.py" --project "$PROJECT" --pr "$PR"
