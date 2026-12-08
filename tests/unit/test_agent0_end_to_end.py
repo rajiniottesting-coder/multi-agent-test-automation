@@ -279,8 +279,11 @@ class TestRequirementTrigger:
         # the parts that were judged are as in a run where nothing failed
         judged = len(whole["ranked"]) + len(whole["unaffected"])
         assert len(report["ranked"]) + len(report["unaffected"]) + len(quiet) == judged
+        assert (na["ranked"], na["not_judged"]) == (len(unassessed), len(quiet))  # adds up
         body = a0._render_report(report, "Impact")
         assert "Not assessed by the model: 2 candidate(s)" in body and "--force" in body
+        assert f"{na['ranked']} are in the table below" in body
+        assert f"{na['not_judged']} scored too low to tier" in body
 
     def test_every_assessment_failing_is_a_failure_not_a_report(self, world):
         _f, jira, root, g = world
