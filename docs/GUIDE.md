@@ -2303,6 +2303,25 @@ reads. `--stage` names the step; otherwise the story's labels choose it.
   Automation Exercise project), a folder of it (`examples/<app>/`), or its own
   repository made from `templates/client/`, running a framework release from
   `.qa-framework/` on `PYTHONPATH` (its README).
+- **A project in a folder** (`examples/todomvc/` is the second application:
+  the Playwright TodoMVC demo, no login). A folder holding
+  `config/config.yaml` is a project. The workflows pick it with
+  `.github/actions/qa-project` (`scripts/qa_project.py`): Agents 1 and 2 and
+  *Inventory draft* take a `project` input (the hand-off passes it on to the
+  next agent); Agents 3, 4, 5 and Story Done take the pull request's project -
+  the one folder all its changed files are in, else the root. The agents and
+  the tests then run in the folder with `QA_PROJECT_ROOT`/`QA_PROJECT_PATH`
+  set, and `reports/` at the root links to the folder's. The root project's
+  runs are unchanged.
+- **One tracker project, several applications** (`tracker.scope`): each
+  project's stories carry its label (`labels: ["app-todomvc"]`); every search
+  is narrowed to it and every issue an agent creates carries it. The root
+  project, which has no label, lists the folders' labels in
+  `excluded_labels`. A unit test fails when a folder's label is not excluded
+  at the root.
+- **Onboarding from CI.** *Inventory draft* (`inventory_draft.yml`, by hand)
+  crawls a project's application from a runner and keeps the draft inventory
+  as the run's artifact, for a person to curate and commit.
 - **Runtime files.** `pages/base_page.py`, the two `conftest.py` files and the
   package markers must sit in the project's tree; `python -m
   scripts.client_sync --root <project>` copies them and records the version
