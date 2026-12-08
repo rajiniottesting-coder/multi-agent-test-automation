@@ -74,6 +74,12 @@ person merges it**. No agent merges, approves or closes its own work.
   is not a new finding), on every pull request, on `main`, weekly and by hand.
   A new finding turns it red.
 - **Dependabot** proposes minor and patch updates for the pinned actions weekly; a new major version (which can change an action's inputs) is moved to by a person on purpose.
+  GitHub runs a Dependabot pull request's workflows with the **Dependabot**
+  secrets, not the Actions secrets: add the same names under *Settings ->
+  Secrets and variables -> Dependabot* (`JIRA_EMAIL`, `JIRA_API_TOKEN`,
+  `OPENAI_API_KEY`, `APP_USER_REGISTERED`, `APP_PASSWORD`, `GH_APP_PRIVATE_KEY`),
+  or its Agent 3 and Agent 4 checks fail for want of them (the Security check
+  needs none).
 
 ### Accepted vulnerabilities
 
