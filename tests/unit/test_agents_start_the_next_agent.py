@@ -227,7 +227,7 @@ def test_agents_1_and_2_start_again_while_stories_wait(name, agent):
     assert "steps.deps.outcome == 'success'" in step["if"], \
         "not when the run stopped before its checkout and dependencies"
     (deps,) = [s for s in job["steps"] if s.get("id") == "deps"]
-    assert "requirements.txt" in deps["run"]
+    assert "requirements.lock" in deps["run"]
     assert step.get("continue-on-error") is True
     assert f"--agent {agent}" in step["run"] and '--previous-chain "$CHAIN"' in step["run"]
     assert step["env"]["CHAIN"] == "${{ github.event.inputs.chain }}", \

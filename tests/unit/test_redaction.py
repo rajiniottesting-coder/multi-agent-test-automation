@@ -145,3 +145,33 @@ def test_an_artifact_download_failure_logs_no_signed_url(caplog, monkeypatch):
     with caplog.at_level(logging.WARNING):
         assert c.get_run_artifact_file(1, "pytest-report-", "junit.xml") is None
     assert "SECRETSIG123" not in caplog.text and "sig=[redacted]" in caplog.text
+
+
+def test_no_credential_value_reaches_the_model(monkeypatch, caplog):
+    """P0-7 (SECURITY.md): a story, a test case, an error or a page can quote
+    a credential; it is removed from every prompt before the call. Test data
+    the prompt carries on purpose (an email in core.md) stays, and a message
+    with nothing to remove is sent as the same object (its cached prefix
+    keeps its bytes)."""
+    from langchain_core.messages import HumanMessage, SystemMessage
+    from core import llm_client, spend_budget
+    from core.redaction import secrets_removed
+    monkeypatch.setenv("APP_PASSWORD", "Very$ecret-pass")
+    text = "log in as qa.user@example.com with Very$ecret-pass; key sk-abcdefgh12345678"
+    assert secrets_removed(text) == "log in as qa.user@example.com with [redacted]; key [redacted]"
+    assert secrets_removed("nothing here") == "nothing here"
+
+    sent = []
+    monkeypatch.setattr(spend_budget, "check_before_call", lambda: None)
+    client = llm_client.LLMClient.__new__(llm_client.LLMClient)
+    client.max_input_tokens = None
+    clean = SystemMessage(content=[{"type": "text", "text": "rules", "cache_control": {"type": "ephemeral"}}])
+    leaky = HumanMessage(content=f"story says: {text}")
+    import logging
+    with caplog.at_level(logging.WARNING, logger="core.llm_client"):
+        client._call_with_quota_check(lambda m: sent.append(m) or "ok", [clean, leaky])
+    assert "removed from 1 message(s)" in caplog.text
+    (msgs,) = sent
+    assert msgs[0] is clean, "nothing removed: the same message, the cache prefix intact"
+    assert "Very$ecret-pass" not in msgs[1].content and "sk-abcdefgh" not in msgs[1].content
+    assert "qa.user@example.com" in msgs[1].content

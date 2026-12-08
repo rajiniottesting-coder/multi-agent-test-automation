@@ -37,7 +37,8 @@ def test_the_gate_installs_what_the_tests_need_and_refuses_skips():
     wf = yaml.safe_load((ROOT / ".github" / "workflows" / "agent4_runner.yml")
                         .read_text(encoding="utf-8"))
     steps = {s.get("name"): s for s in wf["jobs"]["test"]["steps"]}
-    assert "pip install -r requirements.txt" in steps["Install Python dependencies"]["run"]
+    assert "pip install --require-hashes -r requirements.lock" in \
+        steps["Install Python dependencies"]["run"]
     unit = steps["Framework self-test (unit tests)"]
     assert unit["env"]["UNIT_TESTS_NO_SKIPS"] == "1"
     assert unit["env"]["UNIT_TESTS_BROWSER"] == "${{ steps.browser.outcome == 'success' }}"
@@ -45,3 +46,43 @@ def test_the_gate_installs_what_the_tests_need_and_refuses_skips():
     needs = (ROOT / "requirements.txt").read_text(encoding="utf-8")
     assert all(p in needs for p in ("actionlint-py", "shellcheck-py", "reportlab", "matplotlib"))
     assert not list(ROOT.glob("requirements*.txt"))[1:], "one requirements file"
+
+
+def test_every_job_installs_the_locked_dependencies():
+    """P0-7: a job installs exactly what requirements.lock pins, every package
+    checked against its hash - no range resolved afresh on each run, and no
+    package swapped on the index unnoticed. requirements.txt stays the one
+    file people edit (`pip-compile --generate-hashes`, see SECURITY.md)."""
+    import re
+    lock = (ROOT / "requirements.lock").read_text(encoding="utf-8")
+    pinned = {m.group(1).lower().replace("_", "-")
+              for m in re.finditer(r"^([A-Za-z0-9_.\-]+)==\S+ \\$", lock, re.M)}
+    wanted = {re.split(r"[<>=!~\[ ]", line.strip(), maxsplit=1)[0].lower().replace("_", "-")
+              for line in (ROOT / "requirements.txt").read_text(encoding="utf-8").splitlines()
+              if line.strip() and not line.lstrip().startswith("#")}
+    assert wanted <= pinned, f"not in requirements.lock: {sorted(wanted - pinned)}"
+    exact = dict(re.findall(r"^([A-Za-z0-9_.\-]+)==(\S+)\s*$",
+                            (ROOT / "requirements.txt").read_text(encoding="utf-8"), re.M))
+    for name, version in exact.items():
+        assert re.search(rf"^{re.escape(name)}=={re.escape(version)} \\$", lock, re.M | re.I), \
+            f"{name}=={version} in requirements.txt, another version in requirements.lock: " \
+            "compile the lock again (SECURITY.md)"
+    blocks = re.split(r"\n(?=[A-Za-z0-9])", lock.split("\n\n", 1)[-1])
+    unhashed = [b.split("==")[0] for b in blocks if "==" in b and "--hash=sha256:" not in b]
+    assert not unhashed, f"pinned without a hash: {unhashed}"
+    for wf in sorted((ROOT / ".github" / "workflows").glob("*.yml")):
+        text = wf.read_text(encoding="utf-8")
+        assert not re.search(r"pip install -r requirements\.txt\s*$", text, re.M), wf.name
+    for wf in sorted((ROOT / ".github").rglob("*.yml")):
+        for use in re.findall(r"uses:\s*([\w./-]+@\S+)", wf.read_text(encoding="utf-8")):
+            if not use.startswith("./"):
+                assert re.fullmatch(r"[\w.-]+/[\w.-]+@[0-9a-f]{40}", use), \
+                    f"{wf.name}: {use} - pin an action to a commit, its tag in a comment"
+
+
+def test_every_locked_package_has_its_notice():
+    """P0-3 (docs/LEGAL.md): THIRD_PARTY_NOTICES.md lists every package the
+    lock installs, at its version - regenerate it with the lock."""
+    from scripts import third_party_notices
+    assert third_party_notices.missing() == [], \
+        "run: python -m scripts.third_party_notices (in an environment from the lock)"

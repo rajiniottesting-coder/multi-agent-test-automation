@@ -20,7 +20,7 @@ you edit is `config/config.yaml`.
 ## Setup
 
 ```powershell
-pip install -r requirements.txt
+pip install --require-hashes -r requirements.lock
 playwright install chromium
 ```
 

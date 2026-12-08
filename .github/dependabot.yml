@@ -1,0 +1,17 @@
+# Weekly update proposals for the actions the workflows pin to a commit
+# (SECURITY.md). Every proposal is a pull request a person merges after the
+# agents' checks pass; nothing updates on its own.
+#
+# Python dependencies are not here: requirements.lock is compiled from
+# requirements.txt with hashes (pip-compile), which Dependabot does not
+# regenerate under these names. The Security workflow audits the lock on every
+# pull request and weekly; SECURITY.md says how to refresh it.
+version: 2
+updates:
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 5
+    labels: ["dependencies"]

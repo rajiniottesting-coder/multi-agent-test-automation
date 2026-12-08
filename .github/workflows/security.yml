@@ -1,0 +1,59 @@
+# Security: known vulnerabilities in the locked dependencies, and secrets in
+# the tracked files (SECURITY.md). No model call, no tracker, no write.
+#
+#   - Dependencies: pip-audit reads requirements.lock (hashes checked) against
+#     the Python vulnerability databases. A finding fails the check unless
+#     SECURITY.md accepts it - each accepted id is listed there with its reason
+#     and passed below with --ignore-vuln.
+#   - Secrets: detect-secrets reads every tracked file against
+#     .secrets.baseline, where each known finding is audited (a test fixture's
+#     fake key, a commit SHA). A new finding fails the check: remove the secret
+#     and rotate it, or - when it is not one - add it to the baseline with
+#     `detect-secrets scan --baseline .secrets.baseline` and mark it audited.
+#
+# Runs on every pull request, on main, weekly, and by hand.
+name: Security
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 3 * * 1"        # Mondays 08:47 IST
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  scan:
+    name: Dependencies and secrets
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5
+        with:
+          python-version: "3.13"
+
+      - name: Install the security tools (locked, hashes checked)
+        run: pip install --require-hashes -r requirements-security.lock
+
+      - name: Known vulnerabilities in the locked dependencies
+        # GHSA-6w46-j5rx-g56g (pytest's /tmp/pytest-of-<user> directory, a
+        # local-user attack): accepted in SECURITY.md until pytest-playwright
+        # allows pytest 9.
+        run: |
+          pip-audit --progress-spinner off --require-hashes --disable-pip \
+            -r requirements.lock --ignore-vuln GHSA-6w46-j5rx-g56g
+
+      - name: Secrets in the tracked files
+        run: |
+          git ls-files -z | xargs -0 detect-secrets-hook --baseline .secrets.baseline
