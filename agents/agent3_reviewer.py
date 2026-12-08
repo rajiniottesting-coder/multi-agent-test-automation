@@ -62,6 +62,7 @@ from config import (
     validate_required_env,
 )
 from config.paths import PROMPTS_DIR
+from core.fences import fenced
 
 logging.basicConfig(
     level=logging.INFO,
@@ -921,7 +922,7 @@ def base_page_helpers_called(changed_files: list[dict], project_root=None) -> st
         doc = (ast.get_docstring(node) or "(no docstring)").strip()
         if len(doc) > _MAX_HELPER_DOC:
             doc = doc[:_MAX_HELPER_DOC].rsplit(" ", 1)[0] + " ..."
-        blocks.append(f"### `self.{helper}({args}){returns}`\n```\n{doc}\n```")
+        blocks.append(f"### `self.{helper}({args}){returns}`\n{fenced(doc)}")
     return ("These are the `pages/base_page.py` helpers the changed page objects call, "
             "read from the real file. A finding about what one of them does must agree "
             "with its docstring here.\n\n" + "\n\n".join(blocks))
@@ -1006,12 +1007,12 @@ def _file_block(f: dict, full: bool) -> str:
     block = f"### File: `{f['filename']}`\n"
     block += f"Status: {f['status']} (+{f['additions']} -{f['deletions']})\n\n"
     if full and f.get("content"):
-        block += f"**Full file content:**\n```\n{f['content']}\n```\n"
+        block += f"**Full file content:**\n{fenced(f['content'])}\n"
     elif f.get("patch"):
         if f.get("content"):
             block += "(Full content left out to keep the review within the model's context; " \
                      "the diff is complete.)\n"
-        block += f"**Diff (patch):**\n```diff\n{f['patch']}\n```\n"
+        block += f"**Diff (patch):**\n{fenced(f['patch'], 'diff')}\n"
     elif f.get("content"):
         block += "(Full content and diff left out to keep the review within the model's " \
                  "context.)\n"
@@ -1480,10 +1481,10 @@ def failure_note(error: BaseException, limit: int = 600) -> str:
         text = text[: limit - 1] + "…"
     if isinstance(error, BudgetExceeded):
         return ("## 🤖 Agent 3 — Code Review\n\n### ⏸️ Not reviewed: model budget reached\n\n"
-                f"```\n{text}\n```\n\nNothing was reviewed: the check is red for that reason, "
+                f"{fenced(text)}\n\nNothing was reviewed: the check is red for that reason, "
                 "not for a finding. Re-run the job once the budget allows it.")
     return ("## 🤖 Agent 3 — Code Review\n\n### ⚠️ Could not review this pull request\n\n"
-            f"```\n{text}\n```\n\nNothing was reviewed: the check is red for that reason, not "
+            f"{fenced(text)}\n\nNothing was reviewed: the check is red for that reason, not "
             "for a finding. Re-run the job; if it fails again, the error above says why.")
 
 

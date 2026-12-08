@@ -45,6 +45,7 @@ import json
 import os
 import sys
 from pathlib import Path
+from core.fences import fenced
 
 
 def _probe(path: str | None) -> dict | None:
@@ -137,7 +138,7 @@ def render(code: str, body: str, probe: dict | None) -> tuple:
     lines, exit_code = headline(code, probe)
     if body.strip():
         lines += ["<details><summary>Verifier output</summary>", "",
-                  "```", body.strip()[:8000], "```", "", "</details>", ""]
+                  fenced(body.strip()[:8000]), "", "</details>", ""]
     else:
         lines += ["_The verifier produced no output._", ""]
     return "\n".join(lines), exit_code
