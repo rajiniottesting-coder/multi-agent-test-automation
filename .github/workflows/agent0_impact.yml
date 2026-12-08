@@ -132,7 +132,11 @@ jobs:
           cache: "pip"
       - run: |
           python -m pip install --upgrade pip
-          pip install --require-hashes -r requirements.lock
+          if [ -f requirements.lock ]; then
+            pip install --require-hashes -r requirements.lock
+          else  # a checkout of a commit older than the lock (SECURITY.md)
+            pip install -r requirements.txt
+          fi
       - name: Fetch the latest nightly drift report
         # Optional input for the uncovered-element hint. Missing, expired or
         # unreachable just means no hint - the scan never fails on it. Agent 0
@@ -225,7 +229,11 @@ jobs:
           cache: "pip"
       - run: |
           python -m pip install --upgrade pip
-          pip install --require-hashes -r requirements.lock
+          if [ -f requirements.lock ]; then
+            pip install --require-hashes -r requirements.lock
+          else  # a checkout of a commit older than the lock (SECURITY.md)
+            pip install -r requirements.txt
+          fi
       - name: Settle stories labelled impact-applied
         env:
           JIRA_URL: ${{ vars.JIRA_URL }}
@@ -336,7 +344,11 @@ jobs:
           cache: "pip"
       - run: |
           python -m pip install --upgrade pip
-          pip install --require-hashes -r requirements.lock
+          if [ -f requirements.lock ]; then
+            pip install --require-hashes -r requirements.lock
+          else  # a checkout of a commit older than the lock (SECURITY.md)
+            pip install -r requirements.txt
+          fi
       - name: Fetch the Inventory Health report
         # The nightly crawl's report (X10): no second crawl of the same pages.
         if: github.event.inputs.drift_report_run != ''
