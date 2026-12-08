@@ -86,6 +86,9 @@ jobs:
           OPENAI_API_BASE: ${{ vars.OPENAI_API_BASE }}
           # Agent 1's model (see agent1_analyst.yml).
           LLM_MODEL: ${{ vars.LLM_MODEL_LIGHT || vars.LLM_MODEL || 'claude-opus-4-6' }}
+          # A provider outage (5xx, timeout) falls back once to this model;
+          # the run says so where it posts (core/llm_client.py).
+          LLM_MODEL_FALLBACK: ${{ vars.LLM_MODEL_FALLBACK || vars.LLM_MODEL || 'claude-opus-4-6' }}
           LLM_PRICE_INPUT_PER_1M: ${{ vars.LLM_PRICE_INPUT_PER_1M }}
           LLM_PRICE_OUTPUT_PER_1M: ${{ vars.LLM_PRICE_OUTPUT_PER_1M }}
           JIRA_URL: ${{ vars.JIRA_URL }}

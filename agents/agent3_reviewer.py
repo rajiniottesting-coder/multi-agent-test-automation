@@ -1340,6 +1340,9 @@ def run(pr_number: int, dry_run: bool = False) -> dict:
 
     # 4. FORMAT
     markdown = format_review_as_markdown(report, withdrawn_count=len(withdrawn))
+    from core.llm_client import fallback_note
+    if fallback_note():                     # the reviewer reads which model reviewed
+        markdown += "\n\n" + fallback_note()
 
     # 5. ACT
     if dry_run:

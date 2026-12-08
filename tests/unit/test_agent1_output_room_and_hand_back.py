@@ -151,6 +151,34 @@ def test_the_scan_hands_back_only_such_failures_and_never_in_a_dry_run():
     assert "if stops_retrying(e) and not args.dry_run:" in src
 
 
+def test_the_scans_count_repeated_failures_and_skip_held_stories():
+    """G8: Agents 0, 1 and 2 skip a held story and count a story's failed scans
+    (core/scan_attempts.py; behaviour in test_agent0_end_to_end)."""
+    for name, selections in (("agent0_impact.py", 1), ("agent1_analyst.py", 1),
+                             ("agent2_coder.py", 3)):
+        src = (ROOT / "agents" / name).read_text(encoding="utf-8")
+        assert src.count("scan_attempts.selection_without_held(") == selections, name
+        assert "scan_attempts.record_failure(" in src and "scan_attempts.record_success(" in src
+
+
+def test_an_outage_is_never_counted_as_the_story_failing():
+    import httpx
+    import openai
+    from core import scan_attempts as sa
+    from core.llm_client import ModelUnavailableError
+    resp = httpx.Response(503, request=httpx.Request("GET", "http://tracker"))
+    assert sa.is_outage(ModelUnavailableError("down"))
+    assert sa.is_outage(openai.InternalServerError("503", response=resp, body=None))
+    assert sa.is_outage(ConnectionError("reset")) and sa.is_outage(TimeoutError())
+
+    class TrackerError(Exception):
+        status_code = 502
+    assert sa.is_outage(TrackerError())
+    assert not sa.is_outage(KeyError("field")) and not sa.is_outage(ValueError("bad"))
+    sel = sa.selection_without_held({"excluded_labels": ["ai-skip"]})
+    assert sel["excluded_labels"] == ["ai-skip", "ai-retry-hold"]
+
+
 def test_a_draft_broken_twice_raises_draft_rejected(monkeypatch):
     from agents import agent1_analyst
     from core.test_case_rules import DraftRejected

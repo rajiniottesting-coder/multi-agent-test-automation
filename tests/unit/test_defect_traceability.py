@@ -332,6 +332,21 @@ def test_the_link_kinds_have_defaults_and_the_shipped_config_names_them():
     assert types["defect_of"]["name"] == "Blocks" and types["defect_story"]["name"] == "Relates"
 
 
+def test_a_tracker_request_is_bounded(monkeypatch):
+    """G9: with no timeout, a hung tracker connection held the job until the
+    workflow's own timeout; each request is bounded, and the library retries."""
+    import integrations.jira_client as jc
+    from integrations.tracker import tracker_settings
+    assert tracker_settings()["request_timeout_s"] == 60.0
+    for name, value in (("JIRA_URL", "https://x"), ("JIRA_EMAIL", "e"),
+                        ("JIRA_API_TOKEN", "t"), ("JIRA_PROJECT_KEY", "AB")):
+        monkeypatch.setenv(name, value)
+    seen = {}
+    monkeypatch.setattr(jc, "JIRA", lambda **k: seen.update(k) or object())
+    jc.JiraClient().client
+    assert seen["timeout"] == 60.0
+
+
 def test_every_trace_owners_file_exists_and_carries_no_marker():
     """trace_owners is for files that cannot carry markers; a mapped file that
     gained markers would be traced twice, a missing one not at all."""

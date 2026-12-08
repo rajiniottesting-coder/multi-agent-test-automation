@@ -5232,7 +5232,7 @@ def run_update(story_id: str, dry_run: bool = False, skip_if_blocked: bool = Fal
         head_branch=update_branch,
         base_branch="main",
         title=pr_title,
-        body=pr_body,
+        body=pr_body + _run_notes_section(),
     )
     agent2_coverage.record(jira, story_id, coverage_gaps, unmarked, f"pull request {pr_url}",
                            coverage_labels, story.get("labels"))
@@ -5291,6 +5291,14 @@ def title_for_story(title: str, story_id: str) -> str:
     if story_id not in JIRA_KEY_PATTERN.findall(text):
         text = f"{text} ({story_id})" if text else story_id
     return text
+
+
+def _run_notes_section() -> str:
+    """What the reviewer must know about how this pull request was made: calls
+    that ran on the fallback model, checks that could not run. "" if none."""
+    from core.llm_client import fallback_note, skipped_checks_note
+    note = fallback_note()
+    return (f"\n\n---\n{note}\n" if note else "") + skipped_checks_note()
 
 
 def run(story_id: str, dry_run: bool = False, is_regenerate: bool = False,
@@ -6109,6 +6117,7 @@ def run(story_id: str, dry_run: bool = False, is_regenerate: bool = False,
         pr_body_with_footer += agent2_impact.pr_sections(impact_report)
     pr_body_with_footer += agent2_coverage.pr_section(coverage_gaps, unmarked, coverage_labels)
     pr_body_with_footer += inventory_planned.pr_section(uses_planned)
+    pr_body_with_footer += _run_notes_section()
 
     pr_url = gh.open_pull_request(
         title=output.pr_title,
@@ -6448,16 +6457,19 @@ def main():
 
         jira = get_tracker()
 
+        from core import scan_attempts
         logger.info("Scan pass 1/3: looking for first-time stories (normal mode)")
         normal_stories = jira.find_stories_to_process(
-            normal_selection, max_results=max_stories, sprint_override=args.sprint
+            scan_attempts.selection_without_held(normal_selection), max_results=max_stories,
+            sprint_override=args.sprint
         )
 
         regen_stories = []
         if regen_selection:
             logger.info("Scan pass 2/3: looking for stories with ai-regenerate label")
             regen_stories = jira.find_stories_to_process(
-                regen_selection, max_results=max_stories, sprint_override=args.sprint
+                scan_attempts.selection_without_held(regen_selection), max_results=max_stories,
+                sprint_override=args.sprint
             )
         else:
             logger.info(
@@ -6469,7 +6481,8 @@ def main():
         if update_selection:
             logger.info("Scan pass 3/3: looking for stories with ai-update label")
             update_stories = jira.find_stories_to_process(
-                update_selection, max_results=max_stories, sprint_override=args.sprint
+                scan_attempts.selection_without_held(update_selection), max_results=max_stories,
+                sprint_override=args.sprint
             )
         else:
             logger.info(
@@ -6540,6 +6553,8 @@ def main():
                                      is_regenerate=(mode == "regenerate"),
                                      skip_if_blocked=True)
                 results.append(result)
+                scan_attempts.record_success(jira, story["key"], "Agent 2 (Coder)",
+                                             dry_run=args.dry_run)
                 # A story that did nothing - blocked, or still waiting, with no
                 # model call - does not use up a place (F27): the next deferred
                 # story takes it. 4 Nov 2026: a blocked and a waiting story took
@@ -6576,6 +6591,9 @@ def main():
                 break
             except Exception as e:
                 logger.error(f"Failed processing {story['key']} ({mode}): {e}", exc_info=True)
+                # G8: the same failure scan after scan holds the story.
+                scan_attempts.record_failure(jira, story["key"], "Agent 2 (Coder)", e,
+                                             dry_run=args.dry_run)
                 results.append({
                     "story_id": story["key"],
                     "status": "failed",

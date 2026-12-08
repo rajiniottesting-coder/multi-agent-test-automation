@@ -454,9 +454,10 @@ def _outage_section(outages: list) -> list:
     return lines
 
 
-def fallback_draft(report: "RunReport", reason: BaseException) -> JiraCommentDraft:
+def fallback_draft(report: "RunReport", reason) -> JiraCommentDraft:
     """The prose the model would write, written by code: used when the model
-    cannot be called (the spend budget, F-24). Same shape as the prompt asks."""
+    cannot be called (the spend budget, F-24) or its call fails (`reason`: the
+    error, or a sentence saying it). Same shape as the prompt asks."""
     bad = [r for r in report.results if r.status in ("failed", "error")]
     if report.total and not bad and not report.failed and not report.errors:
         head = f"✅ **All {report.total} tests passed** in {report.duration_seconds:.2f}s"
@@ -812,12 +813,24 @@ def run(story_key: str, reports_dir: Path, dry_run: bool = False, cli_pr: int | 
         if not dry_run:
             spend_budget.hold_story(spend_budget.current_tracker(), stop)
         draft = fallback_draft(report, stop)
+    except Exception as e:                                         # noqa: BLE001
+        # The results are measured by code; the model only words them. Any
+        # other model failure (the provider and its fallback down, an answer
+        # that is not a draft) must not cost the story its report.
+        from core.redaction import redact
+        why = redact(f"the model call failed ({type(e).__name__}: {str(e)[:200]})")
+        logger.warning(f"Model summary failed - the summary is written without the model: {why}")
+        draft = fallback_draft(report, why)
 
     logger.info(f"LLM draft title: {draft.title}")
 
     # 3b. ASSEMBLE: Python builds the final comment from LLM prose + deterministic links.
     # This avoids the LLM rendering "View PR (None)" when fields are unavailable.
     awaiting = _awaiting_deployment(tracker, story_key) if verdict == "failed" else ""
+    from core.llm_client import fallback_note
+    if fallback_note():                     # the summary's prose came from the fallback model
+        draft = draft.model_copy(update={"body_markdown": draft.body_markdown + "\n\n"
+                                         + fallback_note()})
     final_body = build_final_comment(draft.body_markdown, report, outside,
                                      unscoped_total=(full_report.total
                                                      if scoped_whole else None),

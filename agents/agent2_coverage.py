@@ -304,9 +304,13 @@ def audit_partial(llm, files, test_cases, prompt: str) -> list:
                                        output_schema=CoverageAudit)
     except Exception as e:                                         # noqa: BLE001
         logger.warning("Coverage audit not run (%s): %s", type(e).__name__, e)
+        from core.llm_client import note_skipped_check
+        note_skipped_check("Coverage audit", f"{type(e).__name__}: {e}")
         return []
     if not isinstance(result, CoverageAudit):
         logger.warning("Coverage audit not run: the model's answer was not a coverage audit")
+        from core.llm_client import note_skipped_check
+        note_skipped_check("Coverage audit", "the model's answer was not a coverage audit")
         return []
     by_key = {tc["key"]: tc for tc in judged}
     gaps = []

@@ -248,6 +248,68 @@ class TestRequirementTrigger:
         assert len([r for r in judged if r["layer"] == 1]) > 2
         assert model.calls.count("ImpactAssessment") >= 2         # several calls of <= 2
 
+    def test_a_failed_assessment_keeps_the_parts_already_judged(self, world):
+        """G4: one part's model call fails (provider down even after the
+        fallback). The judged parts stand; the failed part is ranked on its
+        evidence alone, never shown as unaffected, and the report says so."""
+        _f, jira, root, g = world
+        common = sorted(set.intersection(*[set(s.elements) for s in g.scenarios
+                                          if s.file.endswith("sandbox_login.feature")]))[0]
+
+        class SecondPartFails(FakeModel):
+            def invoke_structured(self, system_prompt, user_prompt, output_schema):
+                if output_schema is ImpactAssessment and self.calls.count("ImpactAssessment") == 1 \
+                        and "failed" not in self.calls:         # the second part only
+                    self.calls.append("failed")
+                    raise RuntimeError("Error code: 503")
+                return super().invoke_structured(system_prompt, user_prompt, output_schema)
+        model = SecondPartFails([f"{common[0]}:{common[1]}"])
+        report = a0.analyse_requirement(jira, "SBX-5", model, _settings(max_candidates=2), root)
+        assert model.calls.count("ImpactAssessment") >= 2 and "failed" in model.calls
+        na = report["not_assessed"]
+        assert na["count"] == 2 and "503" in na["error"]
+        whole = a0.analyse_requirement(jira, "SBX-5", FakeModel([f"{common[0]}:{common[1]}"]),
+                                       _settings(max_candidates=2), root)
+        unassessed = [r for r in report["ranked"] if r["reason"] == a0.NOT_ASSESSED_REASON]
+        quiet = {n["ref"] for n in report["not_judged"]} - {n["ref"] for n in whole["not_judged"]}
+        # each failed candidate is ranked on its evidence or listed as not judged
+        assert len(unassessed) + len(quiet) == 2
+        assert not {r["ref"] for r in report["unaffected"]} & ({r["ref"] for r in unassessed}
+                                                               | quiet)
+        # the parts that were judged are as in a run where nothing failed
+        judged = len(whole["ranked"]) + len(whole["unaffected"])
+        assert len(report["ranked"]) + len(report["unaffected"]) + len(quiet) == judged
+        assert (na["ranked"], na["not_judged"]) == (len(unassessed), len(quiet))  # adds up
+        body = a0._render_report(report, "Impact")
+        assert "Not assessed by the model: 2 candidate(s)" in body and "--force" in body
+        assert f"{na['ranked']} are in the table below" in body
+        assert f"{na['not_judged']} scored too low to tier" in body
+
+    def test_every_assessment_failing_is_a_failure_not_a_report(self, world):
+        _f, jira, root, g = world
+        page, key = _only_in(g, "SBX-12", "SBX-11")
+
+        class Down(FakeModel):
+            def invoke_structured(self, system_prompt, user_prompt, output_schema):
+                if output_schema is ImpactAssessment:
+                    raise RuntimeError("Error code: 503")
+                return super().invoke_structured(system_prompt, user_prompt, output_schema)
+        with pytest.raises(RuntimeError, match="every candidate assessment failed"):
+            a0.analyse_requirement(jira, "SBX-5", Down([f"{page}:{key}"]), _settings(), root)
+
+    def test_a_budget_stop_is_never_a_partial_report(self, world):
+        from core.spend_budget import BudgetExceeded
+        _f, jira, root, g = world
+        page, key = _only_in(g, "SBX-12", "SBX-11")
+
+        class Held(FakeModel):
+            def invoke_structured(self, system_prompt, user_prompt, output_schema):
+                if output_schema is ImpactAssessment:
+                    raise BudgetExceeded("story", "story budget reached")
+                return super().invoke_structured(system_prompt, user_prompt, output_schema)
+        with pytest.raises(BudgetExceeded):
+            a0.analyse_requirement(jira, "SBX-5", Held([f"{page}:{key}"]), _settings(), root)
+
     def test_no_component_comment_is_posted_once(self, world):
         fake, jira, root, g = world
         fake.issues["SBX-5"]["components"] = []
@@ -579,6 +641,111 @@ class TestLiveReviewLoop:
         assert [r["action"] for r in out] == ["shadow-report"]
         assert jira.get_subtasks("SBX-5") == [] and "impact-check" not in fake.issues["SBX-5"]["labels"]
         assert a0.scan(jira, FakeRepoHost({}), MagicMock(), _settings(enabled=True), root) == []
+
+    def test_a_failed_story_is_said_once_and_the_run_is_red(self, world, monkeypatch):
+        """G2 + G3: a story the scan fails on gets one comment saying why (not
+        one per scan), keeps its label for the next scan, and the run's exit
+        code is red so the pipeline health check counts it."""
+        fake, jira, root, _g = world
+
+        class Down:
+            def invoke_structured(self, **k):
+                raise RuntimeError("Error code: 503")
+        s = _settings(enabled=True, shadow_mode=False,
+                      context_update={"enabled": False, "branch_prefix": "context-update/"})
+        for _ in range(2):
+            out = a0.scan(jira, FakeRepoHost({}), Down(), s, root)
+            assert out[0]["action"] == "error" and out[0]["handed_back"] is False
+        notes = [c for c in fake.comments["SBX-5"] if c.startswith(a0.FAILED)]
+        assert len(notes) == 1 and "the next scan tries again" in notes[0]
+        assert "impact-check" in fake.issues["SBX-5"]["labels"]
+        assert a0.failed(out) == out
+
+        monkeypatch.setattr(a0, "scan", lambda *a, **k: out)
+        monkeypatch.setattr(a0, "impact_settings", lambda: s)
+        monkeypatch.setattr(a0, "get_tracker", lambda: jira)
+        import integrations.repo_host as rh
+        monkeypatch.setattr(rh, "get_repo_host", lambda: FakeRepoHost({}))
+        monkeypatch.setattr("core.llm_client.LLMClient", lambda **k: None)
+        assert a0.main(["--scan"]) == 1
+
+    def test_the_same_failure_scan_after_scan_holds_the_story(self, world):
+        """G8: a failure that keeps coming back (not an outage) holds the story
+        after scan_retries.max_failures scans, with one comment; the held
+        story is no longer selected. An outage is never counted; a success
+        clears the count."""
+        from core import scan_attempts as sa
+        fake, jira, root, _g = world
+        s = _settings(enabled=True, shadow_mode=False,
+                      context_update={"enabled": False, "branch_prefix": "context-update/"})
+
+        class Bug:
+            def invoke_structured(self, **k):
+                raise KeyError("a field the code expected")
+
+        class Outage:
+            def invoke_structured(self, **k):
+                from core.llm_client import ModelUnavailableError
+                raise ModelUnavailableError("'m' and its fallback 'n' both failed")
+        a0.scan(jira, FakeRepoHost({}), Outage(), s, root)
+        assert jira.get_property("SBX-5", sa.PROPERTY) in (None, {}), "an outage is not counted"
+        for n in (1, 2):
+            out = a0.scan(jira, FakeRepoHost({}), Bug(), s, root)
+            assert out[0]["held"] is False
+            assert jira.get_property("SBX-5", sa.PROPERTY)[a0.AGENT]["count"] == n
+        out = a0.scan(jira, FakeRepoHost({}), Bug(), s, root)
+        assert out[0]["held"] is True and out[0]["handed_back"] is False
+        assert "ai-retry-hold" in fake.issues["SBX-5"]["labels"]
+        held = [c for c in fake.comments["SBX-5"] if c.startswith(sa.HELD)]
+        assert len(held) == 1 and "3 scans in a row" in held[0] and "KeyError" in held[0]
+        assert a0.AGENT not in jira.get_property("SBX-5", sa.PROPERTY), "a fresh count after"
+        assert a0.scan(jira, FakeRepoHost({}), Bug(), s, root) == [], "held: not selected"
+
+        fake.issues["SBX-5"]["labels"].remove("ai-retry-hold")       # a person retries
+        sa.record_failure(jira, "SBX-5", a0.AGENT, KeyError("x"))
+        sa.record_success(jira, "SBX-5", a0.AGENT)
+        assert a0.AGENT not in jira.get_property("SBX-5", sa.PROPERTY)
+
+    def test_a_failure_the_next_scan_would_repeat_hands_the_story_back(self, world):
+        from core.llm_client import OutputTruncatedError
+        fake, jira, root, _g = world
+
+        class Truncated:
+            def invoke_structured(self, **k):
+                raise OutputTruncatedError("the answer was cut off at 4,096 tokens",
+                                           setting="agents.agent0_impact.max_output_tokens")
+        s = _settings(enabled=True, shadow_mode=False,
+                      context_update={"enabled": False, "branch_prefix": "context-update/"})
+        out = a0.scan(jira, FakeRepoHost({}), Truncated(), s, root)
+        assert out[0]["handed_back"] is True
+        assert "impact-check" not in fake.issues["SBX-5"]["labels"]
+        note = [c for c in fake.comments["SBX-5"] if c.startswith(a0.FAILED)][-1]
+        assert "will not retry it on its own" in note and "again to retry" in note
+        assert "raise agents.agent0_impact.max_output_tokens" in note
+
+    def test_a_failed_context_update_is_proposed_again_by_the_next_scan(self, world, monkeypatch):
+        """G5: the failure marks the story; the next scan retries only the
+        context update and clears the mark once it succeeds."""
+        fake, jira, root, _g = world
+        s = _settings(enabled=True, shadow_mode=False,
+                      context_update={"enabled": True, "branch_prefix": "context-update/"})
+        import core.context_update as cu
+        answers = iter([RuntimeError("Error code: 503"), {"context": "proposed", "url": "u"}])
+
+        def propose(*a, **k):
+            nxt = next(answers)
+            if isinstance(nxt, Exception):
+                raise nxt
+            return nxt
+        monkeypatch.setattr(cu, "propose_for_story", propose)
+        host = FakeRepoHost({})
+        first = a0._propose_context(jira, host, MagicMock(), "SBX-5", s, root, report={})
+        assert first["context"] == "error"
+        assert "context-update-retry" in fake.issues["SBX-5"]["labels"]
+        assert a0.failed([{"story": "SBX-5", **first}])            # the run is red
+        out = a0.retry_context_updates(jira, host, MagicMock(), s, root)
+        assert [r["context"] for r in out] == ["proposed"]
+        assert "context-update-retry" not in fake.issues["SBX-5"]["labels"]
 
     def test_live_loop_review_handover_reconcile_outcome(self, world, tmp_path):
         fake, jira, root, g = world

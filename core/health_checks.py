@@ -357,7 +357,8 @@ def _probe_model(mode: str, name: str | None):
                 # so the probe still costs a reply of a word.
                 client = llm_client.LLMClient(
                     temperature=0.0,
-                    max_output_tokens=llm_client._code_gen_max_output_tokens(name or ""))
+                    max_output_tokens=llm_client._code_gen_max_output_tokens(name or ""),
+                    fallback=False)          # the probe asks this very model
                 response = client._call_with_quota_check(client.llm.invoke,
                                                          [("user", "Reply with OK.")])
             finally:

@@ -306,10 +306,12 @@ def test_the_model_check_completion(monkeypatch):
     from core import llm_client
 
     class Client:
-        def __init__(self, temperature, max_output_tokens):
+        def __init__(self, temperature, max_output_tokens, fallback=True):
             # the room the agents ask for: a provider may refuse a request it
             # cannot cover from max_tokens (E89)
             assert max_output_tokens == llm_client._code_gen_max_output_tokens("")
+            # the probe asks this very model: a fallback would hide its outage
+            assert fallback is False
             self.llm = SimpleNamespace(invoke=lambda m: SimpleNamespace(usage_metadata={
                 "input_tokens": 5, "output_tokens": 1}))
 

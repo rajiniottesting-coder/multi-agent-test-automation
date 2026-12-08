@@ -28,6 +28,8 @@ DEFAULTS: dict = {
         "reverted": "impact-reverted",
         "ready": "ai-ready",
         "drift": "inventory-drift",       # marks the one open drift maintenance story
+        # A story whose context update failed: the next scan proposes it again.
+        "context_retry": "context-update-retry",
     },
     "review": {
         "issue_type": "Subtask",          # a standard type on every Jira plan
