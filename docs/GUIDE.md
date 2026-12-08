@@ -2288,6 +2288,35 @@ reads. `--stage` names the step; otherwise the story's labels choose it.
   agent does send is in [DATA_HANDLING.md](./DATA_HANDLING.md).
 - **Licence:** not decided yet - see [LEGAL.md](./LEGAL.md).
 
+### Packaging, versions and releases (UPGRADING.md)
+
+- **Two roots.** `config/paths.py` separates the framework (`FRAMEWORK_ROOT`:
+  agents, core, validators, scripts, the prompt templates, the config schema)
+  from the application's project (`PROJECT_ROOT`: config, inventory, notes,
+  features, page objects, step definitions, reports, `.env`). `QA_PROJECT_ROOT`
+  names the project; unset, both are this repository. The project's folder in
+  its repository is `QA_PROJECT_PATH` (else found from the nearest `.git`):
+  every path in the agents is project-relative, and the repository-host adapter
+  adds and strips the folder, leaving a pull request's files outside the
+  project out.
+- **Three places a project can live:** this repository's root (its own
+  Automation Exercise project), a folder of it (`examples/<app>/`), or its own
+  repository made from `templates/client/`, running a framework release from
+  `.qa-framework/` on `PYTHONPATH` (its README).
+- **Runtime files.** `pages/base_page.py`, the two `conftest.py` files and the
+  package markers must sit in the project's tree; `python -m
+  scripts.client_sync --root <project>` copies them and records the version
+  and hashes in `.framework-version`; `--check` fails on an edited copy.
+- **Versions.** `core/version.py` holds the semantic version; `CHANGELOG.md`
+  has a section per release with its Upgrade notes; what counts as breaking is
+  in [UPGRADING.md](./UPGRADING.md).
+- **Releases.** Pushing the tag `v<version>` on main runs the *Release*
+  workflow (`release.yml`): the tag must match the code and the CHANGELOG, the
+  unit suite runs, the source archive is built (`.gitattributes` export-ignore
+  leaves this repository's own project out) and used as a client project would
+  use it (`scripts/release.py --smoke`), then the GitHub release is published
+  with the archive and its sha256. A suffixed version is a pre-release.
+
 ### When something fails: retries, the fallback model and held stories
 
 Every failure has a defined path; none ends in a story waiting with no word.
@@ -2579,6 +2608,8 @@ double-nudging. Trigger a report-only pass anytime from the Actions tab (the
 ## Onboarding a new app
 
 The whole point of the recent refactor: **no Python code changes** to point this at a different application. Here's the full step-by-step.
+
+An application in its own repository starts from `templates/client/` and runs a framework release (its README, [UPGRADING.md](./UPGRADING.md)); the steps below are the same, made in that project's files.
 
 ### Step 1: Edit `config/config.yaml` — `app_under_test` block
 

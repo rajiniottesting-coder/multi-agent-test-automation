@@ -22,13 +22,14 @@ from core.app_context import AppContext
 # load_app_context_block(components) chooses its layout from the filesystem:
 #   • no prompts/app_context/ folder  → single prompts/app_context.md (legacy)
 #   • folder present                  → core.md + per-component files
-# We point PROMPTS_DIR at a tmp folder per test to exercise each branch.
+# We point the project's notes folder (APP_CONTEXT_DIR, under the project's
+# prompts/) at a tmp folder per test to exercise each branch.
 # ═══════════════════════════════════════════════════════════════════
 
 @pytest.fixture
 def prompts_dir(tmp_path, monkeypatch):
-    """Redirect the analyst's PROMPTS_DIR to a temp folder for the test."""
-    monkeypatch.setattr(analyst, "PROMPTS_DIR", tmp_path)
+    """Redirect the project's prompts/ (its app_context/ notes) to a temp folder."""
+    monkeypatch.setattr(analyst, "APP_CONTEXT_DIR", tmp_path / "app_context")
     return tmp_path
 
 

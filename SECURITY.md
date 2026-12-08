@@ -48,7 +48,12 @@ person merges it**. No agent merges, approves or closes its own work.
 - **Redaction:** both directions - what is posted for people, and what is sent
   to the model.
 - **Workflows:** every action is pinned to a commit SHA (its tag in a
-  comment); workflows declare the permissions they need.
+  comment); workflows declare the permissions they need. The *Release*
+  workflow (`release.yml`) alone writes repository contents - the GitHub
+  release - and only for a `v*` tag on a commit of `main` whose version matches
+  the code; it publishes an archive that holds no secret and none of this
+  repository's own project (`.gitattributes` export-ignore, checked by
+  `scripts/release.py --smoke`).
 - **Code owners:** `.github/CODEOWNERS` requests the maintainer's review on
   every change; turn on *Require review from Code Owners* in the branch
   protection of `main`.

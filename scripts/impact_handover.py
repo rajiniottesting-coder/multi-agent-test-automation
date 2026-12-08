@@ -32,7 +32,8 @@ def _keys(value: str | None) -> list:
 
 def main(argv=None) -> int:
     from dotenv import load_dotenv
-    load_dotenv()
+    from config.paths import ENV_FILE       # the project's .env (QA_PROJECT_ROOT)
+    load_dotenv(ENV_FILE)
     from core.impact_handover import HandoverRefused, decisions_from_review, handover
     from integrations.tracker import get_tracker
 

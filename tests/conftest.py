@@ -10,9 +10,10 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from playwright.sync_api import sync_playwright, Page, Browser
 from dotenv import load_dotenv
+from config.paths import ENV_FILE       # the project's .env (QA_PROJECT_ROOT)
 from config.paths import CONFIG_YAML
 
-load_dotenv()
+load_dotenv(ENV_FILE)
 
 logger = logging.getLogger(__name__)
 

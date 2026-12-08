@@ -148,3 +148,45 @@ def test_a_new_host_needs_no_caller_changes():
     assert found["head_ref"] == "auto/S-1-login"
     host.post_pr_comment(found["number"], "review")
     assert host.get_pr_comments(found["number"]) == ["review"]
+
+def test_a_project_in_a_folder_of_its_repository_keeps_project_relative_paths(monkeypatch):
+    """P0-1: the project may sit in a folder of a repository (`qa/`, an
+    example app). Every agent reads and writes project-relative paths; the
+    adapter alone adds and strips the folder, and a pull request's files
+    outside the project are left out of its changed files."""
+    from types import SimpleNamespace
+    from integrations import github_client as gc
+    monkeypatch.setenv("GITHUB_TOKEN", "t")
+    monkeypatch.setenv("GITHUB_REPO", "o/r")
+    monkeypatch.setattr("config.paths.PROJECT_PATH_IN_REPO", "examples/shop")
+    host = gc.GitHubClient()
+    written, read = [], []
+    files = [SimpleNamespace(filename="examples/shop/features/a.feature", status="added",
+                             additions=1, deletions=0, patch="+x"),
+             SimpleNamespace(filename="core/x.py", status="modified", additions=1,
+                             deletions=0, patch="+y")]
+
+    class Repo:
+        def get_contents(self, path, ref):
+            read.append(path)
+            if path.endswith("/features"):
+                return [SimpleNamespace(path="examples/shop/features/a.feature", type="file")]
+            raise gc.GithubException(404, "missing", None)
+
+        def create_file(self, path, **k):
+            written.append(path)
+
+        def get_pull(self, n):
+            return SimpleNamespace(get_files=lambda: files, head=SimpleNamespace(ref="b"))
+    host._repo = Repo()
+    host.create_or_update_file("pages/x_page.py", "c", "m", "b")
+    assert written == ["examples/shop/pages/x_page.py"]
+    assert host.list_files_in_directory("features") == ["features/a.feature"]
+    monkeypatch.setattr(host, "_read", lambda path, branch: read.append(path) or "content")
+    changed = host.get_pr_changed_files(7)
+    assert [f["filename"] for f in changed] == ["features/a.feature"]
+    assert read[-1] == "examples/shop/features/a.feature"
+    assert host._to_repo(".github/workflows/x.yml") == ".github/workflows/x.yml"
+    monkeypatch.setattr("config.paths.PROJECT_PATH_IN_REPO", "")
+    top = gc.GitHubClient()
+    assert top._to_repo("pages/x.py") == "pages/x.py" and top._from_repo("core/x.py") == "core/x.py"

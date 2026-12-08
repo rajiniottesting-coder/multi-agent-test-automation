@@ -77,7 +77,8 @@ def main(argv=None) -> int:
     ap.add_argument("--stdin", action="store_true", help="read the paths, one per line")
     ap.add_argument("--all", action="store_true", help="every file under the test-code dirs")
     args = ap.parse_args(argv)
-    root = Path(__file__).resolve().parents[1]
+    from config.paths import PROJECT_ROOT
+    root = PROJECT_ROOT                  # QA_PROJECT_ROOT, else this repository
     s = settings()
     if not s["enabled"]:
         print("agents.agent2_coder.code_safety.enabled is false - not checked.")
