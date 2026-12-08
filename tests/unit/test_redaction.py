@@ -175,3 +175,16 @@ def test_no_credential_value_reaches_the_model(monkeypatch, caplog):
     assert msgs[0] is clean, "nothing removed: the same message, the cache prefix intact"
     assert "Very$ecret-pass" not in msgs[1].content and "sk-abcdefgh" not in msgs[1].content
     assert "qa.user@example.com" in msgs[1].content
+
+
+def test_a_moved_finding_is_not_a_new_secret():
+    """The Security workflow compares by file and secret hash: a line added
+    above a known, audited finding does not turn it red; a new one does."""
+    from scripts.check_secrets import new_findings
+    baseline = {"results": {"docs/a.md": [{"hashed_secret": "h1", "line_number": 10}]}}
+    moved = {"results": {"docs/a.md": [{"hashed_secret": "h1", "line_number": 25,
+                                        "type": "Private Key"}]}}
+    assert new_findings(moved, baseline) == []
+    planted = {"results": {"docs/a.md": [{"hashed_secret": "h2", "line_number": 3,
+                                          "type": "Secret Keyword"}]}}
+    assert new_findings(planted, baseline) == ["docs/a.md:3 Secret Keyword"]

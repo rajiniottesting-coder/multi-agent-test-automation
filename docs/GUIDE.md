@@ -2267,7 +2267,8 @@ reads. `--stage` names the step; otherwise the story's labels choose it.
   or accept it in SECURITY.md with its reason) or a secret in a file (remove and
   rotate it; a false finding is marked audited in `.secrets.baseline`).
 - **Pinned actions.** Every `uses:` names a commit SHA with its tag in a comment;
-  Dependabot proposes updates weekly.
+  Dependabot proposes minor and patch updates weekly (a major version is a
+  person's move).
 - **Code owners.** `.github/CODEOWNERS` requests the maintainer's review on every
   pull request; turn on *Require review from Code Owners* in the protection of
   `main`.
