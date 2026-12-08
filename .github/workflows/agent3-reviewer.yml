@@ -100,7 +100,8 @@ jobs:
           LLM_MODEL: ${{ vars.LLM_MODEL || 'claude-opus-4-6' }}
           # A provider outage (5xx, timeout) falls back once to this model;
           # the run says so where it posts (core/llm_client.py).
-          LLM_MODEL_FALLBACK: ${{ vars.LLM_MODEL_FALLBACK || vars.LLM_MODEL_LIGHT }}
+          # VALIDATION ONLY (E302): a faster fallback than the 9 s cut.
+          LLM_MODEL_FALLBACK: claude-haiku-4-5
           # Optional pricing (USD per 1M tokens) for cost tracking
           LLM_PRICE_INPUT_PER_1M: ${{ vars.LLM_PRICE_INPUT_PER_1M }}
           LLM_PRICE_OUTPUT_PER_1M: ${{ vars.LLM_PRICE_OUTPUT_PER_1M }}
