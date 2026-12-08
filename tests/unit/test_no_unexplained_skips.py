@@ -72,7 +72,9 @@ def test_every_job_installs_the_locked_dependencies():
     assert not unhashed, f"pinned without a hash: {unhashed}"
     for wf in sorted((ROOT / ".github" / "workflows").glob("*.yml")):
         text = wf.read_text(encoding="utf-8")
-        assert not re.search(r"pip install -r requirements\.txt\s*$", text, re.M), wf.name
+        for line in re.findall(r"^.*pip install -r \S*requirements\.txt\s*$", text, re.M):
+            # only as the fallback for a checkout older than the lock
+            assert "requirements.lock" in text.split(line)[0].splitlines()[-2], (wf.name, line)
     for wf in sorted((ROOT / ".github").rglob("*.yml")):
         for use in re.findall(r"uses:\s*([\w./-]+@\S+)", wf.read_text(encoding="utf-8")):
             if not use.startswith("./"):
