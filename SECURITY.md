@@ -1,0 +1,87 @@
+# Security
+
+How to report a vulnerability, what the framework defends against, and how
+its dependencies are kept safe. What leaves the pipeline is in
+[docs/DATA_HANDLING.md](docs/DATA_HANDLING.md).
+
+## Reporting a vulnerability
+
+Report it privately: open a **draft security advisory** on this repository
+(*Security -> Advisories -> New draft security advisory*), or write to the
+repository owner. Do not open a public issue or pull request for it. Include
+what is affected, how to reproduce it and what an attacker gains. You get an
+answer within five working days.
+
+**Supported versions:** the latest release and `main`. Fixes are not
+back-ported to older releases.
+
+## Trust boundaries
+
+People with write access to the tracker project or the repository are trusted
+to the extent of their role; everything a model writes is **untrusted until a
+person merges it**. No agent merges, approves or closes its own work.
+
+| Input | Who controls it | Reaches | Controls | What remains |
+|---|---|---|---|---|
+| Story text, acceptance criteria, bug reports | Anyone who can edit the tracker project | Agent 0 and Agent 1 prompts, then test cases | Test cases need `human-approved` from a listed approver (R5); Agent 2's code passes the code-safety gate (S1) | A crafted story can make Agent 1 draft misleading test cases - the approver reads them |
+| Test case text | Tracker editors | Agent 2's prompt, then code | S1: generated code may only call the page objects - no process, network, file, environment or dynamic-code access, Python only under `pages/` and `tests/step_defs/`; Agent 4 checks it again before the browser run | A test can still type text into the application (L56) |
+| Review comments, `/fix` | Repository owners, members and collaborators only (`author_association` in `agent2_review_fix.yml`) | Agent 2's review fix | Same gate as a new story; pushes only if every check passes | - |
+| Pull request diffs | Anyone who opens a PR | Agent 3's prompt | Agent 3 can only comment; no `pull_request_target` trigger, so a fork's PR runs without the repository's secrets | A crafted diff can mislead the review comment - a person still reviews and merges |
+| Live application pages | The application under test | Exploration (PW1) and selector healing (PW2) prompts; the inventory | The model picks among the links or elements read (or none); the result is a pull request a person merges; destructive paths are never opened | - |
+| Model answers | The model provider | Code, test cases, comments | Pydantic schemas, the 37-check validator gate, S1, Agent 3's review, a person's merge | A plausible but wrong test reaches a reviewer |
+| Errors quoted back to people | Any service | Tracker comments, PR notes, health alerts | `core.redaction.redact` on every posted text | - |
+| Credentials in any of the above | - | Prompts | `core.redaction.secrets_removed` on every message before each model call | - |
+
+## Controls in the code
+
+- **Generated code** stays inside the page objects (S1, `validators/code_safety.py`),
+  checked in Agent 2's gate and again by Agent 4 before any browser run.
+  `BasePage.navigate()` opens only the application's hosts; `upload_file()`
+  only project files.
+- **Identity:** the agents write with a GitHub App installation token created
+  per job, valid one hour and revoked at the end (F-30); people review the
+  agents' pull requests like a colleague's.
+- **Approval:** only accounts or groups in `approvers` / `approver_groups` can
+  release a story to Agent 2 (R5).
+- **Spend:** budgets per story and per day are checked before every model call
+  (F-24); a held story waits for a person.
+- **Redaction:** both directions - what is posted for people, and what is sent
+  to the model.
+- **Workflows:** every action is pinned to a commit SHA (its tag in a
+  comment); workflows declare the permissions they need.
+- **Code owners:** `.github/CODEOWNERS` requests the maintainer's review on
+  every change; turn on *Require review from Code Owners* in the branch
+  protection of `main`.
+
+## Dependencies
+
+- `requirements.txt` is the one file people edit. `requirements.lock` is
+  compiled from it with a hash for every package, and every workflow installs
+  the lock with `pip install --require-hashes`. To change a dependency:
+
+      pip install pip-tools
+      pip-compile --generate-hashes --allow-unsafe --strip-extras \
+          --no-emit-index-url --output-file requirements.lock requirements.txt
+      pip install --require-hashes -r requirements.lock
+      python -m scripts.third_party_notices
+
+  and commit the three files. The unit suite fails when the lock misses a
+  requirement, pins another version than an exact pin, or lacks a hash, and
+  when THIRD_PARTY_NOTICES.md misses a locked package.
+- **Security workflow** (`.github/workflows/security.yml`): `pip-audit` on the
+  lock and `detect-secrets` on every tracked file, on every pull request, on
+  `main`, weekly and by hand. A new finding turns it red.
+- **Dependabot** proposes updates for the pinned actions weekly.
+
+### Accepted vulnerabilities
+
+| Id | Package | Why accepted | Review when |
+|---|---|---|---|
+| GHSA-6w46-j5rx-g56g (CVE-2025-71176) | pytest 8.3.3 (fixed in 9.0.3) | A local user on the same machine can pre-create `/tmp/pytest-of-<user>`. The pipeline runs on single-use GitHub-hosted runners; `pytest-playwright` 0.5.2 requires pytest below 9, and moving to it upgrades the whole browser stack. On a shared machine, run pytest with `--basetemp` pointing to a private directory | When `pytest-playwright` is upgraded |
+
+## Secrets
+
+Credentials live only in the repository's Actions secrets and a local `.env`
+(never committed: `.gitignore`). A secret found in the tracked files turns the
+Security workflow red: remove it, rotate it, and only then mark a false
+finding as audited in `.secrets.baseline`.

@@ -2254,6 +2254,29 @@ PRJ-12` prints each remaining step's estimate, what is left of the story's and
 today's budget, and whether it fits (exit `0` fits, `1` does not) - it only
 reads. `--stage` names the step; otherwise the story's labels choose it.
 
+### Security: dependencies, secrets, data (SECURITY.md)
+
+- **Locked dependencies.** Every workflow installs `requirements.lock`, compiled
+  from `requirements.txt` with a hash for every package (`pip install
+  --require-hashes`). Change `requirements.txt`, then compile the lock again and
+  regenerate `THIRD_PARTY_NOTICES.md` (the commands are in SECURITY.md); the unit
+  suite fails when the three disagree.
+- **The *Security* workflow** (`security.yml`) runs `pip-audit` on the lock and
+  `detect-secrets` on the tracked files - on every pull request, on `main`, on
+  Mondays at 08:47 IST and by hand. Red means a new known vulnerability (fix it,
+  or accept it in SECURITY.md with its reason) or a secret in a file (remove and
+  rotate it; a false finding is marked audited in `.secrets.baseline`).
+- **Pinned actions.** Every `uses:` names a commit SHA with its tag in a comment;
+  Dependabot proposes updates weekly.
+- **Code owners.** `.github/CODEOWNERS` requests the maintainer's review on every
+  pull request; turn on *Require review from Code Owners* in the protection of
+  `main`.
+- **Nothing secret reaches the model.** The value of every credential the
+  workflows pass, private-key blocks and token-shaped strings are removed from
+  each message before a model call (`core.redaction.secrets_removed`). What each
+  agent does send is in [DATA_HANDLING.md](./DATA_HANDLING.md).
+- **Licence:** not decided yet - see [LEGAL.md](./LEGAL.md).
+
 ### When something fails: retries, the fallback model and held stories
 
 Every failure has a defined path; none ends in a story waiting with no word.

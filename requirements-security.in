@@ -1,0 +1,5 @@
+# Tools of the Security workflow only (.github/workflows/security.yml) - not
+# installed by the agents. Compile: pip-compile --generate-hashes --allow-unsafe
+#   --strip-extras --no-emit-index-url requirements-security.in -o requirements-security.lock
+pip-audit==2.10.1
+detect-secrets==1.5.0
