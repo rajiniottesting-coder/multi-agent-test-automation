@@ -429,3 +429,120 @@ def test_every_agent_checks_the_config_at_start():
         src = (Path(__file__).resolve().parents[2] / "agents" / f"{name}.py").read_text()
         main = src[src.index("\ndef main("):]
         assert "enforce()" in main.split("\ndef ", 2)[1], name
+
+
+# ── Packaging: two roots, the client template, the release (P0-1, P0-2) ──
+
+REPO = Path(__file__).resolve().parents[2]
+
+
+def _key_paths(cfg, spec, path=""):
+    """Every key path of a config, not descending into maps keyed by data
+    (the schema's "*"): their keys are the application's own."""
+    out = set()
+    for key, value in (cfg or {}).items():
+        where = f"{path}.{key}" if path else key
+        out.add(where)
+        sub = spec.get(key) if isinstance(spec, dict) else None
+        if isinstance(value, dict) and isinstance(sub, dict) and "*" not in sub:
+            out |= _key_paths(value, sub, where)
+    return out
+
+
+def test_the_client_template_config_has_every_setting_and_matches_the_schema():
+    """templates/client/config/config.yaml is a client's starting point: it
+    passes the schema and holds every key this repository's config holds, so
+    a client sees each setting with its comment (only data-keyed maps, the
+    application's own names, may differ)."""
+    from core import config_schema, yaml_io
+    template = REPO / "templates" / "client" / "config" / "config.yaml"
+    assert config_schema.check_file(template) == []
+    schema = config_schema.load_schema()
+    ours = _key_paths(yaml_io.load_file(REPO / "config" / "config.yaml"), schema)
+    theirs = _key_paths(yaml_io.load_file(template), schema)
+    assert sorted(ours - theirs) == [], "add these settings to the client template"
+    assert sorted(theirs - ours) == [], "the client template holds settings the framework's config does not"
+
+
+def test_the_project_root_and_its_folder_in_the_repository_come_from_the_environment(tmp_path):
+    """QA_PROJECT_ROOT moves every project path and none of the framework's;
+    the project's folder in its repository is QA_PROJECT_PATH, else found
+    from the nearest .git."""
+    import subprocess
+    import sys
+    (tmp_path / ".git").mkdir()
+    project = tmp_path / "examples" / "shop"
+    project.mkdir(parents=True)
+    probe = ("from config import paths as p; print(p.FRAMEWORK_ROOT); print(p.PROJECT_ROOT); "
+             "print(p.PROJECT_PATH_IN_REPO); print(p.PROMPTS_DIR); print(p.CONFIG_YAML); "
+             "print(p.APP_CONTEXT_DIR); print(p.CONFIG_SCHEMA)")
+
+    def paths(**env):
+        base = {k: v for k, v in __import__("os").environ.items()
+                if k not in ("QA_PROJECT_ROOT", "QA_PROJECT_PATH")}
+        out = subprocess.run([sys.executable, "-c", probe], cwd=REPO, env={**base, **env},
+                             capture_output=True, text=True, check=True).stdout.splitlines()
+        return [Path(x) if i != 2 else x for i, x in enumerate(out)]
+
+    fw, root, in_repo, prompts, cfg, notes, schema = paths(QA_PROJECT_ROOT=str(project))
+    assert (fw, root, in_repo) == (REPO, project.resolve(), "examples/shop")
+    assert prompts == REPO / "prompts" and schema == REPO / "config" / "config.schema.yaml"
+    assert cfg == project.resolve() / "config" / "config.yaml"
+    assert notes == project.resolve() / "prompts" / "app_context"
+    assert paths(QA_PROJECT_ROOT=str(project), QA_PROJECT_PATH="qa/")[2] == "qa"
+    fw, root, in_repo, *_ = paths()
+    assert (fw, root, in_repo) == (REPO, REPO, "")
+
+
+def test_client_sync_copies_the_runtime_files_and_check_fails_on_an_edited_copy(tmp_path):
+    from scripts import client_sync
+    assert client_sync.differences(REPO, REPO) == []           # this repository: nothing to do
+    copied = client_sync.sync(tmp_path, REPO, "9.9.9")
+    assert sorted(copied) == sorted(client_sync.RUNTIME_FILES)
+    record = json.loads((tmp_path / client_sync.RECORD).read_text())
+    assert record["framework_version"] == "9.9.9"
+    assert client_sync.differences(tmp_path, REPO) == []
+    (tmp_path / "pages" / "base_page.py").write_text("# edited\n")
+    assert client_sync.differences(tmp_path, REPO) == ["pages/base_page.py"]
+    assert client_sync.sync(tmp_path, REPO, "9.9.9") == ["pages/base_page.py"]
+
+
+def test_a_release_tag_must_match_the_code_and_the_changelog():
+    from scripts import release
+    log = "# Changelog\n\n## [Unreleased]\n\n## [1.2.0] - 2027-01-01\n\n### Fixed\n- x\n\n## [1.1.0] - 2026-12-01\n- y\n"
+    assert release.notes("1.2.0", log) == "### Fixed\n- x"
+    assert release.notes("1.1.0", log) == "- y"
+    assert release.notes("1.3.0", log) is None
+    assert release.tag_problems("v1.2.0", "1.2.0", log) == []
+    assert any("does not match core/version.py" in p
+               for p in release.tag_problems("v1.1.0", "1.2.0", log))
+    assert any("no section" in p for p in release.tag_problems("v1.3.0", "1.3.0", log))
+    assert any("not a semantic version" in p for p in release.tag_problems("v1.2", "1.2", log))
+    assert any("does not start with 'v'" in p for p in release.tag_problems("1.2.0", "1.2.0", log))
+    assert release.is_prerelease("1.0.0-rc.1") and not release.is_prerelease("1.0.0")
+    from core.version import __version__
+    changelog = (REPO / "CHANGELOG.md").read_text(encoding="utf-8")
+    assert release.notes(__version__, changelog), "CHANGELOG.md needs a section for core/version.py"
+
+
+def test_a_release_archive_runs_a_client_project_made_from_the_template(tmp_path):
+    """The archive holds the framework and none of this repository's own
+    project, and a project made from its template syncs, passes the schema,
+    collects and reaches the onboarding check's inventory step, with nothing
+    from this repository on the path (scripts/release.py --smoke)."""
+    from scripts import release
+    tarball, _ = release.archive("0.0.0-test", tmp_path / "dist")
+    assert release.smoke(tarball, tmp_path / "work") == []
+
+
+def test_the_contents_check_names_a_project_file_that_reached_the_archive(tmp_path):
+    from scripts import release
+    for rel in release.REQUIRED:
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text("x")
+    assert release.contents_problems(tmp_path) == []
+    (tmp_path / "pages" / "login_page.py").write_text("x")
+    (tmp_path / "features").mkdir()
+    assert release.contents_problems(tmp_path) == [
+        "holds the repository's own project file features",
+        "holds the repository's own project file pages/login_page.py"]

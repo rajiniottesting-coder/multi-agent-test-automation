@@ -29,3 +29,33 @@
 *.docx   binary
 *.pdf    binary
 *.trace.zip binary
+
+# ── The framework release archive (P0-2, scripts/release.py) ────────────────
+# `git archive` leaves out every path marked export-ignore, so a release holds
+# the framework and none of this repository's own application project
+# (Automation Exercise): its config, inventory, notes, features, page objects,
+# step definitions, reports, CI workflows, the example projects, and the
+# framework's own tests. The runtime files a client copies (scripts/client_sync)
+# are kept: base_page.py, the two conftest.py files and the package markers.
+# A folder is named without a trailing slash (an attributes file never matches
+# `dir/`), and a pattern with a slash is anchored at the root, so the template's
+# own folders (templates/client/features, .github) are kept.
+/.github                     export-ignore
+/.secrets.baseline           export-ignore
+/app_inventory               export-ignore
+/features                    export-ignore
+/reports                     export-ignore
+/examples                    export-ignore
+config/config.yaml           export-ignore
+/pytest.ini                  export-ignore
+prompts/app_context          export-ignore
+pages/*                      export-ignore
+pages/__init__.py            -export-ignore
+pages/base_page.py           -export-ignore
+tests/integration            export-ignore
+tests/sandbox                export-ignore
+tests/unit                   export-ignore
+tests/step_defs/*            export-ignore
+tests/step_defs/__init__.py  -export-ignore
+tests/step_defs/conftest.py  -export-ignore
+docs/TEST_TRACK.md           export-ignore
