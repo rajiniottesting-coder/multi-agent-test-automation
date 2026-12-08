@@ -1121,10 +1121,10 @@ jobs:
           # in the report are appended by Python (build_final_comment), not the
           # model, so a lighter model cannot degrade correctness here.
           # Override with LLM_MODEL_LIGHT; falls back to LLM_MODEL, then Opus.
-          LLM_MODEL: ${{ vars.LLM_MODEL_LIGHT || vars.LLM_MODEL || 'claude-opus-4-6' }}
+          LLM_MODEL: claude-g-validation-unavailable   # VALIDATION ONLY (E306)
           # A provider outage (5xx, timeout) falls back once to this model;
           # the run says so where it posts (core/llm_client.py).
-          LLM_MODEL_FALLBACK: ${{ vars.LLM_MODEL_FALLBACK || vars.LLM_MODEL || 'claude-opus-4-6' }}
+          LLM_MODEL_FALLBACK: claude-g-validation-unavailable-too
           # Optional pricing (USD per 1M tokens) for cost tracking
           LLM_PRICE_INPUT_PER_1M: ${{ vars.LLM_PRICE_INPUT_PER_1M }}
           LLM_PRICE_OUTPUT_PER_1M: ${{ vars.LLM_PRICE_OUTPUT_PER_1M }}
