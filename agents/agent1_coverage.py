@@ -283,6 +283,8 @@ def main(argv=None) -> int:
     ap.add_argument("--force", action="store_true", help="Map again a story that has a map")
     ap.add_argument("--dry-run", action="store_true", help="Print the maps; post nothing")
     args = ap.parse_args(argv)
+    from core.config_schema import enforce
+    enforce()            # a misspelt or mistyped key in config.yaml stops the run here (P0-6)
     logging.basicConfig(level=logging.INFO,
                         format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
                         datefmt="%H:%M:%S")

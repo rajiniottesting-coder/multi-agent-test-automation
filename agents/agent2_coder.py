@@ -131,6 +131,7 @@ from config import (
     validate_required_env,
 )
 from config.paths import PROMPTS_DIR, CONFIG_YAML, FEATURES_DIR, PROJECT_ROOT
+from core.fences import fenced
 
 logging.basicConfig(
     level=logging.INFO,
@@ -1188,7 +1189,7 @@ def _build_base_page_helpers_block(project_root=None) -> str:
         "calls — they handle waits, iframes and DOM quirks consistently.\n"
         "Locators may use the ' >>> ' iframe chain, e.g.\n"
         "'iframe#pay >>> [data-test=card]'.\n\n"
-        "```python\n" + "\n".join(lines) + "\n```\n\n"
+        + fenced("\n".join(lines), "python") + "\n\n"
         "If you need a GENERIC helper that is not listed here, do NOT add it to\n"
         "BasePage yourself (it is a reserved, human-owned file) and do NOT\n"
         "silently write raw Playwright for it. Implement it as a method on the\n"
@@ -2060,7 +2061,7 @@ def _build_reused_then_steps_block(file_plan, already_generated,
              "another state gets its own Then step.",
              ""]
     for phrase, path, source in hits[:limit]:
-        lines += [f'- "{phrase}" - {path}:', "```python", source, "```", ""]
+        lines += [f'- "{phrase}" - {path}:', fenced(source, "python"), ""]
     return "\n".join(lines).rstrip()
 
 
@@ -2225,7 +2226,7 @@ def generate_file_content(
             f"intact. ADD new methods alongside them. Do NOT remove or rename\n"
             f"any existing code.\n\n"
             f"## Current content of `{file_plan.file_path}`:\n"
-            f"```python\n{existing_content}\n```\n"
+            f"{fenced(existing_content, 'python')}\n"
         )
         logger.info(
             f"Stage 2: extending existing file '{file_plan.file_path}' — "
@@ -2249,7 +2250,7 @@ def generate_file_content(
                                                                 previous_attempt):
             prev_attempt_block = (
                 f"\n\n## Your previous attempt (which had the issues above):\n"
-                f"```\n{previous_attempt}\n```\n"
+                f"{fenced(previous_attempt)}\n"
                 f"\nProduce a CORRECTED version of this file. Keep what was "
                 f"right; fix what the validator flagged."
                 + ("\nKeep every scenario's title, its `# JIRA:` marker line and "
@@ -2288,8 +2289,8 @@ def generate_file_content(
             "unless a comment asks otherwise. Do not make the file test anything "
             "the test cases do not state.\n\n"
             + "\n".join(f"- {c}" for c in review_feedback)
-            + "\n\n## The current file\n```\n" + (previous_attempt or "")
-            + "\n```\n\nReturn the COMPLETE corrected file.\n"
+            + "\n\n## The current file\n" + fenced(previous_attempt or "")
+            + "\n\nReturn the COMPLETE corrected file.\n"
         )
         logger.info(f"  Review mode: {len(review_feedback)} reviewer comment(s) for "
                     f"'{file_plan.file_path}'.")
@@ -4019,7 +4020,7 @@ def _generate_single_scenario(
     )
     user = (
         f"Existing feature file `{feature_file_path}` (for style and context only):\n"
-        f"```gherkin\n{existing_feature_content}\n```\n\n"
+        f"{fenced(existing_feature_content, 'gherkin')}\n\n"
         f"Generate ONE Scenario block for Jira Test Case {jira_key}:\n"
         f"  Summary: {summary}\n"
         f"  Description:\n{description}\n\n"
@@ -4254,9 +4255,9 @@ def _generate_missing_step_functions(
     user = (
         f"Existing step-def file `{step_defs_path}` (for style, fixtures and "
         f"imports already available — do NOT repeat any of it):\n"
-        f"```python\n{existing_step_defs}\n```\n\n"
+        f"{fenced(existing_step_defs, 'python')}\n\n"
         f"Feature file the steps come from (for context):\n"
-        f"```gherkin\n{feature_content}\n```\n\n"
+        f"{fenced(feature_content, 'gherkin')}\n\n"
         f"These feature steps have NO matching decorator yet. Write ONE decorated "
         f"function per step, and NOTHING else:\n{missing_block}\n\n"
         "Hard requirements:\n"
@@ -6387,6 +6388,8 @@ def main():
         ),
     )
     args = parser.parse_args()
+    from core.config_schema import enforce
+    enforce()            # a misspelt or mistyped key in config.yaml stops the run here (P0-6)
 
     # Fast-fail on missing config — much clearer than a 401 deep in a tool call
     validate_required_env(

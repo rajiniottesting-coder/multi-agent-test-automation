@@ -15,3 +15,9 @@ updates:
       day: "monday"
     open-pull-requests-limit: 5
     labels: ["dependencies"]
+    # A new major version of an action can change its inputs: proposed only
+    # when a person moves to it on purpose. Minor and patch updates (and
+    # security fixes) are proposed weekly.
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]

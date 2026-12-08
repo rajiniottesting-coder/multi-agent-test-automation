@@ -237,14 +237,35 @@ def _extract_json_object(text: str) -> str:
     """
     cleaned = _strip_markdown_fences(text)
 
-    # Find the first { and the last matching }
+    # The first "{" that starts a whole JSON object. A preamble can quote code
+    # with braces of its own ("{block}", an f-string the review discusses):
+    # 8 Dec 2026, Agent 3 on #610 failed twice because the slice from the
+    # FIRST "{" to the last "}" began inside such a quote.
+    # The longest such object wins, so a small one quoted in the preamble
+    # never stands in for the answer.
+    decoder = json.JSONDecoder()
+    best = None
+    i = cleaned.find("{")
+    while i != -1:
+        try:
+            obj, end = decoder.raw_decode(cleaned, i)
+        except ValueError:
+            end = None
+        if end is not None and isinstance(obj, dict):
+            if best is None or end - i > best[1] - best[0]:
+                best = (i, end)
+            i = cleaned.find("{", end)            # nothing inside it can be longer
+        else:
+            i = cleaned.find("{", i + 1)
+    if best:
+        return cleaned[best[0]:best[1]]
+
+    # Nothing parses: the first { to the last }, and let Pydantic report it
     start = cleaned.find("{")
     if start != -1:
         end = cleaned.rfind("}")
         if end != -1 and end > start:
             return cleaned[start:end + 1]
-
-    # Fallback: return cleaned text and let Pydantic report the parse error
     return cleaned
 
 

@@ -1,0 +1,333 @@
+# The keys config/config.yaml may hold, and their types (core/config_schema.py).
+# Framework-owned: an application's config is checked against it; it names
+# settings, never an application's words.
+#
+#   str | number | bool | list | map | any   - a value's type; "a|b" accepts either
+#   a nested mapping                          - a block, its keys checked the same way
+#   "*"                                       - a map keyed by data (aliases, a label's
+#                                               column, a feature file's story): every
+#                                               key accepted, its value checked by "*"
+#
+# null is accepted everywhere ("use the default"). Adding a setting to the code:
+# add its key here too - the unit suite fails when config.yaml or a code
+# default holds a key this file does not.
+repo_host:
+  type: str
+status_workflow:
+  enabled: bool
+  on_label:
+    '*': str
+  on_merge: str
+  on_close_unmerged: str
+tracker:
+  type: str
+  request_timeout_s: number
+  link_types:
+    '*':
+      name: str
+      query: str
+      inverse_query: str
+      from_field: str
+  retired_label: str
+components:
+  aliases:
+    '*': list|str
+  from_story_text: bool
+  typo_similarity: number
+  new_name_below: number
+pipeline_health:
+  enabled: bool
+  issue_type: str
+  summary: str
+  label: str
+  consecutive_failures: number
+  expiry_warn_days: number
+  model_check: str
+  spend_keep_days: number
+  schedule_window_hours: number
+  schedule_min_expected: number
+  schedule_min_share: number
+model_resilience:
+  max_retries: number
+  request_timeout_s: number
+  fallback: bool
+scan_retries:
+  max_failures: number
+  hold_label: str
+flaky_tests:
+  enabled: bool
+  window_days: number
+review:
+  max_prompt_tokens: number
+  max_parts: number
+reporting:
+  enabled: bool
+  store_branch: str
+  window_days: number
+  keep_days: number
+  severity_by_tag:
+    '*': str
+  default_severity: str
+  pdf_keep: number
+  sprint_summary: bool
+  sprint_summary_issue_type: str
+  sprint_summary_status: str
+  story_trend: bool
+  story_trend_points: number
+  story_trend_min_points: number
+  defect_history: bool
+  defect_keep_days: number
+  defect_history_forget: list
+  modules:
+    '*': list|str
+  density_per: number
+watch:
+  enabled: bool
+  story_edits: bool
+  test_case_changes: bool
+  retire_cancelled: bool
+  pr_sync: bool
+  deployments: bool
+  story_type: str
+  test_case_type: str
+  story_statuses: list
+  story_edit_days: number
+  drafted_label: str
+  coded_label: str
+  draft_label: str
+  update_label: str
+  regenerate_label: str
+  impact_label: str
+  cancelled: list
+  pr_prefix: str
+deployment:
+  enabled: bool
+  story_type: str
+  pending_label: str
+  deployed_label: str
+  mark_on_handover: bool
+bug_flow:
+  enabled: bool
+  bug_type: str
+  story_type: str
+  mark_pending: bool
+  done_on_merge: bool
+  expected_headings: list
+  steps_headings: list
+  actual_headings: list
+prompt_regression:
+  enabled: bool
+  agent1_stories: list
+  agent1_min_cases: number
+  agent1_max_cases: number
+  agent2_stories: list
+  agent3_reviews:
+    '*': str
+  triggers:
+    agent1: list
+    agent2: list
+    agent3: list
+cleanup:
+  delete_label: str
+live_browser:
+  explore_missing_pages: bool
+  explore_branch_prefix: str
+  explore_max_pages: number
+  explore_max_links: number
+  explore_max_elements: number
+  explore_never_visit: list
+  heal_selectors: bool
+  heal_branch_prefix: str
+  heal_max_pages: number
+  heal_failure_kinds: list
+app_health:
+  wait_minutes: number
+  interval_seconds: number
+  element_timeout_ms: number
+handoff:
+  enabled: bool
+  max_chain: number
+  workflows:
+    '*': str
+defects:
+  enabled: bool
+  issue_type: str
+  label: str
+  passing_label: str
+  open_statuses: list
+  max_new_per_run: number
+  only_after_retry: bool
+  trace_links: bool
+  copy_components: bool
+  unmapped_label: str
+  trace_owners:
+    '*': str
+  close_categories:
+    '*': str
+  resolution_categories:
+    '*': str
+  reuse_person_defects: bool
+  retest_resolved: bool
+  retested_label: str
+  raise_label: str
+  retest_max_per_run: number
+  link_recurrences: bool
+  priority_by_severity:
+    '*': str
+  priority_from_story: bool
+  record_environment: bool
+usage_ledger:
+  store: str
+budget:
+  enabled: bool
+  per_story_usd: number
+  per_day_usd: number
+  warn_at: number
+  timezone: str
+  hold_label: str
+  preflight: bool
+  preflight_samples: number
+  preflight_min_samples: number
+  estimates_usd:
+    '*': number
+app_under_test:
+  name: str
+  base_url: str
+  inventory_file: str
+  health_check: list
+  reference_files:
+    feature: str
+    step_def: str
+    page_object: str
+  reserved_paths: list
+  extendable_paths: list
+  auto_extend_page_objects: bool
+browser:
+  headless: bool
+  slow_mo: number
+  viewport:
+    width: number
+    height: number
+  timeout: number
+  navigation_retry_delays_ms: list
+  block_hosts: list
+agents:
+  agent1_analyst:
+    readiness:
+      require_acceptance_criteria: bool
+    max_output_tokens: number
+    max_input_tokens: number
+    selection:
+      issue_type: str
+      allowed_statuses: list
+      required_labels: list
+      excluded_labels: list
+      sprint: str
+    completion_label: str
+    trigger_labels_to_remove: list
+    max_stories_per_run: number
+    coverage_map:
+      max_stories_per_run: number
+      max_output_tokens: number
+      skip_labels: list
+  agent2_coder:
+    max_input_tokens: number
+    approval_label: str
+    approver_groups: list
+    approvers: list
+    code_safety:
+      enabled: bool
+      allow: list
+      code_dirs: list
+    selection:
+      issue_type: str
+      allowed_statuses: list
+      required_labels: list
+      excluded_labels: list
+      sprint: str
+    regenerate_selection:
+      issue_type: str
+      allowed_statuses: list
+      required_labels: list
+      excluded_labels: list
+      sprint: str
+    update_selection:
+      issue_type: str
+      allowed_statuses: list
+      required_labels: list
+      excluded_labels: list
+      sprint: str
+    completion_label: str
+    regenerate_label: str
+    update_label: str
+    coverage_audit: bool
+    step_fidelity_audit: bool
+    suggest_reserved_methods: bool
+    suggest_reserved_methods_max: number
+    incomplete_label: str
+    max_stories_per_run: number
+    scan_deadline_minutes: number
+    review_fix:
+      enabled: bool
+      command: str
+      branch_prefix: str
+      max_files: number
+  agent0_impact:
+    enabled: bool
+    shadow_mode: bool
+    uncovered_hint: bool
+    uncovered_max_age_hours: number
+    selection:
+      issue_type: str
+      allowed_statuses: list
+      required_labels: list
+      excluded_labels: list
+    labels:
+      check: str
+      proposed: str
+      applied: str
+      reverted: str
+      ready: str
+      drift: str
+      context_retry: str
+    review:
+      issue_type: str
+      summary_prefix: str
+      done_status: str
+    weights:
+      structural: number
+      component: number
+      semantic: number
+      adjudicated: number
+    thresholds:
+      must_update: number
+      review: number
+    max_candidates: number
+    reconcile:
+      closed_scans: number
+      no_pr_days: number
+      reset_labels: list
+      story_reset_labels: list
+    context_update:
+      enabled: bool
+      branch_prefix: str
+      additions: bool
+      max_addition_chars: number
+      module_budget_chars: number
+    inventory_update:
+      enabled: bool
+      branch_prefix: str
+      max_additions_per_page: number
+      hold_ratio: number
+      code_dirs: list
+      layout_min_pages: number
+  agent4_runner:
+    pr_selection:
+      enabled: bool
+      smoke_tag: str
+      full_label: str
+      shared_pages: list
+ai_metrics:
+  enabled: bool
+  story_type: str
+  coded_label: str

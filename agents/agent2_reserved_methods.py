@@ -34,6 +34,7 @@ import re
 import textwrap
 import uuid
 from pathlib import Path
+from core.fences import fenced
 
 logger = logging.getLogger(__name__)
 
@@ -354,7 +355,7 @@ def build_prompt(asked: list, sites: dict, sources: dict, inventory: dict,
         if len(text) > _MAX_FILE_CHARS:
             text = text[:_MAX_FILE_CHARS] + "\n# ... (cut)"
         parts += [f"## Reserved file `{path}` (class `{cls_name}`, inventory page "
-                  f"`{page or 'none declared'}`)", "", "```python", text, "```", "",
+                  f"`{page or 'none declared'}`)", "", fenced(text, "python"), "",
                   f"### Elements of inventory page `{page}`" if page else
                   "### Elements", "", page_elements(inventory, page) if page else
                   "(the class declares no INVENTORY_PAGE)", ""]
@@ -378,7 +379,7 @@ def build_prompt(asked: list, sites: dict, sources: dict, inventory: dict,
         parts += [f"### `{key}` (in `{need['file']}`)", "",
                   f"The step calls `{need.get('var') or 'page'}.{need['method']}(...)`{how}."]
         if site.get("code"):
-            parts += ["The step function that calls it:", "", "```python", site["code"], "```"]
+            parts += ["The step function that calls it:", "", fenced(site["code"], "python")]
         else:
             parts += ["(The step function is no longer in the generated files; draft from "
                       "the method's name and the page.)"]
@@ -430,8 +431,8 @@ def render(results: list, not_drafted=(), limit: int = 0) -> str:
             # The first line says where it goes - and keeps the method's own
             # indent: the tracker trims a code block's leading whitespace, and
             # a `def` at column 0 above an indented body cannot be pasted as is.
-            lines += [f"{name}{note}", "", "```python",
-                      f"# in class {r['class']} ({r['file']})", r["code"], "```", ""]
+            lines += [f"{name}{note}", "",
+                      fenced(f"# in class {r['class']} ({r['file']})\n{r['code']}", "python"), ""]
         elif r.get("missing_elements"):
             lines += [f"{name} - not drafted: it needs element(s) the app inventory does not "
                       f"have: {'; '.join(r['missing_elements'])}. Add each (`python -m "
