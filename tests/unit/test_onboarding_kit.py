@@ -546,3 +546,72 @@ def test_the_contents_check_names_a_project_file_that_reached_the_archive(tmp_pa
     assert release.contents_problems(tmp_path) == [
         "holds the repository's own project file features",
         "holds the repository's own project file pages/login_page.py"]
+
+
+# ── Projects in folders of this repository (P0-4, scripts/qa_project.py) ──
+
+def test_a_run_is_for_the_folder_named_or_the_one_all_changed_files_are_in(tmp_path):
+    from scripts import qa_project
+    for folder in ("examples/shop", "examples/shop2"):
+        (tmp_path / folder / "config").mkdir(parents=True)
+        (tmp_path / folder / "config" / "config.yaml").write_text("{}")
+    (tmp_path / "templates" / "client" / "config").mkdir(parents=True)
+    (tmp_path / "templates" / "client" / "config" / "config.yaml").write_text("{}")
+    folders = qa_project.project_folders(tmp_path)
+    assert folders == ["examples/shop", "examples/shop2"], "a template is not a project"
+    assert qa_project.check_folder(" examples/shop/ ", tmp_path) == "examples/shop"
+    assert qa_project.check_folder("", tmp_path) == "" == qa_project.check_folder(".", tmp_path)
+    for bad in ("examples/none", "../etc", "examples/shop;rm -rf /", "-x"):
+        with pytest.raises(ValueError):
+            qa_project.check_folder(bad, tmp_path)
+    of = qa_project.folder_of
+    assert of(["examples/shop/pages/a.py", "examples/shop/features/b.feature"], folders) == "examples/shop"
+    assert of(["examples/shop2/pages/a.py"], folders) == "examples/shop2", "longest folder wins"
+    assert of(["examples/shop/pages/a.py", "core/x.py"], folders) == "", "a framework change: root"
+    assert of(["examples/shop/a", "examples/shop2/b"], folders) == ""
+    assert of(["pages/x.py"], folders) == "" and of([], folders) == ""
+
+
+def test_the_root_project_sets_only_qa_dir_and_a_folder_sets_its_roots(tmp_path):
+    from scripts import qa_project
+    assert qa_project.environment("", tmp_path) == {"QA_DIR": "."}
+    env = qa_project.environment("examples/shop", tmp_path)
+    assert env == {"QA_DIR": "examples/shop", "QA_PROJECT_PATH": "examples/shop",
+                   "QA_PROJECT_ROOT": str(tmp_path / "examples/shop"),
+                   "PYTHONPATH": str(tmp_path)}
+    qa_project.link_reports("examples/shop", tmp_path)
+    assert (tmp_path / "reports").resolve() == (tmp_path / "examples/shop/reports").resolve()
+    qa_project.link_reports("", tmp_path)                       # the root: nothing to do
+
+
+def test_every_project_folder_is_a_complete_project_in_step_with_the_framework():
+    """Each examples/<app>: its config passes the schema, its runtime files are
+    the framework's (client_sync --check), and its tracker scope is its own -
+    the root project excludes its labels, so no story is processed twice."""
+    from core import config_schema, yaml_io
+    from scripts import client_sync, qa_project
+    folders = qa_project.project_folders(REPO)
+    assert folders, "examples/ holds at least the second application's project"
+    root_scope = (yaml_io.load_file(REPO / "config" / "config.yaml")["tracker"].get("scope") or {})
+    for folder in folders:
+        project = REPO / folder
+        assert config_schema.check_file(project / "config" / "config.yaml") == [], folder
+        assert client_sync.differences(project, REPO) == [], \
+            f"python -m scripts.client_sync --root {folder}"
+        labels = (yaml_io.load_file(project / "config" / "config.yaml")["tracker"]
+                  .get("scope") or {}).get("labels") or []
+        assert labels, f"{folder}: tracker.scope.labels names the project's stories"
+        assert set(labels) <= set(root_scope.get("excluded_labels") or []), \
+            f"the root config's tracker.scope.excluded_labels must hold {labels}"
+
+
+def test_every_workflow_started_for_a_project_accepts_its_folder():
+    """The hand-off passes `project` to the workflow it starts
+    (core/handoff.project_inputs); a workflow without the input would refuse
+    the start."""
+    from core import yaml_io
+    workflows = yaml_io.load_file(REPO / "config" / "config.yaml")["handoff"]["workflows"]
+    for key in ("agent1_analyst", "agent2_coder"):
+        wf = yaml_io.load_file(REPO / ".github" / "workflows" / workflows[key])
+        on = wf.get("on") or wf.get(True)
+        assert "project" in on["workflow_dispatch"]["inputs"], workflows[key]
