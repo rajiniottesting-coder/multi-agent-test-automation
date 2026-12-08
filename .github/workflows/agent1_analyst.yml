@@ -63,6 +63,10 @@ on:
         description: "Set by the hand-off (core/handoff.py): runs started in a row. Leave blank."
         required: false
         default: ""
+      project:
+        description: "Optional: the application project's folder (examples/<app>). Blank: this repository's own project."
+        required: false
+        default: ""
   # Started by a tracker rule (an automation calling GitHub's repository_dispatch
   # with this event type, e.g. when a person approves) - scan mode, as on schedule.
   repository_dispatch:
@@ -112,6 +116,11 @@ jobs:
         with:
           ref: main
 
+      - name: Select the project (scripts/qa_project.py)
+        uses: ./.github/actions/qa-project
+        with:
+          project: ${{ github.event.inputs.project }}
+
       - name: Set up Python 3.13
         uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5
         with:
@@ -139,6 +148,7 @@ jobs:
         run: python -m scripts.start_agent --agent agent1_analyst --record-waiting reports/handoff_waiting.json
 
       - name: Run Agent 1
+        working-directory: ${{ env.QA_DIR || '.' }}
         env:
           # LLM credentials (any OpenAI-compatible endpoint)
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}

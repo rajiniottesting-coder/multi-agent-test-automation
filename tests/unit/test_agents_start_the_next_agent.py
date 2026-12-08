@@ -85,6 +85,19 @@ def test_a_waiting_story_starts_the_agent_in_scan_mode():
     assert host.started == [("a.yml", "main", {"chain": "1"})], "scan mode: no story_key"
 
 
+def test_a_project_in_a_folder_starts_the_next_agent_on_the_same_project(monkeypatch):
+    """examples/<app> (P0-4): the started run gets the folder as its `project`
+    input; the root project's start is unchanged (no extra input, which a
+    workflow without it would refuse)."""
+    from config import paths
+    monkeypatch.setattr(paths, "PROJECT_PATH_IN_REPO", "examples/shop")
+    host = Host()
+    _start(Tracker({"ready": ["S-1"]}), host)
+    assert host.started == [("a.yml", "main", {"chain": "1", "project": "examples/shop"})]
+    monkeypatch.setattr(paths, "PROJECT_PATH_IN_REPO", "")
+    assert handoff.project_inputs() == {}
+
+
 def test_nothing_waiting_starts_nothing():
     host = Host()
     out = _start(Tracker(), host)
