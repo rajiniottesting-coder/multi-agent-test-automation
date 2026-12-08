@@ -708,6 +708,15 @@ def test_a_provider_outage_falls_back_once_and_says_so(monkeypatch):
     assert llm_client.fallback_note() == ""
 
 
+def test_a_call_not_bound_to_a_model_is_not_repeated(monkeypatch):
+    """Agent 3 on #601: the fallback repeats the call as the same method on a
+    copy of its model - a plain function has none, so its error stands."""
+    client, calls = _client(monkeypatch, {})
+    with pytest.raises(type(_http_error(503))):
+        client._call_with_quota_check(lambda m: (_ for _ in ()).throw(_http_error(503)), ["p"])
+    assert llm_client.fallbacks_used() == []
+
+
 def test_both_models_down_is_one_clear_error(monkeypatch):
     client, calls = _client(monkeypatch, {"main-model": _http_error(503),
                                           "alt-model": _http_error(502)})

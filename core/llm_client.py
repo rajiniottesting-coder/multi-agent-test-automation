@@ -912,8 +912,13 @@ class LLMClient:
 
     def _call_fallback(self, callable_fn, alt: str, primary_error: Exception, *args, **kwargs):
         """The same call once more on `alt`, with the same settings."""
+        # The call is repeated as the same method on a copy of the model it is
+        # bound to (every caller passes `self.llm.invoke`-style bound methods);
+        # anything else is not repeated and its error stands.
         primary = getattr(callable_fn, "__self__", None)
-        if primary is None or not hasattr(primary, "model_copy"):
+        name = getattr(callable_fn, "__name__", "")
+        if primary is None or not hasattr(primary, "model_copy") \
+                or not callable(getattr(primary, name, None)):
             raise primary_error
         from core.redaction import redact
         reason = redact(f"{type(primary_error).__name__}: {str(primary_error)[:160]}")
@@ -924,7 +929,7 @@ class LLMClient:
         logger.warning("=" * 66)
         alt_llm = primary.model_copy(update={"model_name": alt})
         try:
-            response = getattr(alt_llm, callable_fn.__name__)(*args, **kwargs)
+            response = getattr(alt_llm, name)(*args, **kwargs)
         except Exception as e2:
             self._raise_known(e2, alt)
             if is_transient_provider_error(e2):
