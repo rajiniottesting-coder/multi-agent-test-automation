@@ -18,7 +18,7 @@ one line in `config/config.yaml`. Nothing in `agents/` changes.
 | Where | How | When |
 |---|---|---|
 | Its own repository | Start from `templates/client/` (its README): the project's files only, a framework release checked out at `.qa-framework/` on `PYTHONPATH`, `QA_PROJECT_ROOT` at the project, the runtime files synced by `scripts/client_sync.py`, its browser tests in `.github/workflows/qa-tests.yml` | The application's team owns its tests and takes framework releases on its own schedule ([UPGRADING.md](./UPGRADING.md)) |
-| A folder of this repository (`examples/<app>/`) | The workflows set `QA_PROJECT_ROOT`/`QA_PROJECT_PATH` to the folder; its stories carry its own label | Several applications share one framework checkout and its agent workflows |
+| A folder of this repository (`examples/<app>/`, e.g. `examples/todomvc/`) | Copy `templates/client/` into the folder, run `python -m scripts.client_sync --root examples/<app>`, give its stories a label (`tracker.scope.labels`) and add the label to the root config's `tracker.scope.excluded_labels`; start Agents 1 and 2 and *Inventory draft* with the folder as `project` - pull requests find their project by their files | Several applications share one framework checkout and its agent workflows |
 | This repository's root | Replace this project's files (the changes below) | One application at a time |
 
 The changes below are the same in all three; make them in the project's files.
