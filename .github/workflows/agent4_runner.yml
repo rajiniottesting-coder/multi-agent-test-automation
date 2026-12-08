@@ -1103,7 +1103,7 @@ jobs:
         # The `test` job uploaded reports/ as an artifact. We download it
         # here so Agent 5 can parse junit.xml. Same workflow run, so no
         # cross-workflow auth/run-id complexity needed.
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with:
           name: pytest-report-${{ github.run_id }}
           path: reports/
@@ -1191,7 +1191,7 @@ jobs:
         # A run that produced no report is itself reported by the triage
         # (a health alert), so a missing artifact must not stop this job.
         continue-on-error: true
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with:
           name: pytest-report-${{ github.run_id }}
           path: reports/
