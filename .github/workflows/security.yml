@@ -5,11 +5,11 @@
 #     the Python vulnerability databases. A finding fails the check unless
 #     SECURITY.md accepts it - each accepted id is listed there with its reason
 #     and passed below with --ignore-vuln.
-#   - Secrets: detect-secrets reads every tracked file against
-#     .secrets.baseline, where each known finding is audited (a test fixture's
-#     fake key, a commit SHA). A new finding fails the check: remove the secret
-#     and rotate it, or - when it is not one - add it to the baseline with
-#     `detect-secrets scan --baseline .secrets.baseline` and mark it audited.
+#   - Secrets: detect-secrets reads every tracked file; a finding the audited
+#     .secrets.baseline does not hold (by file and secret hash, not line) fails
+#     the check: remove the secret and rotate it, or - when it is not one - add
+#     it with `detect-secrets scan --baseline .secrets.baseline` and mark it
+#     audited (scripts/check_secrets.py).
 #
 # Runs on every pull request, on main, weekly, and by hand.
 name: Security
@@ -55,5 +55,6 @@ jobs:
             -r requirements.lock --ignore-vuln GHSA-6w46-j5rx-g56g
 
       - name: Secrets in the tracked files
-        run: |
-          git ls-files -z | xargs -0 detect-secrets-hook --baseline .secrets.baseline
+        # By file and secret hash, never by line: a line added above a known
+        # finding is not a new secret (scripts/check_secrets.py).
+        run: python -m scripts.check_secrets
