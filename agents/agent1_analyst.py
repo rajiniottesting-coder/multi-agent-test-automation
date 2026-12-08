@@ -490,11 +490,16 @@ def run(story_id: str, dry_run: bool = False, replay: bool = False) -> dict:
         # What verifies each acceptance criterion, where the reviewer reads it.
         # Best-effort: the test cases are already written, so a failed comment
         # must not fail the run.
-        if coverage_lines:
+        # A draft written by the fallback model says so, where the reviewer
+        # reads the test cases.
+        from core.llm_client import fallback_note
+        note = fallback_note()
+        if coverage_lines or note:
             try:
                 from integrations.tracker import add_markdown_comment
                 add_markdown_comment(jira, story_id, "[agent1:coverage] Acceptance criteria and the test "
-                                 "cases that verify them\n" + "\n".join(coverage_lines))
+                                 "cases that verify them\n" + "\n".join(coverage_lines)
+                                 + (f"\n\n{note}" if note else ""))
             except Exception as e:                                 # noqa: BLE001
                 logger.warning(f"Could not post the coverage comment on {story_id}: {e}")
 
@@ -755,8 +760,9 @@ def main():
             logger.info("Sprint scope: ALL sprints (no sprint filter configured)")
 
         jira = get_tracker()
+        from core import scan_attempts
         stories = jira.find_stories_to_process(
-            selection,
+            scan_attempts.selection_without_held(selection),
             max_results=max_stories,
             sprint_override=args.sprint,
         )
@@ -781,6 +787,8 @@ def main():
                                  dry_run=args.dry_run):
                     result = run(story["key"], dry_run=args.dry_run)
                 results.append(result)
+                scan_attempts.record_success(jira, story["key"], "Agent 1 (Test Designer)",
+                                             dry_run=args.dry_run)
                 # A story that needs a person keeps its trigger label otherwise:
                 # every scan takes it first and stops on it again, a place
                 # another story waits for (4 Nov 2026).
@@ -822,6 +830,9 @@ def main():
                     removed = hand_back(jira, story["key"], e, agent_config)
                     logger.error(f"{story['key']}: handed back to a person - removed "
                                  f"{removed or 'no label'}, the next scan skips it.")
+                else:                     # G8: the same failure scan after scan holds it
+                    scan_attempts.record_failure(jira, story["key"], "Agent 1 (Test Designer)",
+                                                 e, dry_run=args.dry_run)
                 results.append({
                     "story_id": story["key"],
                     "story_summary": story["summary"],

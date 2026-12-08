@@ -317,6 +317,25 @@ DEFAULTS: dict = {
         # false - it reads everything, as before.
         "from_story_text": True,
     },
+    # Provider outages (core/llm_client.py). The transport retries a 5xx, a
+    # timeout or a dropped connection with exponential backoff (0.5 s
+    # doubling, at most 8 s apart); then, with `fallback` on, the call goes
+    # once to the fallback model - LLM_MODEL_FALLBACK, else LLM_MODEL, the
+    # first that differs from the client's own model - and what the run posts
+    # says so. Quota, credit, truncation and input-cap errors never fall back.
+    "model_resilience": {
+        "max_retries": 5,             # 0.5+1+2+4+8 s: about 15 s per model
+        "request_timeout_s": 600.0,   # one request (a long code generation fits)
+        "fallback": True,
+    },
+    # G8 (core/scan_attempts.py): a story a scheduled scan (Agents 0, 1, 2)
+    # fails on this many times in a row is held with `hold_label` and one
+    # comment; a person removes the label to retry. Outages (model provider,
+    # network, HTTP 5xx) are not counted; a success clears the count. 0: off.
+    "scan_retries": {
+        "max_failures": 3,
+        "hold_label": "ai-retry-hold",
+    },
     # PW1 and PW2: the two steps that read the live application in a browser
     # (Playwright, signed in as the nightly check signs in). Each opens a pull
     # request a person reviews; nothing is merged by an agent.

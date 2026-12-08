@@ -1479,7 +1479,7 @@ nothing is protected — a board id and a project key appear in every Jira URL.
 | Tab | Names |
 |---|---|
 | **Secrets** | `JIRA_API_TOKEN`, `JIRA_EMAIL`, `OPENAI_API_KEY`, `GH_APP_PRIVATE_KEY` (the agents' GitHub App), `GH_PAT` (only until the App is set up), `APP_USER_REGISTERED`, `APP_PASSWORD` |
-| **Variables** | `JIRA_URL`, `JIRA_PROJECT_KEY`, `JIRA_BOARD_ID`, `GH_REPO`, `GH_APP_CLIENT_ID` (the agents' GitHub App), `OPENAI_API_BASE`, `LLM_MODEL`, `LLM_MODEL_LIGHT` (optional: a cheaper model for Agents 1 and 5, and for single light calls: the exploration's link choice (PW1) and a selector heal (PW2), each proposed in a pull request a person reviews; the draft of a method a reserved page object lacks (E289, comment text, never committed); and the health check's probe), both `LLM_PRICE_*` |
+| **Variables** | `JIRA_URL`, `JIRA_PROJECT_KEY`, `JIRA_BOARD_ID`, `GH_REPO`, `GH_APP_CLIENT_ID` (the agents' GitHub App), `OPENAI_API_BASE`, `LLM_MODEL`, `LLM_MODEL_FALLBACK` (optional: the model a provider outage falls back to; unset - the light model for steps on the main model and the main model for the others, see *When something fails*), `LLM_MODEL_LIGHT` (optional: a cheaper model for Agents 1 and 5, and for single light calls: the exploration's link choice (PW1) and a selector heal (PW2), each proposed in a pull request a person reviews; the draft of a method a reserved page object lacks (E289, comment text, never committed); and the health check's probe), both `LLM_PRICE_*` |
 
 The workflows reference them as `${{ secrets.NAME }}` and `${{ vars.NAME }}`
 respectively; `tests/unit/test_workflow_secrets.py` fails if an identifier is
@@ -2253,6 +2253,21 @@ each step's newest `preflight_samples` and deletes the rest), or
 PRJ-12` prints each remaining step's estimate, what is left of the story's and
 today's budget, and whether it fits (exit `0` fits, `1` does not) - it only
 reads. `--stage` names the step; otherwise the story's labels choose it.
+
+### When something fails: retries, the fallback model and held stories
+
+Every failure has a defined path; none ends in a story waiting with no word.
+
+| What fails | What happens |
+|---|---|
+| **The model provider** (HTTP 5xx, 529, a timeout, a dropped connection) | The transport retries with exponential backoff (`model_resilience.max_retries`, 0.5 s doubling, at most 8 s apart; each request bounded by `request_timeout_s`). Then the call goes **once** to the fallback model - `LLM_MODEL_FALLBACK`, else `LLM_MODEL`, the first that differs from the client's own model (the workflows set it: the light model for steps on the main model, the main model for steps on the light one). What the run posts says so: `⚠️ Model fallback: N model call(s) ran on the fallback model ...` in the pull request (Agent 2), the review (Agent 3), the fix summary, the coverage comment (Agent 1) and the results report (Agent 5). Both down: `ModelUnavailableError`, and the next run tries again. Quota, credit, truncation and input-cap errors never fall back - another model does not fix them. The pipeline health probe never falls back: it checks each model itself |
+| **Agent 0: one part of the assessment** | The parts already judged stand; the failed part's candidates are ranked on their structural and component evidence alone (none shown as unaffected) and the report says `⚠ Not assessed by the model: N candidate(s)`. Decide them in the Impact Review, or re-run with `--story KEY --force`. Every part failing is a failure, not a report |
+| **Agent 0: a story** | One `[agent0:failed]` comment says why - once per kind of failure, not every scan - and the scan run is **red**, so the health check counts it. A failure the next scan would repeat (output cut off, prompt over the cap) removes `impact-check` with the setting to raise |
+| **Agent 0: the context update** | The story gets `labels.context_retry` (`context-update-retry`); the next scan proposes the update again and removes the label once it succeeds |
+| **Agent 5: the summary's model call** | The summary is written by code from the measured results (`Summary written without the model: ...`) - the report is always posted |
+| **Agent 2: the coverage or step-fidelity audit** | They never stop the run; the pull request lists them under **Checks not run**, so no finding is not read as a clean result |
+| **The same failure, scan after scan** (Agents 0, 1, 2) | Each agent counts a story's failed scans in a row (issue property `ai-scan-failures`); at `scan_retries.max_failures` (3) the story gets `scan_retries.hold_label` (`ai-retry-hold`) and one `[scan:held]` comment with the last error. A held story is not selected; remove the label to retry (the count starts again). Outages - the provider (also after its fallback), a dropped connection, a timeout, HTTP 5xx - are never counted, and a success clears the count |
+| **The tracker** (Jira) | Each request is bounded (`tracker.request_timeout_s`, 60 s) and retried by the client with backoff; a hung connection no longer holds the job to its timeout |
 
 ### Reports: history, dashboard, traceability, PDF (RP1-RP4, RP6, RP8)
 

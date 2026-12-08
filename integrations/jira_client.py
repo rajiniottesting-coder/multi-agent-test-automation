@@ -60,7 +60,10 @@ class JiraClient:
     def client(self) -> JIRA:
         """Lazy-init the Jira client (only connects when first accessed)."""
         if self._client is None:
-            self._client = JIRA(server=self.url, basic_auth=(self.email, self.token))
+            # A bounded request (tracker.request_timeout_s); the library
+            # retries a failed one with backoff.
+            self._client = JIRA(server=self.url, basic_auth=(self.email, self.token),
+                                timeout=self._settings["request_timeout_s"])
         return self._client
 
     # Link types and the retired label come from config.yaml, so no agent -

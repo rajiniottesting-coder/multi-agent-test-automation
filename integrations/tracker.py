@@ -433,11 +433,18 @@ _DEFAULT_LINK_TYPES: dict[str, dict] = {
 _DEFAULT_RETIRED_LABEL = "ai-retired"
 
 
+# One tracker request may take this long before it fails (and the client's own
+# retries, with backoff, try it again). Without it a hung connection held the
+# job until the workflow's own timeout.
+_DEFAULT_REQUEST_TIMEOUT_S = 60.0
+
+
 def tracker_settings() -> dict:
     """`tracker.link_types` and `tracker.retired_label` from config.yaml,
     merged over the defaults above. Never raises.
 
-    Returns {"link_types": {kind: {...}}, "retired_label": str}.
+    Returns {"link_types": {kind: {...}}, "retired_label": str,
+    "request_timeout_s": float}.
     """
     raw: dict = {}
     try:
@@ -453,9 +460,14 @@ def tracker_settings() -> dict:
         merged = dict(_DEFAULT_LINK_TYPES[kind])
         merged.update(configured.get(kind) or {})
         link_types[kind] = merged
+    try:
+        timeout = float(raw.get("request_timeout_s") or _DEFAULT_REQUEST_TIMEOUT_S)
+    except (TypeError, ValueError):
+        timeout = _DEFAULT_REQUEST_TIMEOUT_S
     return {
         "link_types": link_types,
         "retired_label": raw.get("retired_label") or _DEFAULT_RETIRED_LABEL,
+        "request_timeout_s": timeout,
     }
 
 
