@@ -287,7 +287,8 @@ def write_allure_metadata(results_dir, config: Optional[dict] = None,
     try:
         results = Path(results_dir)
         results.mkdir(parents=True, exist_ok=True)
-        root = Path(project_root or Path(__file__).resolve().parents[1])
+        from config.paths import PROJECT_ROOT
+        root = Path(project_root or PROJECT_ROOT)
 
         if config is None:
             try:

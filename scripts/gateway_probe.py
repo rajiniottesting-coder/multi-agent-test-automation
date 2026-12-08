@@ -40,7 +40,8 @@ except ImportError:
 # Load .env if present (same convention as scripts/smoke_test.py)
 try:
     from dotenv import load_dotenv
-    load_dotenv(Path(__file__).resolve().parent.parent / ".env")
+    from config.paths import ENV_FILE
+    load_dotenv(ENV_FILE)
 except ImportError:
     pass
 

@@ -8,11 +8,12 @@ import logging
 from typing import Optional
 from jira import JIRA, Issue
 from dotenv import load_dotenv
+from config.paths import ENV_FILE       # the project's .env (QA_PROJECT_ROOT)
 
 from core.schemas import TestCase
 from integrations.tracker import tracker_settings
 
-load_dotenv()
+load_dotenv(ENV_FILE)
 logger = logging.getLogger(__name__)
 
 

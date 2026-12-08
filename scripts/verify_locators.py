@@ -116,8 +116,9 @@ from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from dotenv import load_dotenv
+from config.paths import ENV_FILE       # the project's .env (QA_PROJECT_ROOT)
 
-load_dotenv()
+load_dotenv(ENV_FILE)
 
 from core.app_context import AppContext
 from inventory_tools import introspect

@@ -513,5 +513,6 @@ register_graph_builder("python-pytest-bdd", build_impact_graph)
 
 if __name__ == "__main__":                       # python -m core.impact_graph [root]
     import sys
-    g = build_impact_graph(sys.argv[1] if len(sys.argv) > 1 else Path(__file__).resolve().parents[1])
+    from config.paths import PROJECT_ROOT
+    g = build_impact_graph(sys.argv[1] if len(sys.argv) > 1 else PROJECT_ROOT)
     print(json.dumps(g.to_dict(), indent=1))
