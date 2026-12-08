@@ -18,6 +18,9 @@ A reusable framework where **six AI agents** turn a Jira story into a reviewed, 
 | [docs/INVENTORY.md](./docs/INVENTORY.md) | The app inventory: building and maintaining it (crawl, merge, measure, curate, the nightly check) and every field of its JSON |
 | [docs/BACKLOG.md](./docs/BACKLOG.md) | Everything still to build, with priority, estimated model spend and order |
 | [docs/KNOWN_LIMITATIONS.md](./docs/KNOWN_LIMITATIONS.md) | Accepted behaviour of the current design, so nobody relies on more |
+| [SECURITY.md](./SECURITY.md) | Reporting a vulnerability, trust boundaries and controls, locked dependencies, the Security workflow, accepted vulnerabilities |
+| [docs/DATA_HANDLING.md](./docs/DATA_HANDLING.md) | What each agent sends to the model gateway, what is removed first, what goes to the tracker and the repository host, what an adopter decides |
+| [docs/LEGAL.md](./docs/LEGAL.md) | The licence decision (open), the third-party licence review, generated output - with [LICENSE](./LICENSE) and [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md) |
 | [docs/TEST_TRACK.md](./docs/TEST_TRACK.md) | The live checks still open, and the rows each new change adds (the 254 checks proven in November 2026 are in git history) |
 
 ---
@@ -213,7 +216,7 @@ Attaching Agent 0 to another application: [docs/REUSE_FOR_NEW_PROJECT.md → Att
 | **Design pattern** | Page Object Model | Selectors resolved by key from the inventory (`self.sel("key")`) |
 | **Tracker** | Jira Cloud (adapter behind the `Tracker` Protocol) | Stories, Test Cases, labels, Impact Reviews |
 | **Code host** | GitHub (adapter behind the `RepoHost` Protocol) | Branches, PRs, PR-based human gates |
-| **CI** | GitHub Actions (18 workflows) | Agents 0–5 (Agents 4 and 5 share one), Agent 1's coverage map by hand, Agent 2's review fix, inventory health, pipeline health, deployment signal, prompt regression, raising defects from a PR, reports, Done on merge, sweeper, artifact cleanup, delete closed issues, revert a run's writes on one issue |
+| **CI** | GitHub Actions (19 workflows) | Agents 0–5 (Agents 4 and 5 share one), the security scan, Agent 1's coverage map by hand, Agent 2's review fix, inventory health, pipeline health, deployment signal, prompt regression, raising defects from a PR, reports, Done on merge, sweeper, artifact cleanup, delete closed issues, revert a run's writes on one issue |
 | **Reporting** | Allure, pytest-html, JUnit XML, Plotly, ReportLab | Reports on the PR and in Jira; a results history, dashboard, traceability matrix and PDF summary on GitHub Pages |
 
 Prompts are Markdown files under `prompts/`, filled by plain string replacement — versioned and reviewable in a PR.
@@ -370,7 +373,7 @@ python -m venv venv
 
 ```bash
 pip install --upgrade pip
-pip install -r requirements.txt
+pip install --require-hashes -r requirements.lock
 playwright install chromium
 ```
 
@@ -474,9 +477,11 @@ Real secrets live only in `.env` (gitignored); `.env.example` is the template. I
 | Kind | Names |
 |---|---|
 | **Secrets** | `JIRA_EMAIL`, `JIRA_API_TOKEN`, `OPENAI_API_KEY`, `GH_APP_PRIVATE_KEY` + the variable `GH_APP_CLIENT_ID` (the agents' GitHub App: they write as `<app>[bot]`, so you can request changes on and approve their PRs; its PRs trigger the other workflows, which `GITHUB_TOKEN`'s cannot), `GH_PAT` (only until the App is set up: the agents then write as you), `APP_USER_REGISTERED`, `APP_PASSWORD` |
-| **Variables** | `JIRA_URL`, `JIRA_PROJECT_KEY`, `JIRA_BOARD_ID`, `GH_REPO`, `GH_APP_CLIENT_ID`, `OPENAI_API_BASE`, `LLM_MODEL`, optional `LLM_MODEL_LIGHT`, `LLM_PRICE_INPUT_PER_1M`, `LLM_PRICE_OUTPUT_PER_1M` |
+| **Variables** | `JIRA_URL`, `JIRA_PROJECT_KEY`, `JIRA_BOARD_ID`, `GH_REPO`, `GH_APP_CLIENT_ID`, `OPENAI_API_BASE`, `LLM_MODEL`, optional `LLM_MODEL_LIGHT` and `LLM_MODEL_FALLBACK`, `LLM_PRICE_INPUT_PER_1M`, `LLM_PRICE_OUTPUT_PER_1M` |
 
-Credentials for the application under test come from CI secrets only. Full reference: [GUIDE.md → Configuration](./docs/GUIDE.md#configuration).
+Credentials for the application under test come from CI secrets only, and their values are removed from every prompt before it is sent to the model ([SECURITY.md](./SECURITY.md), [docs/DATA_HANDLING.md](./docs/DATA_HANDLING.md)). Full reference: [GUIDE.md → Configuration](./docs/GUIDE.md#configuration).
+
+**Dependencies** are installed from `requirements.lock` (every package pinned with its hash); `requirements.txt` is the file you edit, then compile the lock again ([SECURITY.md → Dependencies](./SECURITY.md#dependencies)). The *Security* workflow audits the lock for known vulnerabilities and scans the tracked files for secrets on every pull request.
 
 ---
 

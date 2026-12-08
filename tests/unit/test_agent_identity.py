@@ -110,7 +110,7 @@ def test_the_identity_action():
     steps = action["runs"]["steps"]
     app = steps[0]
     assert app["id"] == "app" and app["if"] == "inputs.client-id != ''"
-    assert app["uses"] == "actions/create-github-app-token@v3"
+    assert app["uses"].startswith("actions/create-github-app-token@")   # pinned to a commit (SECURITY.md)
     perms = {k: v for k, v in app["with"].items() if k.startswith("permission-")}
     assert perms == {"permission-contents": "write", "permission-pull-requests": "write",
                      "permission-issues": "write", "permission-actions": "read"}, \

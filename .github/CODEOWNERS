@@ -1,0 +1,24 @@
+# Who reviews what (SECURITY.md). GitHub requests a review from the owner of
+# every path a pull request changes; with branch protection's "Require review
+# from Code Owners" on, the owner's approval is needed to merge.
+#
+# The framework - agents, shared code, validators, prompts' templates,
+# workflows, dependencies and the security files - is reviewed by its
+# maintainer. The application's own files (features, step definitions, page
+# objects, the inventory, the notes) follow the default owner below, so the
+# agents' pull requests reach a person too.
+*                       @rajiniottesting-coder
+
+/agents/                @rajiniottesting-coder
+/core/                  @rajiniottesting-coder
+/integrations/          @rajiniottesting-coder
+/validators/            @rajiniottesting-coder
+/inventory_tools/       @rajiniottesting-coder
+/scripts/               @rajiniottesting-coder
+/prompts/*.md           @rajiniottesting-coder
+/config/                @rajiniottesting-coder
+/.github/               @rajiniottesting-coder
+/requirements*          @rajiniottesting-coder
+/SECURITY.md            @rajiniottesting-coder
+/LICENSE                @rajiniottesting-coder
+/.secrets.baseline      @rajiniottesting-coder
