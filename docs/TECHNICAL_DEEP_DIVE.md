@@ -172,7 +172,11 @@ features/  tests/step_defs/                      — generated and reference tes
 tests/unit/                                      — ~5,200 offline framework tests
 app_inventory/<app>.json                         — APP-SPECIFIC (pages, selectors, notes, components)
 config/config.yaml                               — app config, agent selection rules, Agent 0, board
-.github/workflows/                               — 19 workflows: agents 0–5 (Agent 4 + 5 share one, with the nightly run and the defect triage), security (dependency audit and secret scan), Agent 1's coverage map by hand, Agent 2's review fix, artifact cleanup, delete closed issues, revert issue writes, deployment signal, inventory health, pipeline health, prompt regression, raise PR defects, reports, story-done-on-merge, sweeper
+config/paths.py, config/config.schema.yaml        — FRAMEWORK_ROOT vs PROJECT_ROOT (QA_PROJECT_ROOT, QA_PROJECT_PATH); the config's schema
+templates/client/                                — a project in its own repository: config, notes, pytest.ini, test workflow
+scripts/client_sync.py, scripts/release.py       — runtime files into a project; release checks, archive, smoke test
+CHANGELOG.md, core/version.py                    — the semantic version and every release's notes
+.github/workflows/                               — 20 workflows: agents 0–5 (Agent 4 + 5 share one, with the nightly run and the defect triage), security (dependency audit and secret scan), release (on a version tag), Agent 1's coverage map by hand, Agent 2's review fix, artifact cleanup, delete closed issues, revert issue writes, deployment signal, inventory health, pipeline health, prompt regression, raise PR defects, reports, story-done-on-merge, sweeper
 ```
 
 File sizes change with almost every pull request, so they are not listed here; `wc -l` gives current figures.
@@ -1497,7 +1501,7 @@ Agent prompts (`prompts/agent2_coder_plan.md`, `prompts/agent2_coder_generate.md
 | `prompts/agent*.md` (10 files) | NO |
 | `pages/base_page.py` | NO (universal helpers) |
 | `tests/unit/*.py` | NO |
-| `.github/workflows/*.yml` (19 workflows) | NO |
+| `.github/workflows/*.yml` (20 workflows) | NO |
 
 This isolation is enforced by code, not just convention:
 - Path policy validator rejects plans touching reserved files

@@ -158,7 +158,8 @@ def _live_analyser():
 
 def main(argv=None) -> int:
     from dotenv import load_dotenv
-    load_dotenv()
+    from config.paths import ENV_FILE       # the project's .env (QA_PROJECT_ROOT)
+    load_dotenv(ENV_FILE)
     from config.paths import PROJECT_ROOT
     ap = argparse.ArgumentParser(prog="python -m scripts.agent0_backtest")
     ap.add_argument("--no-fetch", action="store_true", help="do not unshallow the clone")

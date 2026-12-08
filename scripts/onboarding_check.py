@@ -25,7 +25,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from core.onboarding import FAIL, OK, WARN, run_checks, summarise
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
+from config.paths import PROJECT_ROOT as REPO_ROOT   # QA_PROJECT_ROOT, else this repository
 _MARK = {OK: "OK  ", WARN: "WARN", FAIL: "FAIL"}
 
 

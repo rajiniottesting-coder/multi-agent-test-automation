@@ -807,7 +807,8 @@ def _fix(host, pr_number, key, head, meta, contents, editable, protected, to_fix
 
 def main(argv=None) -> int:
     from dotenv import load_dotenv
-    load_dotenv()
+    from config.paths import ENV_FILE       # the project's .env (QA_PROJECT_ROOT)
+    load_dotenv(ENV_FILE)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
     ap = argparse.ArgumentParser(prog="python -m agents.agent2_review_fix",
                                  description="Agent 2 - fix what a pull request's reviewer asked for")

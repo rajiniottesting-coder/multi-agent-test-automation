@@ -79,8 +79,9 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 # agents. Without this, INVENTORY_USER / INVENTORY_PASS set in .env are
 # invisible here and login silently does nothing.
 from dotenv import load_dotenv
+from config.paths import ENV_FILE       # the project's .env (QA_PROJECT_ROOT)
 
-load_dotenv()
+load_dotenv(ENV_FILE)
 
 from core import inventory_proposals
 from core.app_context import AppContext

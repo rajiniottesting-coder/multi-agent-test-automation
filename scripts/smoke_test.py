@@ -27,8 +27,9 @@ if _PROJECT_ROOT not in sys.path:
     sys.path.insert(0, _PROJECT_ROOT)
 
 from dotenv import load_dotenv  # noqa: E402  (after the sys.path fix above)
+from config.paths import CONFIG_YAML, ENV_FILE  # noqa: E402
 
-load_dotenv()
+load_dotenv(ENV_FILE)
 
 
 def test_env_vars():
@@ -106,8 +107,7 @@ def _app_base_url() -> str:
     if os.getenv("BASE_URL"):
         return os.getenv("BASE_URL")
     from core import yaml_io
-    from pathlib import Path
-    cfg_path = Path(__file__).resolve().parent.parent / "config" / "config.yaml"
+    cfg_path = CONFIG_YAML
     cfg = yaml_io.load_file(cfg_path)
     url = (cfg.get("app_under_test") or {}).get("base_url")
     if not url:

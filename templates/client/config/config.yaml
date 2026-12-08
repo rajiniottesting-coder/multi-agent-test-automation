@@ -1,0 +1,883 @@
+# ════════════════════════════════════════════════════════════════════
+# A CLIENT PROJECT's config.yaml (templates/client/, docs/UPGRADING.md).
+# Start from this file: replace every <placeholder>, then run
+#   python -m scripts.onboarding_check --root .
+# It holds every block the framework's own config/config.yaml holds (a unit
+# test keeps the two in step); comments describe each setting.
+# ════════════════════════════════════════════════════════════════════
+# ────────────────────────────────────────────────────────────
+# Application Under Test (AUT) — single source of truth
+# ────────────────────────────────────────────────────────────
+# All app-specific knowledge lives here. To onboard a new app:
+#   1. Edit this section (name, base_url, inventory_file, references)
+#   2. Drop a new <name>.json into app_inventory/
+#   3. Drop your reference .feature, step-def .py, and page-object .py
+#      into the locations listed under `reference_files` below
+#   4. Update app context (prompts/app_context.md OR prompts/app_context/ modules) for
+#      Agent 1's test-design prompt
+#
+# No agent code changes are needed. See docs/GUIDE.md "Onboarding a
+# new app" section for the full checklist.
+# ────────────────────────────────────────────────────────────
+# Issue tracker
+#
+# Which tracker adapter the agents talk to. The pipeline needs only ten
+# operations (read a story, find work, create/read test cases, move state
+# markers), all defined by the `Tracker` Protocol in agents/tracker.py.
+#
+# Shipping to a client on a different tool means writing ONE adapter and
+# changing this line - nothing in agents/ changes.
+#
+#   jira   - Atlassian Jira (default; adapter: agents/jira_client.py)
+#
+# To add another: implement the Protocol, register it in tracker._ADAPTERS
+# (or call tracker.register_adapter at startup), then set the name here.
+# ────────────────────────────────────────────────────────────
+# ────────────────────────────────────────────────────────────
+# Code host
+#
+# Where the generated test code lives. Agents 2/3/5 and the sweeper need
+# branches, commits, pull requests, PR comments and CI status - all defined
+# by the `RepoHost` Protocol in agents/repo_host.py.
+#
+#   github - GitHub (default; adapter: agents/github_client.py)
+#
+# NOTE: switching host also means replacing .github/workflows/*.yml, which is
+# CI wiring rather than API calls and therefore outside the Protocol.
+# ────────────────────────────────────────────────────────────
+repo_host:
+  type: "github"
+
+# ────────────────────────────────────────────────────────────
+# Board column automation  (optional)
+#
+# Labels drive the agents; STATUSES tell a human at a glance what is
+# happening. Without this every story sits in "To Do" however far it has
+# progressed, which makes the board useless at standup.
+#
+# Maps a completion LABEL onto a board STATUS. Column names live here, not in
+# code, because they differ per tool and per team - Jira ships
+# "To Do / In Progress / In Review / Done", Azure DevOps uses
+# "New / Active / Resolved / Closed", and most boards are customised further.
+#
+# Stories still awaiting work (ai-ready / ai-update / ai-regenerate) are left
+# alone and stay wherever they are, normally "To Do".
+#
+# A move that the workflow forbids is logged and ignored - board position is
+# cosmetic and must never fail a run that has already done real work.
+#
+# Set enabled: false to leave statuses untouched (the previous behaviour).
+# ────────────────────────────────────────────────────────────
+status_workflow:
+  enabled: true
+  on_label:
+    ai-processed: "In Progress"    # Agent 1 drafted test cases
+    ai-coded: "In Review"          # Agent 2 opened a PR
+    impact-reverted: "To Do"       # reconcile undid a closed-unmerged change
+
+  # Driven by a real MERGE event, not by a label. No agent sets this: merging
+  # is the human decision the pipeline is built around, so only a human
+  # merging the PR can move a card to Done.
+  on_merge: "Done"
+
+  # A story whose pull request was closed WITHOUT merging, reset by reconcile
+  # (core/impact_reconcile.py, F-16): back to where a person decides to retry
+  # or drop it. Leave unset to keep the card where it is.
+  on_close_unmerged: "To Do"
+
+tracker:
+  type: "jira"
+  # One tracker request may take this long before it fails; the client
+  # retries it with backoff. A hung connection no longer holds the job.
+  request_timeout_s: 60
+
+  # Link types (Agent 0 design, A4). The agents never name a tracker link
+  # type; they ask for a KIND and the adapter maps it here.
+  #
+  #   owns    - the story a test case belongs to: exactly one, never changes.
+  #             Agent 1 creates it with the test case.
+  #   impacts - a story that CHANGED a test case it does not own (or the
+  #             story that owns it). None or many; they accumulate.
+  #
+  #   name          the link type's name in the tracker
+  #   query         the link as read from the story's side ("<story> impacts X")
+  #   inverse_query the link as read from the other side
+  #   from_field    which side of the tracker's create-link call receives the
+  #                 story. Jira's REST API reads `inwardIssue <outward> outwardIssue`,
+  #                 so "<story> impacts <test>" puts the story in inwardIssue.
+  #                 `owns` keeps the layout Agent 1 has always created
+  #                 (test case inward, story outward); Relates reads the same
+  #                 both ways.
+  link_types:
+    owns:    { name: "Relates", query: "relates to", inverse_query: "relates to", from_field: "outwardIssue" }
+    impacts: { name: "Impacts", query: "impacts", inverse_query: "is impacted by", from_field: "inwardIssue" }
+    # A defect the triage raised: "<defect> blocks <test case>" (the test case
+    # reads "is blocked by"), and "<defect> relates to <its story>".
+    defect_of:    { name: "Blocks", query: "blocks", inverse_query: "is blocked by", from_field: "inwardIssue" }
+    defect_story: { name: "Relates", query: "relates to", inverse_query: "relates to", from_field: "inwardIssue" }
+    # D4: a defect raised again for a test whose earlier defect was closed
+    # "relates to" that earlier one.
+    recurrence:   { name: "Relates", query: "relates to", inverse_query: "relates to", from_field: "inwardIssue" }
+
+  # A test case retired by an approved Impact Review carries this label.
+  # Every test case query skips it, so no later update brings it back.
+  retired_label: "ai-retired"
+
+# ────────────────────────────────────────────────────────────
+# Story Components (core/app_context.py resolve_component_names). A story's
+# Jira Components pick the notes modules (prompts/app_context/<name>.md) and the
+# inventory pages it is drafted and coded from. Each is matched first against
+# the notes modules, then against the inventory pages' `components`, ignoring
+# letter case, spaces, hyphens and singular/plural; one clearly closest name is
+# read through a misspelling. Every correction is reported on the pull requests
+# - rename the Component in Jira. Defaults: core/ops_settings.py.
+# ────────────────────────────────────────────────────────────
+components:
+  # Story Component -> this project's name, for what no spelling rule finds
+  # (a synonym), e.g.  Catalog: "Products"
+  aliases: {}
+  # X11: a story with no Component is scoped by the inventory pages and notes
+  # modules its own text names (summary and description; Agent 2 also reads
+  # its test cases) - the notes modules, inventory pages and existing
+  # scenarios its prompts get. It names none: everything, as before. Never
+  # written to the tracker. false: a story with no Component reads everything.
+  from_story_text: true
+
+# ────────────────────────────────────────────────────────────
+# Pipeline health (F-23): ONE tracker issue people watch. An alert opens with a
+# comment and closes with one; nothing is posted while it persists. The issue
+# is found by its label and created the first time something needs it.
+# scripts/pipeline_health_check.py runs the checks (pipeline_health.yml).
+# Defaults: core/ops_settings.py.
+# ────────────────────────────────────────────────────────────
+pipeline_health:
+  enabled: true
+  issue_type: "Task"
+  summary: "Pipeline health"
+  label: "pipeline-health"
+  consecutive_failures: 3        # failed scheduled runs in a row before an alert
+  expiry_warn_days: 14           # where the provider gives a credential's expiry
+  model_check: "completion"      # completion (a one-word reply, asking the output room the agents ask) | models (list, free) | off
+  spend_keep_days: 35            # day-spend records kept this long
+  schedule_window_hours: 24      # a scheduled workflow whose schedule asked for
+  schedule_min_expected: 3       #   at least this many runs in the window, none started
+  schedule_min_share: 0.25       # ... or fewer than this share of them started (0 = off)
+
+# Provider outages (core/llm_client.py): a 5xx, timeout or dropped connection
+# is retried with exponential backoff (0.5 s doubling, at most 8 s apart);
+# then the call goes once to the fallback model - LLM_MODEL_FALLBACK, else
+# LLM_MODEL, the first that differs from the client's own - and the comment
+# or pull request the run posts says so. Quota, credit, truncation and
+# input-cap errors never fall back.
+model_resilience:
+  max_retries: 5                 # about 15 s of retries per model
+  request_timeout_s: 600         # one request; a long code generation fits
+  fallback: true
+
+# A story a scheduled scan (Agents 0, 1, 2) fails on this many times in a row
+# is held with hold_label and one comment saying why; a person removes the
+# label to retry. Outages (model provider, network, HTTP 5xx) are not counted
+# and a success clears the count (core/scan_attempts.py). 0 switches it off.
+scan_retries:
+  max_failures: 3
+  hold_label: "ai-retry-hold"
+
+# Flaky tests (F-19): a test that failed and then passed when Agent 4 retried
+# it once counts as passed and is recorded on the pipeline health issue; its
+# description lists them by count over this window.
+flaky_tests:
+  enabled: true
+  window_days: 14
+
+# Reports beyond one run (core/results_store.py, scripts/build_site.py,
+# .github/workflows/reports.yml): every full run on the default branch is
+# recorded on store_branch (written by the agents' identity) and published as
+# a site - dashboard, Allure with history, traceability matrix, PDF summary.
+# Agent 3's review (X7): the whole review prompt (instructions, references,
+# inventory and the changed files) stays under max_prompt_tokens; a larger
+# change is reviewed in parts - one model call each - at most max_parts; files
+# beyond them are named on the review as not reviewed.
+review:
+  max_prompt_tokens: 100000
+  max_parts: 3
+
+reporting:
+  enabled: true
+  store_branch: metrics-data
+  window_days: 30                    # what the dashboard and the PDF look back on
+  keep_days: 90                      # results older than this are deleted, store branch and local (0 = keep all)
+  severity_by_tag:                   # Allure severity by tag; the most severe match
+    smoke: critical
+  default_severity: normal
+  pdf_keep: 0                        # dated PDF copies kept; the latest is always published
+                                     # and a sprint's is attached to its Jira summary
+  sprint_summary: true               # RP7: a summary issue per sprint, on its last day
+  sprint_summary_issue_type: Task
+  sprint_summary_status: Done        # it is a record, not work: off the board's open columns
+  story_trend: true                  # RP10: a trend chart on Agent 5's comment
+  story_trend_points: 10
+  story_trend_min_points: 2          # no chart for a story's first run
+  # D7: every defect's last known state is kept on the store, so the defect
+  # trend and density survive a defect deleted from the tracker.
+  defect_history: true
+  defect_keep_days: 730              # a closed defect leaves the history this long after closing (0 = never)
+  defect_history_forget: [] # keys to drop at once: throw-away issues deleted before they were labelled test-data
+  # D8: a defect's module - its tracker component when it has one, else the
+  # module whose patterns match its feature file, else the feature file's name.
+  modules: {}                       # e.g. Checkout: ["checkout*.feature"]
+  density_per: 10                    # density = product defects per this many scenarios
+
+# Group B watchers (core/tracker_watch.py), run with the pipeline health check.
+# Each finding is one comment or label, said once; nothing is changed for you.
+watch:
+  enabled: true
+  story_edits: true                  # R2: story edited after drafting/coding
+  test_case_changes: true            # R3: test case edited/deleted after coding
+  retire_cancelled: true             # R4: cancelled/deleted story retires its test cases
+  pr_sync: true                      # X5: agent PR in conflict with / behind main
+  deployments: true                  # X4: a deployed story's context-update reminder
+  story_type: "Story"
+  test_case_type: "Test Case"
+  story_statuses: ["To Do", "In Progress", "In Review", "Done"]
+  story_edit_days: 14
+  drafted_label: "ai-processed"
+  coded_label: "ai-coded"
+  draft_label: "ai-ready"
+  update_label: "ai-update"
+  regenerate_label: "ai-regenerate"
+  impact_label: "impact-check"
+  cancelled: ["Won't Do", "Won't Fix", "Cancelled"]   # status, resolution or label of a done story
+  pr_prefix: "auto/"
+
+# X4: a change story waits for its deployment (core/deployment.py). Agent 0's
+# hand-over labels it pending_label; until deployed_label is added (by a
+# person, a tracker automation or the Deployment signal workflow) its failing
+# tests are expected - Agent 5 says so and the triage on main raises no defect.
+# Then the pending label goes and one reminder asks to merge the story's
+# context-update pull request.
+deployment:
+  enabled: true
+  story_type: "Story"
+  pending_label: "awaiting-deployment"
+  deployed_label: "deployed"
+  mark_on_handover: true
+
+# D3: a production bug gets a regression test (core/bug_flow.py). A Bug with
+# the story trigger label (ai-ready) is drafted, approved and coded like a
+# story: its test cases assert the EXPECTED result, so the test fails until the
+# fix is live (the bug is marked awaiting deployment), and merging the test does
+# not close the bug. The triage's own defects are never taken.
+bug_flow:
+  enabled: true
+  bug_type: "Bug"
+  story_type: "Story"
+  mark_pending: true
+  done_on_merge: false
+
+# C3: the prompt regression set (scripts/prompt_regression.py, workflow
+# "Prompt regression"): when a pull request changes Agent 1-3 prompts (or the
+# code that builds them), these are replayed WITHOUT writing anything and held
+# to what they must keep doing. Costs model spend per replay - keep it short.
+prompt_regression:
+  enabled: true
+  # Stories with an acceptance-criteria list and no change story's impacts.
+  agent1_stories: []                 # stories to replay: keys of your tracker
+  agent1_min_cases: 1
+  agent1_max_cases: 7
+  # Stories whose code passes today's whole gate, coded again on a replay.
+  agent2_stories: []
+  # Merged pull requests and the verdict a review of them must keep:
+  # approve = must not request changes; request_changes = must.
+  agent3_reviews: {}                 # pull request number -> "approve" | "request_changes"
+
+# D10: scripts/delete_issues.py deletes only closed issues with this label -
+# throw-away issues. A real defect is closed, never deleted. "" = off.
+cleanup:
+  delete_label: "test-data"
+
+# PW1 and PW2: the steps that read the live application in a browser, signed in
+# as the nightly check. Each proposes a pull request; nothing is merged by an agent.
+live_browser:
+  # PW1: a story refused for a page the inventory lacks -> the page is found by a
+  # link on the application's pages, read live and proposed; merging the pull
+  # request starts Agent 2 on the story again.
+  explore_missing_pages: true
+  explore_branch_prefix: "inventory-explore/"
+  explore_max_pages: 15              # inventory pages whose links are read
+  explore_max_links: 40              # candidate links shown to the model
+  explore_max_elements: 30           # elements a proposed page gets
+  explore_never_visit: ["logout", "log_out", "signout", "sign_out", "delete", "remove",
+                        "unsubscribe", "deactivate", "close_account"]
+  # PW2: a test failing on main because a selector matches nothing -> the element
+  # is found live with its new selector, proposed in a pull request, no defect.
+  heal_selectors: true
+  heal_branch_prefix: "inventory-heal/"
+  heal_max_pages: 5                  # pages read live per triage
+  heal_failure_kinds: ["element never appeared - probably the wrong page",
+                       "element never appeared", "readiness probe returned False"]
+
+# Defect triage (F-22): after a run on main (nightly, a push that ran the E2E,
+# a manual run on main) each test still failing has ONE open defect: a repeat
+# updates it - under another diagnosed cause too (the causes seen are listed) -
+# a later pass flags it (passing_label + one comment) - a person closes it.
+# Outages and flakes never raise a defect.
+# The application health check's timing (core/app_probe.py); WHAT it checks
+# is app_under_test.health_check above.
+app_health:
+  wait_minutes: 8                    # wait this long for the application to come back
+  interval_seconds: 60
+  element_timeout_ms: 15000
+
+# Hand-off between agents (core/handoff.py). GitHub drops most scheduled runs
+# of a quiet repository, so Agent 0 starts Agent 1 when a story waits for it,
+# and Agents 1 and 2 start themselves again while stories wait past
+# max_stories_per_run. Only with work (asked with the agent's own selections);
+# never after a failed run; the schedules stay.
+handoff:
+  enabled: true
+  max_chain: 5                       # runs one hand-off may start in a row
+  workflows:                         # agents.<key> -> its workflow file
+    agent1_analyst: agent1_analyst.yml
+    agent2_coder: agent2_coder.yml
+
+defects:
+  enabled: true
+  issue_type: "Bug"
+  label: "ai-defect"                 # + "-<hash of test and cause>" finds it again
+  passing_label: "ai-defect-passing"
+  open_statuses: ["To Do", "In Progress", "In Review"]
+  max_new_per_run: 10                # more at once: one health alert instead
+  only_after_retry: true             # a defect only for a test that failed twice
+  # Traceability: each defect is linked to its test case ("blocks") and story
+  # ("relates to") - tracker.link_types defect_of / defect_story - and takes
+  # the story's components. Traced from the scenario's # JIRA: marker; else the
+  # one story the marked scenarios of its feature file share; else trace_owners.
+  trace_links: true
+  copy_components: true
+  unmapped_label: "ai-defect-unmapped" # a defect nothing traces; one health alert
+  # Feature files that must not carry markers (reserved reference files) ->
+  # the story they belong to.
+  trace_owners: {}                   # e.g. "features/<reference>.feature": "<STORY-KEY>"
+  # D9: what a closed defect was - the label a person adds when closing it,
+  # else the tracker's resolution. Categories: app, test, environment,
+  # duplicate, not-a-bug. The density counts app (and not yet categorised).
+  close_categories:
+    defect-app: app                  # a bug in the application
+    defect-test: test                # the test was wrong (selector, step, data)
+    defect-env: environment          # the application or the runner was down or slow
+    defect-duplicate: duplicate
+  resolution_categories:
+    Duplicate: duplicate
+    "Won't Do": not-a-bug
+    "Cannot Reproduce": not-a-bug
+  # D1: a failing test a person's open defect already covers is followed on
+  # that defect (linked, commented once), never raised again as a duplicate.
+  reuse_person_defects: true
+  # D2: a person's defect closed since the last run is re-tested by the next
+  # run on main: one comment (its linked tests pass or fail) and this label.
+  retest_resolved: true
+  retested_label: "retested"
+  # D6: label a pull request with this when its new test found a real
+  # application bug - the run's failures raise defects like a run on main.
+  raise_label: "raise-defect"
+  retest_max_per_run: 10             # more closed defects wait for the next run
+  # D4: a recurring failure's new defect links the closed one.
+  link_recurrences: true
+  # D5: priority from the scenario's severity tag, else its story's; plus
+  # the environment and commit the test failed on.
+  priority_by_severity: { blocker: "Highest", critical: "High" }
+  priority_from_story: true
+  record_environment: true
+
+# A story's model-cost ledger (F-31, core/usage_ledger.py).
+#   store  auto      hidden issue properties, and ONE cost comment per attempt
+#                    edited in place after every agent run (a row per agent);
+#                    Agent 5's report links to it. Used when the tracker can
+#                    (issue properties and comment editing); otherwise comments.
+#          comments  one [LLM-USAGE] comment per agent run and the table in
+#                    every Agent 5 report - the original behaviour.
+usage_ledger:
+  store: "auto"
+
+# Model spend budgets (F-24, core/spend_budget.py). Checked before EVERY model
+# call; over a limit the call is not made and the stop says why. Values grow
+# with the repository and the stories - raise them here, nowhere else.
+#   per_story_usd  a story's cost since its ledger's last reset, all agents.
+#                  Over it the story is labelled hold_label (every selection
+#                  below excludes it) with one comment; removing the label
+#                  allows it one more per_story_usd.
+#   per_day_usd    every model call of the day (stories, reviews of any PR,
+#                  context/inventory proposals, Agent 0, the health check).
+#                  Over it: a health alert; scans stop until the day ends.
+#   warn_at        share of per_day_usd that opens a warning alert; Agent 5's
+#                  cost line marks a story past this share of its budget.
+# Needs LLM_PRICE_INPUT_PER_1M / LLM_PRICE_OUTPUT_PER_1M: without prices no
+# cost is known and nothing is enforced (the log says so). Applies in CI;
+# PIPELINE_BUDGET=on/off forces it on or off.
+budget:
+  enabled: true
+  # Set 12 Nov 2026 from the spend of 3-12 Nov (588 recorded runs, $182):
+  # a clean story costs ~$1.70 end to end, the heaviest legitimate one ~$4.70,
+  # so per_story_usd 8 holds only a story looping on refusals. The busiest
+  # day was $80 (heavy validation); per_day_usd 100 lets such a day finish
+  # and must stay below the model key's own credit, so the pipeline stops on
+  # its own alert before the provider refuses calls (402). warn_at 0.5 alerts
+  # at $50.
+  per_story_usd: 8
+  per_day_usd: 100
+  warn_at: 0.5
+  timezone: "UTC"
+  hold_label: "budget-hold"
+  # Preflight (core/spend_budget.py): before Agent 1 drafts a story's test
+  # cases and before Agent 2 codes it, the run's cost - and the rest of the
+  # story's pipeline - is estimated and compared with what is left:
+  #   story  the step and every later one (Agent 2, Agent 3, Agent 5) must fit
+  #          what is left of the story's budget, or the story is not started:
+  #          it is held (hold_label) with one `[budget:preflight]` comment
+  #          saying the estimate, what is left and what to raise;
+  #   day    the step must fit what is left of today's budget, or it waits for
+  #          tomorrow (not held, not red): one comment a day on the story and
+  #          one pipeline health alert.
+  # The estimate of each step is the 75th percentile of its last
+  # `preflight_samples` successful runs (recorded on the pipeline health
+  # issue), or `estimates_usd` until `preflight_min_samples` runs exist.
+  # Defaults from the spend of 3 Nov - 1 Dec 2026: Agent 1 ~$0.09, Agent 2's
+  # first coding ~$0.84-1.10, a review ~$0.13-0.18, a report ~$0.01.
+  preflight: true
+  preflight_samples: 20
+  preflight_min_samples: 3
+  estimates_usd:
+    agent1: 0.15
+    agent2_initial: 1.10
+    agent2_regenerate: 1.10
+    agent2_update: 0.80
+    agent3: 0.20
+    agent5: 0.02
+
+app_under_test:
+  name: "<Your application>"
+  base_url: "https://app.example.test"
+
+  # Page inventory: pages, element keys and selectors (docs/INVENTORY.md).
+  # Build it with the inventory tools, then curate it by hand.
+  inventory_file: "app_inventory/app.json"
+
+  # The application health check (core/app_probe.py): pages the application
+  # cannot work without, and inventory elements ALWAYS shown on them.
+  # Empty: only the base URL is checked.
+  health_check: []
+  #   - page: home
+  #     elements: [site_logo]
+
+  # Reference files: ONE human-written feature, step-definition file and page
+  # object the agents imitate (REUSE_FOR_NEW_PROJECT.md, Change 4).
+  reference_files:
+    feature: "features/<reference>.feature"
+    step_def: "tests/step_defs/test_<reference>.py"
+    page_object: "pages/<reference>_page.py"
+
+  # Files Agent 2 must never overwrite: the reference files and the
+  # framework's BasePage (scripts/client_sync.py keeps it in step).
+  reserved_paths:
+    - "features/<reference>.feature"
+    - "tests/step_defs/test_<reference>.py"
+    - "pages/<reference>_page.py"
+    - "pages/base_page.py"
+
+  # Existing files Agent 2 MAY extend (new methods, never removed ones).
+  extendable_paths: []
+  auto_extend_page_objects: true
+
+
+# ────────────────────────────────────────────────────────────
+# Browser & test framework configuration
+# ────────────────────────────────────────────────────────────
+browser:
+  headless: false       # Set to true for CI runs (auto-overridden by CI=true env var)
+  slow_mo: 100          # Milliseconds between actions (helps you SEE what's happening)
+  viewport:
+    width: 1280
+    height: 720
+  timeout: 30000        # 30 seconds default
+  # Waits before retrying a page load the server answered with a temporary
+  # error (HTTP 5xx or 429): one retry per entry. [] turns the retry off.
+  # A 4xx is never retried. Agent 4 also re-runs a test whose failure names an
+  # HTTP 5xx/429 (agent4_runner.yml, --only-rerun), which covers an action's
+  # own request - an add-to-cart call - failing that way.
+  navigation_retry_delays_ms: [3000, 8000]
+
+  # Third-party hosts to refuse at the browser.
+  #
+  # WHY THIS EXISTS
+  #   An ad network on the site under test served a full-screen interstitial
+  #   that CONSUMED the first navigation after a page load. The click reported
+  #   success, the address gained a `#google_vignette` fragment, the browser
+  #   never moved, and the next action waited its whole 30-second timeout for
+  #   an element on a page nobody had reached. It appeared on some runs and
+  #   not others, so the same suite passed and failed with no code change.
+  #
+  #   Every framework-side defence against this is a recovery AFTER the fact.
+  #   Not loading the ad at all removes the failure mode instead of handling
+  #   it, and it costs nothing: no advertising network is part of any
+  #   application under test.
+  #
+  # These are HOST SUFFIXES, matched against the request's hostname. Add a
+  # host here rather than teaching the framework about any particular network
+  # - the code reads this list and knows nothing else.
+  #
+  # Set to an empty list to disable blocking entirely.
+  block_hosts:
+    - doubleclick.net
+    - googlesyndication.com
+    - googleadservices.com
+    - adtrafficquality.google
+    - fundingchoicesmessages.google.com
+    - 2mdn.net
+
+# ────────────────────────────────────────────────────────────
+# Login roles
+#
+# Credentials are NEVER stored here. Features log in by ROLE
+# ("When I log in as \"standard\""); the `credentials` fixture in
+# tests/step_defs/conftest.py resolves the role at runtime from
+# APP_USER_<ROLE> and APP_PASSWORD_<ROLE>, else APP_PASSWORD
+# (.env locally, GitHub Secrets in CI).
+#
+# The behaviour of each role is documented in prompts/app_context/
+# and app_inventory/<app>.json, which is where the LLM reads it.
+# ────────────────────────────────────────────────────────────
+
+# ────────────────────────────────────────────────────────────
+# Agent configuration
+# Each agent has its own selection rules and completion markers.
+# Naming convention: agent<N>_<role> reflects pipeline order.
+# ────────────────────────────────────────────────────────────
+agents:
+  # Agent 1 — Test Designer: Jira story → manual test cases
+  agent1_analyst:
+    # R1: a story with no "Acceptance criteria" list is not drafted (no model
+    # call); it is handed back with one comment to the product owner.
+    readiness:
+      require_acceptance_criteria: true
+    # Room for one draft of test cases (tokens). Out of room, the story is
+    # handed back with one [agent1:stopped] comment naming this key.
+    # 16384 since 12 Nov 2026: the largest draft (3-12 Nov) used 11,061 of
+    # 12,288 (90%); room costs nothing until a draft uses it.
+    max_output_tokens: 16384
+    # X10: the most a draft's prompt may be (tokens, characters / 4). A prompt
+    # over it is refused before it is sent - nothing spent - and the story is
+    # handed back with one [agent1:stopped] comment naming this key. Largest
+    # real prompt (last 100 runs to 7 Dec 2026): 14,557. Nothing is ever cut
+    # out of a prompt to fit.
+    max_input_tokens: 100000
+    selection:
+      issue_type: "Story"
+      allowed_statuses:
+        - "To Do"
+        - "In Progress"
+        - "In Review"      # stories moved here by status_workflow after coding
+      required_labels:
+        - "ai-ready"
+      excluded_labels:
+        - "ai-processed"   # idempotency marker
+        - "ai-skip"        # human override / opt-out
+        # Agent 0 (C1): a story waiting for impact analysis or for its Impact
+        # Review must not be drafted early, even if someone sets ai-ready.
+        # The hand-over removes these and adds ai-ready.
+        - "impact-check"
+        - "impact-proposed"
+        - "budget-hold"    # F-24: over its model budget until a person removes it
+      # ── SPRINT SCOPING ──────────────────────────────────────────
+      # "auto"          → resolve the currently ACTIVE sprint from Jira at
+      #                   runtime via the JIRA_BOARD_ID env var. RECOMMENDED:
+      #                   zero config changes at sprint boundaries.
+      # "openSprints"   → Jira JQL dynamic alias; also targets the active
+      #                   sprint but doesn't need JIRA_BOARD_ID (sprint name
+      #                   won't appear in logs).
+      # "Sprint 10"     → exact sprint name; update manually each sprint.
+      # "42"            → numeric sprint ID (if names are not unique).
+      # (omit key)      → no filter; scans across all sprints.
+      # ─────────────────────────────────────────────────────────────
+      sprint: "auto"
+    completion_label: "ai-processed"
+    # ONE-SHOT TRIGGER CLEANUP: labels removed from the parent story after
+    # Agent 1 successfully creates test cases. Keeps the label state clean —
+    # after a run, the story shows `ai-processed` only, not also the stale
+    # `ai-ready` that triggered it. If omitted, the code falls back to
+    # selection.required_labels (same set, same effect).
+    trigger_labels_to_remove:
+      - "ai-ready"
+    # CAP for automated cron scans (Day 8): keep blast radius small if a
+    # mislabel ever fires the cron unintentionally. Each Agent 1 run on a
+    # story creates 3-7 Jira test case issues, which a human has to clean
+    # up if they were unintended. With cap=2, a worst-case mislabel costs
+    # ~$0.30 of LLM and ~10 garbage Jira tickets to clean up — recoverable.
+    max_stories_per_run: 2
+    # C4: coverage-only mode (agents/agent1_coverage.py, workflow "Agent 1 -
+    # Map acceptance coverage"): a story whose test cases exist but which has
+    # no coverage map - written before Agent 1 posted maps, or by a person -
+    # gets one: its criteria mapped to its existing test cases, nothing
+    # drafted. One small model call per story; a story with a map is left
+    # alone. Run it once for every story when the framework is adopted.
+    coverage_map:
+      max_stories_per_run: 10
+      max_output_tokens: 4096
+      skip_labels: ["ai-skip"]     # the agents must not touch these
+
+  # Agent 2 — Coder: approved test cases → Playwright code + PR
+  #
+  # Human-approval gate: a parent story must have BOTH `ai-processed`
+  # (Agent 1 finished) AND `human-approved` (you reviewed the test cases
+  # in Jira and approved them) before Agent 2 picks it up.
+  #
+  # AI-REGENERATE LABEL:
+  #   When you modify an existing test case, you can force Agent 2 to
+  #   regenerate code by adding the `ai-regenerate` label. In that mode,
+  #   Agent 2 skips the dedup check, creates a new branch with -rev2/
+  #   -rev3/... suffix, and removes the label after success (one-shot).
+  agent2_coder:
+    # X10: the most one of Agent 2's prompts may be (tokens, characters / 4) -
+    # plan, files, repairs, audits, splices, review fixes. Over it the call is
+    # refused before it is sent, nothing spent, and the story fails with a
+    # message naming this key. Largest real run (last 100 runs to 7 Dec 2026):
+    # about 31,800 per call on average. Nothing is ever cut out of a prompt.
+    max_input_tokens: 100000
+    # R5: only these may approve - add the approval label - and start coding.
+    # Tracker groups (keeps people's names out of the repository) and/or
+    # people (account id, display name or email). Both empty: anyone.
+    approval_label: "human-approved"
+    approver_groups: []
+    approvers: []
+    # S1: generated test code reaches the application only through the page
+    # objects and the fixtures - no environment, process, network, file system
+    # or browser escape hatch (validators/code_safety.py). Agent 2's gate and
+    # Agent 4's check before a pull request's browser run both apply it.
+    # `allow`: names of the denied modules/calls this project's generated code
+    # may use after review (e.g. "write_text"). `code_dirs`: where generated
+    # Python may live.
+    code_safety:
+      enabled: true
+      allow: []
+      code_dirs: ["pages/", "tests/step_defs/"]
+    selection:
+      issue_type: "Story"
+      allowed_statuses:
+        - "To Do"
+        - "In Progress"
+        - "In Review"      # stories moved here by status_workflow after coding
+      required_labels:
+        - "ai-processed"   # Agent 1 finished generating Test Case issues
+        - "human-approved" # You approved the test cases in Jira
+      excluded_labels:
+        - "ai-coded"       # Agent 2 already opened a PR for this story
+        - "ai-skip"        # human override / opt-out
+        - "ai-regenerate"  # belongs in regenerate_selection, not normal scan
+        - "ai-update"      # belongs in update_selection, not normal scan
+        - "budget-hold"    # F-24: over its model budget until a person removes it
+      # Keep in sync with agent1_analyst.selection.sprint above.
+      sprint: "auto"
+
+    regenerate_selection:
+      issue_type: "Story"
+      allowed_statuses:
+        - "To Do"
+        - "In Progress"
+        - "In Review"      # stories moved here by status_workflow after coding
+      required_labels:
+        - "ai-processed"
+        - "human-approved"
+        - "ai-regenerate"
+      excluded_labels:
+        - "ai-skip"
+        - "ai-update"      # exclusive - if both are set, neither mode runs
+        - "budget-hold"    # F-24
+      sprint: "auto"
+
+    # INCREMENTAL UPDATE (ai-update label):
+    #   Surgical alternative to ai-regenerate. Only modified/new scenarios
+    #   are regenerated; unchanged scenarios are preserved byte-for-byte.
+    #   Requires existing JIRA markers in the feature file — first-time
+    #   stories MUST go through normal mode or ai-regenerate first to
+    #   establish markers. The label is consumed one-shot after success.
+    update_selection:
+      issue_type: "Story"
+      allowed_statuses:
+        - "To Do"
+        - "In Progress"
+        - "In Review"      # stories moved here by status_workflow after coding
+      required_labels:
+        - "ai-processed"
+        - "human-approved"
+        - "ai-update"
+      excluded_labels:
+        - "ai-skip"
+        - "ai-regenerate"  # exclusive — only one mode per scan
+        - "budget-hold"    # F-24
+      sprint: "auto"
+
+    completion_label: "ai-coded"
+    regenerate_label: "ai-regenerate"
+    update_label: "ai-update"
+    # After the gate passes, one model call names each expected result a
+    # scenario does not check (a marker proves pairing, not content): such a
+    # test case is listed "covered, but needing a person" on the PR and story.
+    coverage_audit: true
+    # After the gate, one model call reads each step beside the code that runs
+    # for it and names a step whose code acts on or checks a different element
+    # than it names (validators/step_fidelity.py): its scenarios are left out
+    # as not automated; a story left with nothing is refused, naming them.
+    step_fidelity_audit: true
+    # When the gate refuses a story because a RESERVED page object lacks a
+    # method (Agent 2 may not edit that file), one light model call
+    # (LLM_MODEL_LIGHT, else LLM_MODEL) drafts each such method for the blocked
+    # comment and the run log - text only, never committed; shown only if it
+    # passes the page-object checks (agents/agent2_reserved_methods.py). Paid
+    # only when the comment is posted: a refusal already said costs nothing.
+    suggest_reserved_methods: true
+    suggest_reserved_methods_max: 3   # methods drafted per refusal
+    # Set beside ai-coded when an approved test case has no scenario of its own
+    # (agents/agent2_coverage.py): the pull request and one story comment list
+    # each one with its reason. Removed by the next run - ai-update after the
+    # cause is fixed, or ai-regenerate - that leaves none uncovered.
+    incomplete_label: "ai-incomplete"
+    # CAP for automated cron scans (Day 8): same reasoning as Agent 1.
+    # Each Agent 2 run on a story spends ~$0.10-0.30 in LLM tokens and
+    # opens a PR. With cap=2, worst-case mislabel costs ~$0.60 and 2 PRs
+    # to close — recoverable. The human-approved label gate is still the
+    # primary protection; this cap is the secondary safety net.
+    max_stories_per_run: 2
+    # F-4: max_stories_per_run is ONE budget for the three passes (normal,
+    # ai-regenerate, ai-update), taken in that order; the rest wait for the
+    # next scan with their labels unchanged. No story starts after
+    # scan_deadline_minutes, so the job (agent2_coder.yml timeout-minutes: 25)
+    # always finishes the story it started: slowest stories measured ~8 min.
+    scan_deadline_minutes: 12
+    # REVIEW FIX (agents/agent2_review_fix.py, agent2_review_fix.yml). A person
+    # with write access submits a "Request changes" review on an auto/* pull
+    # request, or comments `<command> <what to change>` on it: Agent 2 changes
+    # the files the comments point at, runs the repair loop and the final
+    # gate, and pushes to the SAME branch - Agents 3, 4 and 5 run again. A
+    # comment that asks to test something the approved test cases do not
+    # state is declined: change the test case, then add ai-regenerate.
+    review_fix:
+      enabled: true
+      command: "/fix"          # PR comment that asks for a fix
+      branch_prefix: "auto/"   # only pull requests Agent 2 opened
+      max_files: 6             # more files than this in one review: ask to split it
+
+  # Agent 0 — Impact Analyst: which existing tests does a change affect?
+  #
+  # Ships SWITCHED OFF. `enabled: false` makes every Agent 0 scan and the
+  # workflow's analysis jobs a no-op; `shadow_mode: true` (once enabled)
+  # analyses and reports only - no Impact Review, no label added (the
+  # impact-check trigger is consumed), no hand-over; outcomes are still
+  # measured when the pull request runs. Reconcile (C7) runs in its own job
+  # whatever these say: it acts only on stories a hand-over (a person's or
+  # Agent 0's) labelled impact-applied. Turn shadow mode off only after the
+  # backtest and two sprints of shadow reports meet the targets (section 10).
+  agent0_impact:
+    # Modes: off (enabled: false), shadow (enabled + shadow_mode: true) or
+    # live (enabled + shadow_mode: false).
+    #   shadow: a story labelled impact-check gets a report comment; the label
+    #           is removed and none is added. No sub-task, no test case changed.
+    #   live:   the report plus an Impact Review sub-task; impact-check ->
+    #           impact-proposed. When the review is Done, the scan hands over
+    #           (Impacts links, owner comments) and labels the story ai-ready.
+    # LIVE for a single-story trial (validation Phase 3). Only stories a
+    # person labels impact-check are affected.
+    # The framework default (core/impact_settings.DEFAULTS) stays off.
+    enabled: true
+    shadow_mode: false
+    # A story that names an element no selector covers (E1) adds its page as a
+    # review-tier candidate. Review only, never must-update. Off until the
+    # backtest with and without it has been compared.
+    uncovered_hint: false
+    # The snapshot comes from the nightly inventory check. One older than this
+    # is ignored (no hint), because the inventory may have caught up since.
+    uncovered_max_age_hours: 48
+    selection:
+      issue_type: "Story"
+      allowed_statuses: ["To Do", "In Progress", "In Review"]
+      required_labels: ["impact-check"]
+      excluded_labels: ["ai-skip", "budget-hold"]   # budget-hold: F-24
+    # Label lifecycle (design section 9): a story carries at most one
+    # impact- label at a time, and none once its pull request is merged.
+    labels:
+      check: "impact-check"
+      proposed: "impact-proposed"
+      applied: "impact-applied"
+      reverted: "impact-reverted"
+      ready: "ai-ready"
+      # Not an impact- label: it stays on the nightly drift maintenance story
+      # for its whole life, so the next night's drift reuses that story.
+      drift: "inventory-drift"
+      # A story whose context update failed: the next scan proposes it again.
+      context_retry: "context-update-retry"
+    # The Impact Review is a standard sub-task with a Decision column; a
+    # person sets the decisions and moves it to done_status.
+    review:
+      issue_type: "Subtask"
+      summary_prefix: "Impact Review"
+      done_status: "Done"
+    weights: {structural: 0.45, component: 0.15, semantic: 0.15, adjudicated: 0.25}
+    thresholds: {must_update: 0.6, review: 0.3}
+    max_candidates: 300      # most candidates one adjudication call judges
+    reconcile:
+      closed_scans: 2        # closed-without-merge must be seen on this many scans
+      no_pr_days: 14         # impact-applied with no PR this long -> ask a person
+      # On undo: labels the closed PR made untrue, removed so a retry is just
+      # "remove impact-reverted, add impact-check".
+      reset_labels: ["ai-processed", "human-approved", "ai-coded", "ai-incomplete", "tests-run"]
+      # A NEW story's pull request closed without merging (not a change story):
+      # these come off so it is not re-coded by itself; ai-processed stays, so
+      # its approved test cases are not drafted again. Retry: add human-approved.
+      story_reset_labels: ["human-approved", "ai-coded", "ai-incomplete", "tests-run"]
+    # Live mode: at hand-over, propose the inventory and prompts/app_context
+    # changes a story implies, as a pull request (never merged by an agent;
+    # merge it after deployment): wording it replaces (which can update a
+    # text-based selector), and note passages it makes untrue, rewritten.
+    # See core/context_update.py.
+    context_update:
+      enabled: true
+      branch_prefix: "context-update/"   # must not contain an issue key
+      # When a story's pull request merges (Story Done on merge): the facts its
+      # feature adds - rules, limits, messages, flow, test data - proposed to
+      # the story's Component modules as a reviewed PR; lines the notes already
+      # state are dropped (core/context_update.py, propose_addition_for_story).
+      additions: true
+      max_addition_chars: 1500             # a longer addition is refused, not cut
+      # Each prompts/app_context module goes into the prompt of every story it
+      # is selected for. A module over this many characters fails the unit
+      # suite (so a notes PR that grows one too far must condense it first)
+      # and is reported by the onboarding check; repeated sentences are listed.
+      module_budget_chars: 8000
+    # Nightly drift job: the inventory changes the crawl implies, as one pull
+    # request at a time for a person to merge (core/inventory_update.py): a
+    # stale selector replaced when the same element is found under a new
+    # selector, a stale key no code (main or an open PR) names removed,
+    # uncovered live elements added with their declarations. Pages where most
+    # selectors are stale are never edited (outage, redesign).
+    inventory_update:
+      enabled: true
+      branch_prefix: "inventory-update/"   # + the date; must not contain an issue key
+      max_additions_per_page: 20           # the rest are listed in the PR
+      hold_ratio: 0.5                      # more than this share stale -> page left alone
+      code_dirs: ["pages", "tests"]        # a key named here is never removed
+      layout_min_pages: 3                  # a new element on every measured page (>= this many)
+                                           # is a shared section: listed, never added per page
+
+  # agent3_reviewer:  # triggered by GitHub PR events, no Jira selection needed
+  # Agent 4 runs from GitHub events (agent4_runner.yml); this block holds its
+  # settings only. X1: a pull request runs the scenarios its change can affect
+  # (the feature files, step modules and page objects it changes, through
+  # Agent 0's impact graph) plus every scenario tagged smoke_tag. A change to
+  # anything else read at test runtime, the label full_label (then re-run the
+  # job), the nightly run and a run by hand run the whole suite
+  # (core/test_selection.py).
+  agent4_runner:
+    pr_selection:
+      enabled: true
+      smoke_tag: "smoke"
+      full_label: "full-suite"
+      shared_pages: ["pages/base_page.py", "pages/__init__.py"]
+  # agent5_reporter:  # triggered after Agent 4 in same workflow

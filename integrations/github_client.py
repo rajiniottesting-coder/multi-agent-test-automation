@@ -11,13 +11,19 @@ import base64
 from typing import Optional
 from github import Github, Repository, GithubException
 from dotenv import load_dotenv
+from config.paths import ENV_FILE       # the project's .env (QA_PROJECT_ROOT)
 
-load_dotenv()
+load_dotenv(ENV_FILE)
 logger = logging.getLogger(__name__)
 
 
 class GitHubClient:
     """Thin wrapper around PyGithub, scoped to our project repo."""
+
+    # The project's folder in the repository; "" (the top) unless __init__
+    # reads another from config.paths - so an instance made without __init__
+    # (a test double) maps nothing.
+    path_prefix: str = ""
 
     def __init__(self):
         self.token = os.getenv("GITHUB_TOKEN")
@@ -26,6 +32,27 @@ class GitHubClient:
             raise RuntimeError("GITHUB_TOKEN and GITHUB_REPO must be set in .env")
         self._client: Optional[Github] = None
         self._repo: Optional[Repository.Repository] = None
+        # The project's folder in the repository ("" at the top, P0-1): every
+        # path the agents pass or receive is project-relative; this adapter
+        # alone maps it to and from the repository.
+        from config.paths import PROJECT_PATH_IN_REPO
+        self.path_prefix = PROJECT_PATH_IN_REPO
+
+    def _to_repo(self, path: str) -> str:
+        """A project-relative path as a repository path (`.github/` is the
+        repository's own, never the project's)."""
+        path = path.lstrip("/")
+        if not self.path_prefix or path.startswith(".github/"):
+            return path
+        return f"{self.path_prefix}/{path}"
+
+    def _from_repo(self, path: str) -> Optional[str]:
+        """A repository path as a project-relative one; None when it lies
+        outside the project's folder."""
+        if not self.path_prefix:
+            return path
+        head = self.path_prefix + "/"
+        return path[len(head):] if path.startswith(head) else None
 
     @property
     def client(self) -> Github:
@@ -302,7 +329,7 @@ class GitHubClient:
                 continue
             out.append({
                 "id": c.id,
-                "path": c.path,
+                "path": self._from_repo(c.path) or c.path,
                 "line": getattr(c, "line", None) or getattr(c, "original_line", None),
                 "body": c.body or "",
                 "author": getattr(getattr(c, "user", None), "login", ""),
@@ -388,6 +415,7 @@ class GitHubClient:
         branch: str,
     ) -> None:
         """Create a new file or update an existing one on the given branch."""
+        path = self._to_repo(path)
         try:
             existing = self.repo.get_contents(path, ref=branch)
             self.repo.update_file(
@@ -411,8 +439,11 @@ class GitHubClient:
                 raise
 
     def get_file_content(self, path: str, branch: str = "main") -> str:
-        """Read a file's content from the repo."""
-        contents = self.repo.get_contents(path, ref=branch)
+        """Read a file's content from the repo (`path` project-relative)."""
+        return self._read(self._to_repo(path), branch)
+
+    def _read(self, repo_path: str, branch: str) -> str:
+        contents = self.repo.get_contents(repo_path, ref=branch)
         return base64.b64decode(contents.content).decode("utf-8")
 
     def list_files_in_directory(self, path: str, branch: str = "main") -> list[str]:
@@ -422,14 +453,14 @@ class GitHubClient:
         empty list if the directory does not exist on the branch.
         """
         try:
-            contents = self.repo.get_contents(path, ref=branch)
+            contents = self.repo.get_contents(self._to_repo(path), ref=branch)
         except Exception as e:
             logger.debug(f"list_files_in_directory({path!r}, {branch!r}) failed: {e}")
             return []
         if not isinstance(contents, list):
             # A single file was returned (path resolved to a file, not dir)
-            return [contents.path]
-        return [c.path for c in contents if c.type == "file"]
+            return [self._from_repo(contents.path) or contents.path]
+        return [self._from_repo(c.path) or c.path for c in contents if c.type == "file"]
 
     # ─────────────────────────────────────────────────────────
     # Pull request operations
@@ -501,8 +532,9 @@ class GitHubClient:
                     "behind_by": 0, "overlap": [], "conflict_files": []}
         conflict = pr.mergeable is False or (pr.mergeable_state or "") == "dirty"
         cmp = self.repo.compare(pr.head.sha, pr.base.ref)
-        base_files = {f.filename for f in cmp.files or []} if cmp.ahead_by else set()
-        pr_files = {f.filename for f in pr.get_files()}
+        base_files = ({self._from_repo(f.filename) or f.filename for f in cmp.files or []}
+                      if cmp.ahead_by else set())
+        pr_files = {self._from_repo(f.filename) or f.filename for f in pr.get_files()}
         overlap = sorted(base_files & pr_files)
         return {"base": pr.base.ref, "conflict": conflict, "behind_by": cmp.ahead_by,
                 "overlap": overlap, "conflict_files": overlap if conflict else []}
@@ -520,9 +552,14 @@ class GitHubClient:
         """
         pr = self.get_pull_request(pr_number)
         files = []
+        outside = 0
         for f in pr.get_files():
+            name = self._from_repo(f.filename)
+            if name is None:              # another project's or the repository's own file
+                outside += 1
+                continue
             file_info = {
-                "filename": f.filename,
+                "filename": name,
                 "status": f.status,
                 "additions": f.additions,
                 "deletions": f.deletions,
@@ -532,11 +569,12 @@ class GitHubClient:
             # Fetch full content of the file at the PR's head branch (only for non-removed files)
             if f.status != "removed":
                 try:
-                    file_info["content"] = self.get_file_content(f.filename, branch=pr.head.ref)
+                    file_info["content"] = self._read(f.filename, pr.head.ref)
                 except GithubException as e:
                     logger.warning(f"Could not fetch content for {f.filename}: {e}")
             files.append(file_info)
-        logger.info(f"PR #{pr_number}: {len(files)} changed files")
+        logger.info(f"PR #{pr_number}: {len(files)} changed files"
+                    + (f" in {self.path_prefix}/ ({outside} outside it left out)" if outside else ""))
         return files
 
     # ─────────────────────────────────────────────────────────
