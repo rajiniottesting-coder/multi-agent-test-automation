@@ -97,7 +97,8 @@ jobs:
           GITHUB_REPO: ${{ vars.GH_REPO }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           OPENAI_API_BASE: ${{ vars.OPENAI_API_BASE }}
-          LLM_MODEL: ${{ vars.LLM_MODEL || 'claude-opus-4-6' }}
+          # VALIDATION ONLY (E302): the main model unavailable, the fallback real.
+          LLM_MODEL: claude-g-validation-unavailable
           # A provider outage (5xx, timeout) falls back once to this model;
           # the run says so where it posts (core/llm_client.py).
           LLM_MODEL_FALLBACK: ${{ vars.LLM_MODEL_FALLBACK || vars.LLM_MODEL_LIGHT }}
