@@ -11,7 +11,7 @@ Position in pipeline:
 
 Triggering modes:
     1. Local CLI:        python -m agents.agent3_reviewer --pr 5 [--dry-run]
-    2. GitHub Actions:   PR number auto-detected from $GITHUB_EVENT_PATH
+    2. CI:               PR number auto-detected from the run (core.ci_env)
 
 Inputs:
     - PR number (via --pr CLI arg or auto-detected from CI environment)
@@ -57,7 +57,7 @@ from core.redaction import redact
 from core.spend_budget import BudgetExceeded
 from core.schemas import ReviewReport, ReviewIssue
 from config import (
-    REQUIRED_GITHUB_ENV_VARS,
+    host_env_vars,
     REQUIRED_LLM_ENV_VARS,
     validate_required_env,
 )
@@ -87,24 +87,19 @@ def resolve_pr_number(cli_arg_pr: int | None) -> int:
 
     Priority:
       1. --pr CLI argument (highest priority — explicit overrides)
-      2. GITHUB_EVENT_PATH (JSON event payload GitHub Actions writes)
+      2. the CI run's pull request (core.ci_env: the event payload on GitHub,
+         the merge request on GitLab, ...)
       3. PR_NUMBER env var (manual override for testing)
     """
     if cli_arg_pr is not None:
         logger.info(f"PR number from --pr CLI arg: {cli_arg_pr}")
         return cli_arg_pr
 
-    event_path = os.getenv("GITHUB_EVENT_PATH")
-    if event_path and os.path.exists(event_path):
-        try:
-            with open(event_path) as f:
-                event = json.load(f)
-            pr_num = event.get("number") or event.get("pull_request", {}).get("number")
-            if pr_num:
-                logger.info(f"PR number from GITHUB_EVENT_PATH: {pr_num}")
-                return int(pr_num)
-        except (json.JSONDecodeError, KeyError, ValueError) as e:
-            logger.warning(f"Could not parse GITHUB_EVENT_PATH: {e}")
+    from core import ci_env
+    pr_num = ci_env.pull_request_number()
+    if pr_num:
+        logger.info(f"PR number from the CI run: {pr_num}")
+        return pr_num
 
     env_pr = os.getenv("PR_NUMBER")
     if env_pr:
@@ -113,7 +108,7 @@ def resolve_pr_number(cli_arg_pr: int | None) -> int:
 
     raise ValueError(
         "Could not determine PR number. Provide one of: "
-        "--pr <N> CLI arg, GITHUB_EVENT_PATH (CI), or PR_NUMBER env var."
+        "--pr <N> CLI arg, a CI run for a pull request, or PR_NUMBER env var."
     )
 
 
@@ -1428,7 +1423,7 @@ def main():
     enforce()            # a misspelt or mistyped key in config.yaml stops the run here (P0-6)
 
     # Fast-fail on missing config
-    validate_required_env(REQUIRED_LLM_ENV_VARS + REQUIRED_GITHUB_ENV_VARS)
+    validate_required_env(REQUIRED_LLM_ENV_VARS + host_env_vars())
 
     try:
         pr_number = resolve_pr_number(args.pr)

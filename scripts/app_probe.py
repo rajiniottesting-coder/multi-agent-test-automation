@@ -9,7 +9,7 @@ Agent 4 runs it after a run with failures, before the retry
                     served instead, attempts - read by scripts/finalise_junit.py
                     (--app-probe) and the defect triage, and kept in the run's
                     artifact as evidence
-  $GITHUB_OUTPUT    available=true | false | unknown
+  step output       available=true | false | unknown (core.ci_env)
 
 `unknown` - the setting is wrong, or no browser could start: the probe says
 nothing, so the run carries on exactly as without it (the failed tests are
@@ -21,9 +21,9 @@ from __future__ import annotations
 import argparse
 import json
 import logging
-import os
 import sys
 from pathlib import Path
+from core import ci_env
 
 logger = logging.getLogger("app_probe")
 
@@ -104,14 +104,14 @@ def main(argv=None) -> int:
     text = (f"The application check could not run: {result.get('problem')}"
             if state == "unknown" else summary(result))
     result["summary"] = text
-    print(("::warning::" if state != "true" else "") + text)
+    if state != "true":
+        ci_env.annotate("warning", text)
+    else:
+        print(text)
     path = Path(args.report)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(result, indent=1), encoding="utf-8")
-    out = os.getenv("GITHUB_OUTPUT")
-    if out:
-        with open(out, "a", encoding="utf-8") as f:
-            f.write(f"available={state}\n")
+    ci_env.set_outputs({"available": state})
     return 0
 
 

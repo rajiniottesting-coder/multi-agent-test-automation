@@ -63,6 +63,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from config import extract_jira_key
 from core.board_status import load_status_workflow, move_card_on_merge
 from integrations.tracker import get_tracker
+from core import ci_env
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
 logger = logging.getLogger(__name__)
@@ -111,7 +112,7 @@ def _is_the_story_s_code(pr_number: int, story_key: str, tracker) -> bool:
         files = get_repo_host().get_pr_changed_files(int(pr_number))
         cases = [tc.get("key", "") for tc in tracker.get_linked_test_cases(story_key) or []]
     except Exception as e:                                         # noqa: BLE001
-        print(f"::notice::Could not read pull request #{pr_number} or {story_key}'s test "
+        ci_env.annotate("notice", f"Could not read pull request #{pr_number} or {story_key}'s test "
               f"cases ({e}); the story is not moved.")
         return False
     from config.paths import PROJECT_ROOT
@@ -121,11 +122,8 @@ def _is_the_story_s_code(pr_number: int, story_key: str, tracker) -> bool:
 
 
 def _output(name: str, value: str) -> None:
-    """A step output for the workflow (GITHUB_OUTPUT); nothing outside it."""
-    path = os.getenv("GITHUB_OUTPUT")
-    if path:
-        with open(path, "a", encoding="utf-8") as fh:
-            fh.write(f"{name}={value}\n")
+    """A step output for the pipeline (core.ci_env); nothing outside CI."""
+    ci_env.set_outputs({name: value})
 
 
 def main() -> int:
@@ -166,7 +164,7 @@ def main() -> int:
         if not branch.startswith(PIPELINE_BRANCH_PREFIX):
             # Framework or housekeeping work: no story behind it, no card to
             # move. Correctly skipped, so it must not fail the run.
-            print(f"::notice::Branch {branch!r} is not a story branch (no story key, "
+            ci_env.annotate("notice", f"Branch {branch!r} is not a story branch (no story key, "
                   f"not {PIPELINE_BRANCH_PREFIX}...). No card to move.")
             return 0
         print(f"No story key found in branch {branch!r}. "
@@ -182,7 +180,7 @@ def main() -> int:
     branch = args.branch or ""
     if (args.pr and not args.story and not branch.startswith(PIPELINE_BRANCH_PREFIX)
             and not _is_the_story_s_code(args.pr, story_key, tracker)):
-        print(f"::notice::Branch {branch!r} names {story_key}, but pull request #{args.pr} "
+        ci_env.annotate("notice", f"Branch {branch!r} names {story_key}, but pull request #{args.pr} "
               f"adds or changes none of its scenarios - a fix the story needed, not the "
               f"story's code. {story_key} is not moved (Agent 2 codes it on a later scan).")
         _output("story_code", "false")      # the notes step waits for the code, too

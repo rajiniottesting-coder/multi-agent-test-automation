@@ -349,7 +349,8 @@ def _suggest(llm, errors, tmp_path, limit=3, sites=None):
     return text, out
 
 
-def test_one_call_drafts_every_method_and_says_why_any_is_not_shown(tmp_path):
+def test_one_call_drafts_every_method_and_says_why_any_is_not_shown(tmp_path, monkeypatch):
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")         # the GitHub Actions log format
     line = STEP_FILE.splitlines().index("    assert widget_page.read_status() == text") + 1
     llm = FakeLLM([
         ReservedMethodDraft(class_name="WidgetPage", method_name="read_status", code=GOOD,

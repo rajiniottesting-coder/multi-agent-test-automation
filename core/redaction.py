@@ -45,6 +45,15 @@ SECRET_ENV = (
     "APP_USER_REGISTERED",
     "APP_PASSWORD",
 )
+# And any variable NAMED like a credential - so another tracker's or host's
+# token (GITLAB_TOKEN, AZURE_DEVOPS_PAT, SYSTEM_ACCESSTOKEN) is removed with no
+# change here when its adapter arrives.
+_SECRET_NAME = re.compile(r"(TOKEN|SECRET|PASSWORD|PRIVATE_KEY|API_KEY|(^|_)PAT)$")
+
+
+def _secret_values(env) -> list:
+    names = set(SECRET_ENV) | {n for n in env if _SECRET_NAME.search(n)}
+    return sorted({(env.get(name) or "").strip() for name in names}, key=len, reverse=True)
 
 _TOKEN = re.compile(r"\b(?:sk|gh[pousr]|github_pat)[-_][A-Za-z0-9_.\-]{8,}")
 # A private key block, whole or cut off: BEGIN, then only what a key holds -
@@ -78,7 +87,7 @@ def redact(text: str, env=None) -> str:
     """`text` with every secret value and secret-shaped string replaced."""
     env = os.environ if env is None else env
     text = str(text or "")
-    values = sorted({(env.get(name) or "").strip() for name in SECRET_ENV}, key=len, reverse=True)
+    values = _secret_values(env)
     for value in values:
         if len(value) >= 8:
             text = text.replace(value, MARK)
@@ -100,7 +109,7 @@ def secrets_removed(text: str, env=None) -> str:
     env = os.environ if env is None else env
     text = str(text or "")
     out = text
-    values = sorted({(env.get(name) or "").strip() for name in SECRET_ENV}, key=len, reverse=True)
+    values = _secret_values(env)
     for value in values:
         if len(value) >= 8:
             out = out.replace(value, MARK)

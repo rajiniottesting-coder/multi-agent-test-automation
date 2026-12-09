@@ -26,9 +26,9 @@ from __future__ import annotations
 
 import argparse
 import logging
-import os
 import sys
 from pathlib import Path
+from core import ci_env
 
 logger = logging.getLogger("record_results")
 
@@ -136,7 +136,7 @@ def main(argv=None) -> int:
               f"{counts['already']} already there, {counts['no_report']} without a "
               f"test report (unit-only or expired), {counts['not_full']} not full runs.")
     except Exception as e:                                         # noqa: BLE001
-        print(f"::warning::Results not recorded: {e}")
+        ci_env.annotate("warning", f"Results not recorded: {e}")
     try:
         from core.ops_settings import section
         from core.results_store import prune
@@ -145,12 +145,9 @@ def main(argv=None) -> int:
         if keep > 0:
             prune(args.store, max(keep, int(s.get("window_days") or 0)))
     except Exception as e:                                         # noqa: BLE001
-        print(f"::warning::Old results not deleted: {e}")
+        ci_env.annotate("warning", f"Old results not deleted: {e}")
     # The workflow publishes only when something new was recorded.
-    out = os.environ.get("GITHUB_OUTPUT")
-    if out:
-        with open(out, "a", encoding="utf-8") as f:
-            f.write(f"recorded={counts.get('recorded', 0)}\n")
+    ci_env.set_outputs({"recorded": counts.get("recorded", 0)})
     return 0
 
 

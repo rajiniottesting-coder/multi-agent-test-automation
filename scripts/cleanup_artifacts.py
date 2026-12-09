@@ -17,51 +17,18 @@ Usage:
     python -m scripts.cleanup_artifacts --older-than-days 0 --yes
     python -m scripts.cleanup_artifacts --name-prefix pytest-report- --yes
 
-Needs GITHUB_TOKEN (with actions: write) and GITHUB_REPO=owner/name, the same
-variables the agents use. Nothing here names an application.
+Reaches the repository host through its dependency-free module
+(integrations.repo_host.light(); GitHub: integrations/github_rest.py), which
+reads that adapter's variables - for GitHub GITHUB_TOKEN (with actions: write)
+and GITHUB_REPO=owner/name, as the agents do. A host whose CI expires its
+artifacts itself (GitLab's `expire_in`) offers no list_artifacts, and this
+says so. Nothing here names an application.
 """
 from __future__ import annotations
 
 import argparse
-import os
 import sys
 from datetime import datetime, timedelta, timezone
-
-import requests
-
-API = "https://api.github.com"
-
-
-def _session(token: str) -> requests.Session:
-    s = requests.Session()
-    s.headers.update({"Authorization": f"Bearer {token}",
-                      "Accept": "application/vnd.github+json",
-                      "X-GitHub-Api-Version": "2022-11-28"})
-    return s
-
-
-def list_artifacts(s: requests.Session, repo: str) -> list[dict]:
-    out, page = [], 1
-    while True:
-        r = s.get(f"{API}/repos/{repo}/actions/artifacts",
-                  params={"per_page": 100, "page": page}, timeout=30)
-        r.raise_for_status()
-        batch = r.json().get("artifacts", [])
-        out += batch
-        if len(batch) < 100:
-            return out
-        page += 1
-
-
-def active_run_ids(s: requests.Session, repo: str) -> set[int]:
-    """Runs still queued or in progress: their artifacts may not be read yet."""
-    ids: set[int] = set()
-    for status in ("queued", "in_progress"):
-        r = s.get(f"{API}/repos/{repo}/actions/runs",
-                  params={"status": status, "per_page": 100}, timeout=30)
-        r.raise_for_status()
-        ids |= {run["id"] for run in r.json().get("workflow_runs", [])}
-    return ids
 
 
 def select(artifacts: list[dict], older_than: timedelta, prefix: str,
@@ -90,15 +57,23 @@ def main(argv=None) -> int:
     ap.add_argument("--yes", action="store_true", help="really delete (default: dry run)")
     args = ap.parse_args(argv)
 
-    token, repo = os.environ.get("GITHUB_TOKEN"), os.environ.get("GITHUB_REPO")
-    if not token or not repo:
-        print("GITHUB_TOKEN and GITHUB_REPO must be set.", file=sys.stderr)
+    from config import host_env_vars
+    from integrations.repo_host import configured_type, light
+    import os
+    missing = [n for n in host_env_vars() if not os.environ.get(n)]
+    if missing:
+        print(f"{' and '.join(missing)} must be set.", file=sys.stderr)
         return 2
-    s = _session(token)
-    artifacts = list_artifacts(s, repo)
+    host = light()
+    needed = ("list_artifacts", "active_run_ids", "delete_artifact")
+    if host is None or not all(hasattr(host, n) for n in needed):
+        print(f"The repository host {configured_type()!r} offers no artifact listing - "
+              "its CI expires artifacts itself.", file=sys.stderr)
+        return 2
+    artifacts = host.list_artifacts()
     live = [a for a in artifacts if not a.get("expired")]
     chosen = select(artifacts, timedelta(days=args.older_than_days), args.name_prefix,
-                    active_run_ids(s, repo), datetime.now(timezone.utc))
+                    host.active_run_ids(), datetime.now(timezone.utc))
 
     mb = lambda items: sum(a.get("size_in_bytes", 0) for a in items) / 1048576  # noqa: E731
     print(f"Artifacts in storage: {len(live)} ({mb(live):.1f} MB)")
@@ -111,12 +86,12 @@ def main(argv=None) -> int:
         if not args.yes:
             print(line)
             continue
-        r = s.delete(f"{API}/repos/{repo}/actions/artifacts/{a['id']}", timeout=30)
-        if r.status_code == 204:
+        try:
+            host.delete_artifact(a["id"])
             print(line + "  deleted")
-        else:
+        except Exception as e:                                     # noqa: BLE001
             failed += 1
-            print(line + f"  FAILED ({r.status_code}: {r.text[:120]})")
+            print(line + f"  FAILED ({str(e)[:120]})")
     if not args.yes and chosen:
         print("Dry run - nothing deleted. Add --yes to delete.")
     return 1 if failed else 0

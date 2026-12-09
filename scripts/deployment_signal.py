@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 import logging
 import sys
+from core import ci_env
 
 
 def keys_of(text: str) -> list[str]:
@@ -48,7 +49,7 @@ def main(argv=None) -> int:
         from integrations.repo_host import get_repo_host
         host = get_repo_host()
     except Exception as e:                                         # noqa: BLE001
-        print(f"::warning::The repository host could not be used: {e}")
+        ci_env.annotate("warning", f"The repository host could not be used: {e}")
     if args.dry_run:
         print(f"(dry run) would label {', '.join(keys)} {s['deployed_label']} when awaiting "
               f"deployment, then remind.")

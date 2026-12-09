@@ -206,10 +206,8 @@ def main(argv=None) -> int:
 
 
 def _output(name: str, value: str) -> None:
-    out = os.environ.get("GITHUB_OUTPUT")
-    if out:
-        with open(out, "a", encoding="utf-8") as f:
-            f.write(f"{name}={value}\n")
+    from core import ci_env
+    ci_env.set_outputs({name: value})
 
 
 if __name__ == "__main__":

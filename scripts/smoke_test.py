@@ -69,19 +69,22 @@ def test_tracker():
         print("      Check credentials and that the project/board exists.")
         raise
 
-    # Adapter-specific extras: only meaningful for the Jira adapter, so they are
-    # probed defensively rather than assumed.
-    if hasattr(tracker, "client") and hasattr(tracker, "project_key"):
+    # The issue types the project offers - the adapter's optional setup_facts
+    # (integrations/tracker.py); a tracker with no such concept skips this.
+    from core.ops_settings import section
+    from integrations.tracker import capability
+    facts = capability(tracker, "setup_facts")
+    if facts is not None:
         try:
-            project = tracker.client.project(tracker.project_key)
-            issue_types = [it.name for it in project.issueTypes]
+            issue_types = facts().get("issue_types") or []
+            wanted = section("watch").get("test_case_type") or "Test Case"
             print(f"   Issue types available: {issue_types}")
-            if "Test Case" in issue_types:
-                print("   ✅ 'Test Case' issue type is configured")
+            if wanted in issue_types:
+                print(f"   ✅ '{wanted}' issue type is configured")
             else:
-                print("   ⚠️  'Test Case' issue type NOT found — needs to be added")
-        except Exception:
-            pass          # non-Jira adapter, or no issue-type concept
+                print(f"   ⚠️  '{wanted}' issue type NOT found — needs to be added")
+        except Exception:                                          # noqa: BLE001
+            pass          # the check is informative only
 
 
 def test_llm():

@@ -47,6 +47,7 @@ from pathlib import Path
 
 from core import junit_marks as jm
 from core.failure_diagnosis import is_outage
+from core import ci_env
 
 # pytest exit codes: 0 all passed, 1 some failed, 2 interrupted, 3 internal
 # error, 4 usage error, 5 no tests collected.
@@ -215,7 +216,7 @@ def expected_failures(path: Path, features_dir: Path | None = None) -> dict:
         return awaiting_deployment(get_tracker(), failing, features_dir or FEATURES_DIR)
     except Exception as e:                                         # noqa: BLE001
         from core.redaction import error_text
-        print(f"::warning::Stories awaiting deployment not read ({error_text(e)}) - "
+        ci_env.annotate("warning", f"Stories awaiting deployment not read ({error_text(e)}) - "
               f"every failure counts.")
         return {}
 
@@ -246,7 +247,7 @@ def main(argv=None) -> int:
             path, Path(args.features_dir) if args.features_dir else None) \
             if args.expected_failures else {}
         for test, story in sorted(expected.items()):
-            print(f"::notice::Expected to fail until {story} is deployed: {test}")
+            ci_env.annotate("notice", f"Expected to fail until {story} is deployed: {test}")
         code, reason = verdict(path, args.exit_code, expected)
         print(("E2E failed: " if code else "E2E passed: ") + reason)
         return code
