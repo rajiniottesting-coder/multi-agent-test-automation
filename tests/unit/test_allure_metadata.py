@@ -40,7 +40,7 @@ def test_environment_reports_what_the_run_was_against(written):
     # The facts that would change the outcome. Not everything - a panel with
     # forty rows is skimmed and one with ten is read.
     for key in ("Application", "Base.URL", "Browser.Headless", "Playwright",
-                "Python", "Run.Type"):
+                "Python", "Run.Type", "Framework"):           # P2-19: the code that ran
         assert key in keys, f"{key} missing from the environment panel"
 
     assert all("=" in line for line in text.splitlines() if line), (
