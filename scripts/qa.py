@@ -33,6 +33,7 @@ COMMANDS = {
     "agent5": ("agents.agent5_reporter", "Agent 5: report a test run's results to the story"),
     "handoff": ("scripts.start_agent", "Start an agent's workflow while stories wait for it"),
     "done": ("scripts.close_merged_story", "Move a merged story to Done"),
+    "setup": ("scripts.setup", "Set up a project, or check it is: settings, identity, labels, tracker, inventory"),
     "onboard": ("scripts.onboarding_check", "Check a project is ready (config, layout, inventory, notes)"),
     "sync": ("scripts.client_sync", "Copy the framework's runtime files into a project, or --check them"),
     "inventory": ("scripts.generate_inventory", "Draft an inventory from the live application"),
