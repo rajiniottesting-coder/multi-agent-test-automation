@@ -17,6 +17,10 @@ Writes into --out:
   summary.pdf         the management summary (ReportLab); a dated copy is kept
                       on the store under pdf/ (`reporting.pdf_keep` of them,
                       and every one made on a sprint's last day)
+  admin.html          for whoever runs the pipeline (P2-17): model spend per day
+                      against the budget, stories held (budget, repeated
+                      failures), open pipeline alerts, and the stories in
+                      flight by stage - from the tracker, as of the build
   data.json           what the pages show, for anyone who wants the numbers
 
 Only the results store and the tracker are read - no model is called. The
@@ -210,7 +214,90 @@ def collect(store: Path, features_dir: Path, now: _dt.datetime, with_tracker: bo
                              if rows is not None and defects is not None else None),
         "defect_history": defect_figures(history, now, int(s.get("window_days") or 30)),
         "ai_metrics": ai,
+        "admin": admin(tracker, now) if tracker is not None else None,
     }
+
+
+# Stages of a story in flight, furthest first: (config section, key, default,
+# what it means). A story carrying several is at the furthest.
+_STAGES = (
+    ("deployment", "pending_label", "awaiting-deployment", "merged, waiting for its deployment"),
+    ("watch", "coded_label", "ai-coded", "coded - its pull request is in review"),
+    (("agents", "agent2_coder"), "approval_label", "human-approved", "approved - waiting for Agent 2"),
+    ("watch", "drafted_label", "ai-processed", "test cases drafted - waiting for approval"),
+    ("watch", "draft_label", "ai-ready", "ready - waiting for Agent 1"),
+)
+# Holds: (config section, key, default, why, what releases it).
+_HOLDS = (
+    ("budget", "hold_label", "budget-hold", "over its model budget",
+     "remove the label: it gets one more per-story budget"),
+    ("scan_retries", "hold_label", "ai-retry-hold", "failed in the scan repeatedly",
+     "fix the cause, then remove the label"),
+)
+
+
+def _setting(where, key: str, default: str) -> str:
+    from core.ops_settings import section
+    if isinstance(where, tuple):
+        from config.paths import CONFIG_YAML
+        from core import yaml_io
+        node = yaml_io.load_file(CONFIG_YAML) or {}
+        for part in where:
+            node = (node or {}).get(part) or {}
+        return str(node.get(key) or default)
+    return str(section(where).get(key) or default)
+
+
+def admin(tracker, now: _dt.datetime) -> dict:
+    """P2-17: what whoever runs the pipeline checks - spend per day against
+    the budget, held stories, open alerts, stories in flight. Each part is
+    None when it cannot be read (the page says so); never raises."""
+    from core.ops_settings import section
+    from integrations.tracker import capability
+    out: dict = {"spend": None, "held": None, "alerts": None, "in_flight": None}
+    try:
+        from core import spend_budget
+        days = spend_budget.spend_by_day(tracker, now, 7)
+        if days is not None:
+            b = section("budget")
+            out["spend"] = {"days": days, "per_day_usd": b.get("per_day_usd"),
+                            "per_story_usd": b.get("per_story_usd"),
+                            "warn_at": b.get("warn_at"), "timezone": b.get("timezone") or "UTC"}
+    except Exception as e:                                         # noqa: BLE001
+        logger.warning("Admin: spend not read: %s", e)
+    read = capability(tracker, "issues_for_report")
+    story_type = section("watch").get("story_type") or "Story"
+    if read is not None:
+        try:
+            held = []
+            for where, key, default, why, release in _HOLDS:
+                label = _setting(where, key, default)
+                held += [{"key": i["key"], "summary": i.get("summary"), "status": i.get("status"),
+                          "label": label, "why": why, "release": release}
+                         for i in read(story_type, open_only=True, labels=[label])]
+            out["held"] = held
+        except Exception as e:                                     # noqa: BLE001
+            logger.warning("Admin: held stories not read: %s", e)
+        try:
+            seen: dict = {}
+            for where, key, default, what in _STAGES:
+                label = _setting(where, key, default)
+                for i in read(story_type, open_only=True, labels=[label]):
+                    seen.setdefault(i["key"], {"key": i["key"], "summary": i.get("summary"),
+                                               "status": i.get("status"), "label": label,
+                                               "stage": what})
+            out["in_flight"] = list(seen.values())
+        except Exception as e:                                     # noqa: BLE001
+            logger.warning("Admin: stories in flight not read: %s", e)
+    try:
+        from core import pipeline_health
+        key = pipeline_health.issue_key(tracker, create=False)
+        out["alerts"] = [{"id": a, "title": pipeline_health._title_of(body) or a}
+                         for a, body in sorted(pipeline_health.open_alerts(tracker).items())]
+        out["health_issue"] = key
+    except Exception as e:                                         # noqa: BLE001
+        logger.warning("Admin: alerts not read: %s", e)
+    return out
 
 
 def mark_latest_rows(latest: dict, defect_records: list[dict], tracker) -> None:
@@ -394,7 +481,7 @@ def _pdf_href(data: dict) -> str:
 def _header(data: dict, active: str) -> str:
     links = [("index.html", "Latest run"), ("history.html", "History"),
              (_allure_href(data), "Allure report"), ("traceability.html", "Traceability"),
-             (_pdf_href(data), "PDF summary")]
+             (_pdf_href(data), "PDF summary"), ("admin.html", "Admin")]
     nav = "".join(f'<a href="{_e(h)}"{" aria-current=page" if h == active else ""}>{t}</a>'
                   for h, t in links)
     return (f"<header><h1>Test automation reports</h1><p>Generated {_e(data['generated'])} UTC "
@@ -633,6 +720,74 @@ def defect_history_html(data: dict) -> str:
             f"- manual testing, acceptance, production. The detection rate is the pipeline's "
             f"share: a low one in a module points at tests that are missing.</p></div>"
             f"<div class='card'><h2>Defects per sprint</h2>{sprints}</div>")
+
+
+def admin_html(data: dict) -> str:
+    """P2-17: the admin page - spend, holds, alerts, stories in flight."""
+    a = data.get("admin")
+    head = _header(data, "admin.html")
+    if a is None:
+        return _page("Admin", head + "<main><div class='card'><h2>Admin</h2><p class='muted'>"
+                     "The tracker could not be read when the site was built: spend, held "
+                     "stories, alerts and stories in flight come from it.</p></div></main>")
+    not_read = "<p class='muted'>Could not be read when the site was built.</p>"
+    sp = a.get("spend")
+    if sp:
+        from core.spend_budget import unlimited
+        limit = sp.get("per_day_usd")
+        capped = not unlimited(limit)
+        warn = float(sp.get("warn_at") or 0) * float(limit) if capped else None
+
+        def state(v):
+            if capped and v > float(limit):
+                return "<span class='v-failed'>over the daily budget</span>"
+            if warn and v >= warn:
+                return "<span class='v-flaky'>past the warning share</span>"
+            return ""
+        today = sp["days"][-1]["spent"] if sp["days"] else 0.0
+        cards = [(_usd(today), f"spent today ({sp['timezone']})"),
+                 (_usd(float(limit)) if capped else "none", "daily budget"),
+                 (_usd(sum(d["spent"] for d in sp["days"])), f"last {len(sp['days'])} days"),
+                 (_usd(float(sp["per_story_usd"])) if not unlimited(sp.get("per_story_usd"))
+                  else "none", "per-story budget")]
+        kpi = "".join(f"<div class='card kpi'><b>{_e(v)}</b><span>{_e(t)}</span></div>"
+                      for v, t in cards)
+        spend = (f"<div class='grid'>{kpi}</div>"
+                 + _table(["Day", "Spent", "State"],
+                          [[_e(d["day"]), _usd(d["spent"]), state(d["spent"])]
+                           for d in reversed(sp["days"])])
+                 + "<p class='muted'>Recorded by runs that have finished; a run still going "
+                   "adds its spend when it ends. Budgets: <code>budget</code> in config.yaml.</p>")
+    else:
+        spend = not_read
+    held = a.get("held")
+    held_html = (not_read if held is None else
+                 "<p class='muted'>None.</p>" if not held else
+                 _table(["Story", "Summary", "Status", "Held for", "To release it"],
+                        [[_link(h["key"]), _e(h.get("summary")), _e(h.get("status")),
+                          f"{_e(h['why'])} (<code>{_e(h['label'])}</code>)", _e(h["release"])]
+                         for h in held]))
+    alerts = a.get("alerts")
+    issue = a.get("health_issue")
+    alerts_html = (not_read if alerts is None else
+                   "<p class='muted'>None open.</p>" if not alerts else
+                   _table(["Alert", "What"], [[f"<code>{_e(x['id'])}</code>", _e(x["title"])]
+                                              for x in alerts]))
+    if issue:
+        alerts_html += f"<p class='muted'>Each alert's comment on {_link(issue)} says what to do.</p>"
+    flight = a.get("in_flight")
+    flight_html = (not_read if flight is None else
+                   "<p class='muted'>None.</p>" if not flight else
+                   _table(["Story", "Summary", "Status", "Stage"],
+                          [[_link(f["key"]), _e(f.get("summary")), _e(f.get("status")),
+                            f"{_e(f['stage'])} (<code>{_e(f['label'])}</code>)"] for f in flight]))
+    n = lambda v: "" if v is None else f" ({len(v)})"                       # noqa: E731
+    body = (f"<div class='card'><h2>Model spend</h2>{spend}</div>"
+            f"<div class='card'><h2>Stories held{n(held)}</h2>{held_html}</div>"
+            f"<div class='card'><h2>Open pipeline alerts{n(alerts)}</h2>{alerts_html}</div>"
+            f"<div class='card'><h2>Stories in flight{n(flight)}</h2>{flight_html}"
+            f"<p class='muted'>Open stories by the furthest stage label they carry.</p></div>")
+    return _page("Admin", head + f"<main>{body}</main>")
 
 
 def _usd(v) -> str:
@@ -1191,6 +1346,7 @@ def main(argv=None) -> int:
     (args.out / "index.html").write_text(latest_html(data), encoding="utf-8")
     (args.out / "history.html").write_text(dashboard_html(data), encoding="utf-8")
     (args.out / "traceability.html").write_text(traceability_html(data), encoding="utf-8")
+    (args.out / "admin.html").write_text(admin_html(data), encoding="utf-8")
     (args.out / "data.json").write_text(json.dumps(data, default=str, indent=1), encoding="utf-8")
     sprint_end = is_sprint_last_day(data.get("sprint"), now)
     pdf = args.out / "summary.pdf"
