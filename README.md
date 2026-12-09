@@ -221,7 +221,7 @@ Attaching Agent 0 to another application: [docs/REUSE_FOR_NEW_PROJECT.md → Att
 | **Design pattern** | Page Object Model | Selectors resolved by key from the inventory (`self.sel("key")`) |
 | **Tracker** | Jira Cloud (adapter behind the `Tracker` Protocol) | Stories, Test Cases, labels, Impact Reviews |
 | **Code host** | GitHub (adapter behind the `RepoHost` Protocol) | Branches, PRs, PR-based human gates |
-| **CI** | GitHub Actions (21 workflows) | Agents 0–5 (Agents 4 and 5 share one), the security scan, the release on a version tag, an inventory draft crawled from CI, Agent 1's coverage map by hand, Agent 2's review fix, inventory health, pipeline health, deployment signal, prompt regression, raising defects from a PR, reports, Done on merge, sweeper, artifact cleanup, delete closed issues, revert a run's writes on one issue |
+| **CI** | GitHub Actions (22 workflows), or any CI system through `python -m scripts.qa` and the container image | Agents 0–5 (Agents 4 and 5 share one), the security scan, the release on a version tag, the container image, an inventory draft crawled from CI, Agent 1's coverage map by hand, Agent 2's review fix, inventory health, pipeline health, deployment signal, prompt regression, raising defects from a PR, reports, Done on merge, sweeper, artifact cleanup, delete closed issues, revert a run's writes on one issue |
 | **Reporting** | Allure, pytest-html, JUnit XML, Plotly, ReportLab | Reports on the PR and in Jira; a results history, dashboard, traceability matrix and PDF summary on GitHub Pages |
 
 Prompts are Markdown files under `prompts/`, filled by plain string replacement — versioned and reviewable in a PR.
