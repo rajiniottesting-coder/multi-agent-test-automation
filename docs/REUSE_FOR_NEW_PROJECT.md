@@ -11,7 +11,10 @@
     validators/     static checks on LLM-generated code
 
 Porting to a new tool means adding ONE file under `integrations/` and changing
-one line in `config/config.yaml`. Nothing in `agents/` changes.
+one line in `config/config.yaml`. Nothing in `agents/` changes. A tool whose
+issue ids are not `PROJ-123` (GitHub issues `#12`, Azure Boards `12345`) also
+sets `tracker.key_pattern`: every branch name, scenario marker, coverage map,
+report and script reads keys through `integrations.tracker.key_regex()`.
 
 ## Where the new application's project lives
 
