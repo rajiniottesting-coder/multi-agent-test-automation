@@ -34,6 +34,12 @@ project must do, or "Nothing to change".
   request's changed files and labels with `python -m scripts.pr_files`
   instead of the host's API. REUSE_FOR_NEW_PROJECT maps every workflow for
   another CI: its trigger, its commands, and what is GitHub's own.
+- The scenario marker's label is a setting (`tracker.marker_label`, default
+  `JIRA`); markers with either label are read, so a suite keeps its markers
+  when it changes (KNOWN_LIMITATIONS L67 removed).
+- The pipeline's own names - Agent 3's and Agent 4's workflow files, the
+  health check's, Agent 4's report artifact and file - are settings
+  (`pipelines` in config.yaml) instead of five copies in code.
 - The MIT licence (`LICENSE`, the image's `org.opencontainers.image.licenses`).
 - A client repository's qa-tests runs as `test_run` says: the browsers it
   lists, its workers, and `QA_ENV` from the repository variable.
@@ -42,6 +48,13 @@ project must do, or "Nothing to change".
   defaults.
 
 ### Changed
+- No message, help text, prompt or schema description names Jira or GitHub
+  outside the adapters (the model repeated it on any tracker): "the tracker",
+  "the story", "the CI's secrets". Agent 5's schema is `StoryCommentDraft`
+  (`JiraCommentDraft` still imports); its override is `STORY_KEY`
+  (`JIRA_STORY_KEY` still read). The Impact Review reads a key at the end of
+  any link, not only Jira's; the setup check's identity step is GitHub's only
+  on GitHub; the smoke test asks the tracker adapter for its variables.
 - The container image installs only the runtime packages of
   `requirements.lock` (`scripts/runtime_lock.py`, with every hash); the
   `@dev-only` lint tools - and the GPL ShellCheck binary - are no longer in it,
@@ -55,6 +68,10 @@ project must do, or "Nothing to change".
   get; two duplicated limitation numbers became L71 and L72.
 
 ### Fixed
+- Prompt regression reported a model provider's refusal (a used-up key,
+  HTTP 402) as "the prompts changed what the agents do": such a replay is now
+  "not replayed" (⚠️), the step says so, and the check still fails - nothing
+  was verified. A `BudgetExceeded` no longer escapes the replay.
 - Redaction removes any variable named like a credential (`*_TOKEN`, `*_PAT`,
   `*_SECRET`, `*_PASSWORD`, `*_API_KEY`, `*_PRIVATE_KEY`), so another tool's
   token is removed with no change.
@@ -63,6 +80,9 @@ project must do, or "Nothing to change".
   sets.
 
 ### Upgrade notes
+- Agent 5's manual override is `STORY_KEY`; `JIRA_STORY_KEY` is still read.
+- New optional settings: `tracker.marker_label`, `pipelines` (defaults are
+  this repository's names; set them only for another tracker or CI).
 - Nothing to change. On Jira, what the agents store is unchanged, except that
   Markdown in a model's reason (bold, code) inside the impact tables is now
   rendered instead of shown literally. A client project may copy the new

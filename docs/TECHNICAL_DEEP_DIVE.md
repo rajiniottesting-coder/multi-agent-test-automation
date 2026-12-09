@@ -723,7 +723,7 @@ A free-form text review is a wall of unstructured prose that can't be deduplicat
 
 Looks for the PR number in this priority order:
 1. CLI `--pr` arg
-2. `GITHUB_EVENT_PATH` env var (CI mode — workflow exposes this)
+2. The CI run's pull request (`core.ci_env.pull_request_number()`: GitHub's event payload, GitLab's merge request, ...)
 3. Latest open PR on the branch (fallback for local dev)
 
 ---
@@ -757,7 +757,7 @@ No Python agent file. The "intelligence" is the test code Agent 2 wrote; Agent 4
 4c. **Retry failed tests once** (F-19; only when pytest exited 1, the check did not find the application down (`steps.probe.outputs.available != 'false'`), and at most `MAX_RETRIED_TESTS` = 100 failed, counted by `finalise_junit --count-failed`): `pytest tests/step_defs/ --last-failed --last-failed-no-failures none --junit-xml=reports/junit-retry.xml`, with the same application credentials.
 4d. **Mark what the run learned** (`python -m scripts.finalise_junit reports/junit.xml --retry reports/junit-retry.xml --app-probe reports/app_probe.json`): when the check found the application not up, `mark_app_down()` marks every failure `outage` with the finding as `outage_reason`; `merge_retry()` replaces each failed test case with its retry - a pass becomes `flaky` (or `outage_recovered` when the first failure was the application's outage), a second failure `retried` with the newest evidence; `first_failure` keeps the first failure's line and the first run's own properties are kept - then `mark_outages()` writes `outage` on every failure `core.failure_diagnosis.is_outage()` reads as the application being unavailable (F-7; failure text only, never the captured log). `core/junit_marks.py` is the one reader every consumer uses.
 5. **Upload artifacts** via `actions/upload-artifact@v4`: pytest-html, junit XML, Allure results
-6. **Inline Python step** parses `junit.xml` and writes a markdown table to `$GITHUB_STEP_SUMMARY` — appears on the PR check page. Outages are counted in their own row and listed under *Application unavailable (not test failures)*; flaky tests under *Passed only on the retry*.
+6. **`python -m scripts.run_summary`** parses `junit.xml` and writes a markdown table to the job summary (`core.ci_env.add_summary`; GitHub: `$GITHUB_STEP_SUMMARY`) — appears on the PR check page. Outages are counted in their own row and listed under *Application unavailable (not test failures)*; flaky tests under *Passed only on the retry*.
 6b. **Decide the E2E result** (last step): `finalise_junit --verdict --exit-code <e2e exit code>` exits 1 when anything still fails after the retry (outages included), when pytest ended with 2-5, or when there is no readable report or no test.
 7. **Job 2: Agent 5** — the `report` job in the same workflow, with `needs: test`
 8. **Job 3: triage** (F-22) — after a run on `main` only (schedule, a manual run on `main`, a push that ran the E2E: `needs.test.outputs.push_e2e != 'false'`), one at a time (`defect-triage`): downloads the artifact (a missing one is reported, not a crash) and runs `python -m scripts.triage_failures`: `core/defects.py` raises or updates one open defect per test (matched by test and cause, else by test - the causes seen are listed), flags a defect whose test passes again, opens health alerts for an outage, a flood (`max_new_per_run`) or a missing report, and records flakes.
@@ -800,11 +800,11 @@ Handles classic xunit format AND pytest's extension (skipped, errors as separate
 
 #### `gather_ci_context(report, cli_pr)`
 
-Fills in `pr_number`, `pr_url`, `workflow_run_url`, `html_report_url` and `commit_sha` from the workflow's env vars (`GITHUB_REPOSITORY`, `GITHUB_RUN_ID`, `GITHUB_SHA`, the PR from `GITHUB_EVENT_PATH` or `PR_NUMBER`), keeping any value the report already has.
+Fills in `pr_number`, `pr_url`, `workflow_run_url`, `html_report_url` and `commit_sha` from the CI run (`core.ci_env`: its link, commit and pull request - or `PR_NUMBER`; the pull request's link from the host adapter's `pr_url`), keeping any value the report already has.
 
 #### `resolve_story_key(cli_arg, pr_branch)`
 
-Priority: the `--story` CLI arg, then `JIRA_STORY_KEY`, then the first Jira key in the PR branch name (`config.extract_jira_key`, any prefix). A key that turns out to be a Test Case is escalated to its parent Story. Raises if nothing resolves.
+Priority: the `--story` CLI arg, then `STORY_KEY` (or its former name `JIRA_STORY_KEY`), then the first story key in the PR branch name (`config.extract_jira_key`, any prefix). A key that turns out to be a Test Case is escalated to its parent Story. Raises if nothing resolves.
 
 #### `run(story_key, reports_dir, dry_run, cli_pr)`
 
@@ -813,7 +813,7 @@ Priority: the `--story` CLI arg, then `JIRA_STORY_KEY`, then the first Jira key 
 3. Load `prompts/agent5_reporter.md`
 4. Scope the report to the step-def modules this PR added or changed; failures outside that scope are kept and listed separately, and the verdict is `failed` unless everything on the branch passed, so the comment agrees with the PR check.
 4b. Outages (`TestResult.outage`, Agent 4's mark) are taken out of what the model sees (`_without_outages`), never counted as outside failures, and listed by `_outage_section()` under a *Not judged* warning; `_overall_verdict()` returns `unavailable` when nothing else failed. Flaky tests (`TestResult.flaky`, `first_failure`) are listed by `_flaky_section()` and recorded by `record_flakes()` on the pipeline health issue - every flake of the run, not only the story's.
-5. Invoke LLM with structured schema `JiraCommentDraft` (`core/schemas.py`) — `title` and `body_markdown` — for the prose about the story's own tests only. `spend_budget.begin_story()` first; when no story test could be judged (all outages), or `BudgetExceeded` stops the call, `fallback_draft()` / a fixed draft writes the prose instead.
+5. Invoke LLM with structured schema `StoryCommentDraft` (`core/schemas.py`; `JiraCommentDraft` is its former name) — `title` and `body_markdown` — for the prose about the story's own tests only. `spend_budget.begin_story()` first; when no story test could be judged (all outages), or `BudgetExceeded` stops the call, `fallback_draft()` / a fixed draft writes the prose instead.
 4c. F-31 (D4), before the model call: `report_fingerprint()` hashes the story, the PR, the commit, the verdict and every test's outcome; equal to the hidden property `agent5.report` → nothing posted, no model call, status `unchanged_not_reposted` (flakes still recorded when the run URL differs). Property ledger only; without a commit the run is always reported.
 6. Compose final comment via `build_final_comment(prose_body, report, outside, unscoped_total, outages)`. Appends the outside failures, the outages, the flakes and the run details, then the cost: with the property ledger (`usage_ledger.mode()`) one `cost_line()` - the total so far and a link to the story's cost comment; with the comment ledger the end-to-end table with its story-budget line (`format_e2e_section(agg, budget, allowance)`). With the property ledger Agent 0's outcome is measured now (`record_prediction_outcome(..., save=False)`) and appended as `outcome_line()`.
 7. Post to Jira parent story via `jira.add_comment(story_key, comment)` and add `tests-run`; record its own usage (which brings the cost comment up to date) and keep the fingerprint.
@@ -1037,7 +1037,7 @@ Wraps PyGithub. Methods used across agents:
 | `ReviewReport` | Agent 3 | Container for issues + summary |
 | `TestResult` | Agent 5 | One test result from JUnit |
 | `RunReport` | Agent 5 | Container — totals + tests + CI context |
-| `JiraCommentDraft` | Agent 5 | LLM-drafted comment (title, body_markdown) |
+| `StoryCommentDraft` | Agent 5 | LLM-drafted comment (title, body_markdown); `JiraCommentDraft` is its former name |
 | `ReviewFixDecision` | Agent 2 review fix | One review comment's decision: fix / decline / no_change, files, reason |
 | `ReviewFixPlan` | Agent 2 review fix | One decision per review comment |
 
@@ -1883,7 +1883,7 @@ what `resume_explored_story` reads on merge to dispatch Agent 2
 **PW2 - a changed selector healed (`core/selector_heal.py`,
 `scripts/heal_selectors.py`).** `--plan` reads junit only (`healable`: failed,
 retried when `only_after_retry`, not an outage, a `heal_failure_kinds`
-diagnosis) and writes `needed` to `$GITHUB_OUTPUT`, so the triage job installs
+diagnosis) and writes the step output `needed` (`core.ci_env`), so the triage job installs
 a browser only then. `keys_by_test` maps a test id to its scenario through
 `impact_results._test_name` and takes `ScenarioNode.elements`; `narrow` keeps
 the keys whose selector the failure quotes. Each page is read with
@@ -1932,7 +1932,7 @@ flow off unless marked `gates_on` (`tests/unit/conftest.py`).
 
 **C3 - the prompt regression set (`scripts/prompt_regression.py`,
 `.github/workflows/prompt_regression.yml`).** `agents_for(changed, triggers)`
-(path prefixes) -> `--plan` writes `agents=` to `$GITHUB_OUTPUT`. One step per
+(path prefixes) -> `--plan` writes the step output `agents=` (`core.ci_env`). One step per
 agent, each with that agent's model (`LLM_MODEL_LIGHT` for Agent 1), each
 `continue-on-error` and writing `reports/prompt_regression_<agent>.md`:
 `replay_agent1` -> `agent1_analyst.run(key, dry_run=True, replay=True)`

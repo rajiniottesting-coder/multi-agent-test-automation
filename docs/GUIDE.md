@@ -428,7 +428,7 @@ Pydantic's `max_length=10` translates to JSON Schema `maxItems`, which some prov
 3a. A story awaiting its deployment (X4) gets *Awaiting deployment* at the top: its failures are expected until the change is live.
 3b. Keeps the application's outages apart (F-7): a test Agent 4 marked `outage` is neither a pass nor a failure - it is listed under *Not judged* with a warning at the top, never counted as failing outside the story, and the verdict is `unavailable` when nothing else failed. A test that passed only on the retry is named under *Passed only on the retry (flaky)* and recorded on the pipeline health issue (F-19).
 4. Enriches with CI context: PR URL, workflow run URL, commit SHA, link to artifact download.
-5. Calls the LLM with a structured schema (`JiraCommentDraft`) to produce ONLY the prose summary of the story's own tests (Python adds the outside failures, outages, flakes and the deterministic links after). When no test of the story could be judged, or the spend budget stops the call (F-24), code writes the same prose instead - the results are always reported.
+5. Calls the LLM with a structured schema (`StoryCommentDraft`) to produce ONLY the prose summary of the story's own tests (Python adds the outside failures, outages, flakes and the deterministic links after). When no test of the story could be judged, or the spend budget stops the call (F-24), code writes the same prose instead - the results are always reported.
 6. Posts the comment to the parent Jira story (resolved from PR branch name). With the property ledger (F-31) the cost is one line - the total so far and a link to the story's cost comment, which holds the table and the story-budget line; with the comment ledger the end-to-end cost table and the budget line (marked past `budget.warn_at`) are appended, as before. It runs only on a pull request whose browser tests ran: a PR changing only prompts, docs or Markdown gets no report. **A re-run on the same commit with the same results posts nothing new** and calls no model (property ledger; the fingerprint is the hidden property `agent5.report`) - its flakes are still recorded when it is another run of the tests.
 7. Tags the story with `tests-run`.
 8. **Change stories:** posts a one-line run result on each story that owns a revised test (`core/impact_results.py`) and records how Agent 0's prediction compared with what actually changed and failed — the measure used to judge Agent 0 in shadow mode. With the property ledger that outcome is a line of this report (once per pull request) and kept as hidden data; with the comment ledger it is a separate `[agent0:outcome]` comment.
@@ -438,7 +438,7 @@ LLMs are bad at conditional rendering (`if PR_URL exists, include link`). Even w
 
 **Story key resolution priority:**
 1. `--story` CLI arg (explicit)
-2. `JIRA_STORY_KEY` env var
+2. `STORY_KEY` env var (`JIRA_STORY_KEY`, its former name, is still read)
 3. Parsed from PR branch name (any `PROJ-123` pattern, regardless of prefix)
 4. Skip cleanly (exit 0) if no key found — non-AI PRs don't get reports
 
@@ -1330,7 +1330,7 @@ adding its key to the schema: the unit suite fails otherwise.
 | `QA_ENV` | no | Tests, the application check, the inventory tools, the agents | Name of an `environments` profile in config.yaml: its `base_url`, and logins `APP_USER_<ROLE>_<SUFFIX>` / `APP_PASSWORD[_<ROLE>]_<SUFFIX>` (`credentials_suffix`; the plain variables when those are not set). A name with no profile stops the run. In CI: the repository variable `QA_ENV` (P1-12, `core/test_run.py`) |
 | `APP_USER_<ROLE>_W<n>` | with `test_run.test_data: per_worker` | Tests run in parallel | Parallel worker *n*'s own account (1 .. `test_run.workers`), with `APP_PASSWORD[_<ROLE>]_W<n>`; a worker never falls back to the shared account. Add each to Agent 4's *Run app tests* and *Retry* steps like `APP_USER_REGISTERED` (P1-11) |
 | `PLAYWRIGHT_HEADLESS` | no | conftest | `true`/`false` — overrides config.yaml |
-| `JIRA_STORY_KEY` | no | Agent 5 | Manual override for story resolution |
+| `STORY_KEY` | no | Agent 5 | Manual override for story resolution (`JIRA_STORY_KEY`, its former name, is still read) |
 | `PR_NUMBER` | no | Agents 3, 5 | Manual override for PR detection |
 
 Validation: every agent calls `validate_required_env(...)` at startup. Missing vars produce a clear `MissingEnvVarError` listing ALL missing names — not just the first.
