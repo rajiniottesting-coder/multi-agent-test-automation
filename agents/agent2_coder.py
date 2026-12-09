@@ -173,7 +173,9 @@ logger = logging.getLogger("agent2_coder")
 # `owner` (the story the test case belongs to) and `impacted-by` (every story
 # that changed it, oldest first) are OPTIONAL (Agent 0 design, C6): markers
 # written before they existed keep parsing exactly as before.
-_KEY = r"[A-Z][A-Z0-9_]*-\d+"
+# The tracker's issue-key shape (tracker.key_pattern), read once at import.
+from integrations.tracker import key_pattern as _key_pattern
+_KEY = _key_pattern()
 _JIRA_MARKER_RE = re.compile(
     rf"^\s*#\s*JIRA:\s*({_KEY})\s*\(hash:\s*([0-9a-f]{{8}})\s*\)"
     rf"(?:\s+owner:\s*({_KEY}))?"
@@ -5281,15 +5283,16 @@ def title_for_story(title: str, story_id: str) -> str:
     separators it leaves behind) and the story key is appended if absent, so
     the title, the branch and the board all name the same owner.
     """
-    from config import JIRA_KEY_PATTERN
+    from integrations.tracker import key_regex
+    keys = key_regex()
     text = title or ""
-    for key in set(JIRA_KEY_PATTERN.findall(text)) - {story_id}:
-        text = re.sub(rf"\b{re.escape(key)}\b", "", text)
+    for key in set(keys.findall(text)) - {story_id}:
+        text = re.sub(rf"(?<![A-Za-z0-9_]){re.escape(key)}(?![A-Za-z0-9_])", "", text)
     text = re.sub(r"\(\s*[,;/&]*\s*\)|\[\s*[,;/&]*\s*\]", "", text)   # emptied brackets
     text = re.sub(r"([(\[])\s*[,;/&]\s*", r"\1", text)                  # leading separator
     text = re.sub(r"\s*[,;/&]\s*([)\]])", r"\1", text)                  # trailing separator
     text = re.sub(r"\s{2,}", " ", text).strip(" -:,;")
-    if story_id not in JIRA_KEY_PATTERN.findall(text):
+    if story_id not in keys.findall(text):
         text = f"{text} ({story_id})" if text else story_id
     return text
 
@@ -6390,6 +6393,12 @@ def main():
     args = parser.parse_args()
     from core.config_schema import enforce
     enforce()            # a misspelt or mistyped key in config.yaml stops the run here (P0-6)
+    if getattr(args, "story", None):      # a key of the tracker's shape, nothing more (P0-7)
+        from integrations.tracker import require_key
+        try:
+            args.story = require_key(args.story)
+        except ValueError as e:
+            parser.error(str(e))
 
     # Fast-fail on missing config — much clearer than a 401 deep in a tool call
     validate_required_env(

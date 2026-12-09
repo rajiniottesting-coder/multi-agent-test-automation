@@ -31,6 +31,30 @@ person merges it**. No agent merges, approves or closes its own work.
 | Model answers | The model provider | Code, test cases, comments | Pydantic schemas, the 37-check validator gate, S1, Agent 3's review, a person's merge | A plausible but wrong test reaches a reviewer |
 | Errors quoted back to people | Any service | Tracker comments, PR notes, health alerts | `core.redaction.redact` on every posted text | - |
 | Credentials in any of the above | - | Prompts | `core.redaction.secrets_removed` on every message before each model call | - |
+| App notes and other prompt text a pull request changes (`prompts/app_context/`, the notes-addition and context-update PRs, `prompts/*.md`) | Whoever merges the PR; the notes PRs are written by a model from a merged story | Every later story's prompts - a lasting path, unlike a story's own text | Only by a merged pull request: Agent 3 reviews it, CODEOWNERS asks the maintainer, nothing is written to main without a person | A reviewer must read a notes PR as a prompt change: an instruction slipped into the notes steers every later draft until it is removed |
+| Workflow inputs (`project`, `client_payload.project`, `story_key`, `pr_number`) | People who can start a workflow; a tracker rule's token | Paths, the tracker scope, the story picked | `scripts/qa_project.py` accepts only a folder holding `config/config.yaml` (no `..`, a safe name); story keys must match the tracker's key shape (`tracker.key_pattern`); `pr_number` is typed | - |
+| Links in what the agents post | The model writes the comment text | Tracker comments, PR bodies | Redaction; comments come from the agents' own identity, so readers know a model wrote them | A model can write a link to any `https` host into a comment - read agent comments as untrusted text |
+
+### Prompt injection: the threat review (P0-7)
+
+The question is what a person who can write any text a model reads - a story, a
+test case, a review comment, a page of the application, a merged note - can
+make the pipeline DO. The table above answers it row by row; in short:
+
+- **Run code they choose:** no. Generated code is held to the page objects
+  (S1) in Agent 2's gate and again before Agent 4 runs it; the browser opens
+  only the application's hosts; uploads only project files.
+- **Get a change into main:** no. Every model output reaches main only as a
+  pull request a person merges; no agent approves, merges or closes its own
+  work, and test cases need a listed approver (R5).
+- **Read a secret:** no. Credentials are removed from every message before a
+  model call and from every text posted for people; a fork's pull request
+  runs without the repository's secrets.
+- **Spend:** bounded by the story and day budgets (F-24).
+- **Mislead a person:** yes, and that is what is left - a misleading test
+  case, review comment, note or link. The human gates exist for exactly this,
+  and the notes PRs are the one path that lasts, so they are reviewed as
+  prompt changes.
 
 ## Controls in the code
 
