@@ -422,6 +422,34 @@ def test_the_answer_is_the_longest_whole_json_object_not_a_brace_slice():
     assert _extract_json_object("no json {here") == "no json {here"
 
 
+
+def test_the_answer_is_the_object_with_the_schemas_keys_and_case_is_forgiven():
+    """9 Dec 2026, Agent 3 on #630 (runs on 17b2706 and 2ed91f2): the reply
+    quoted a test's env dict - valid JSON - while its own answer did not parse;
+    the quote was validated ("pr_number: Field required, input {'APP_PASSWORD':
+    ...}") and the repair was shown the quote, then answered "REQUEST_CHANGES"."""
+    from core.llm_client import _extract_json_object, _validate_answer
+    from core.schemas import ReviewReport
+    quote = '{"APP_PASSWORD": "swordfish-7", "QA_ENV": "staging"}'
+    answer = ('{"pr_number": 7, "overall_verdict": "REQUEST_CHANGES", "summary": "s", '
+              '"issues": [{"file_path": "a.py", "line_number": 1, "severity": "Major", '
+              '"issue_type": "functional-bug", "description": "d", "suggested_fix": "f"}], '
+              '"style_compliance": true, "type_hints_present": true, '
+              '"no_hardcoded_waits": true, "pom_compliant": true, "coverage_complete": true}')
+    # a quote longer than the answer never stands in for it
+    long_quote = quote[:-1] + ', "PAD": "' + "x" * 900 + '"}'
+    assert _extract_json_object(f"env = {long_quote}\n{answer}", ReviewReport) == answer
+    # the answer does not parse: the error and the repair see it, not the quote
+    broken = answer.replace('"s"', '"s\\q"')
+    got = _extract_json_object(f"env = {quote}\n{broken}", ReviewReport)
+    assert '"APP_PASSWORD"' in got and '"pr_number"' in got    # first { to last }
+    report = _validate_answer(ReviewReport, answer)
+    assert report.overall_verdict == "request_changes"
+    assert (report.issues[0].severity, report.issues[0].issue_type) == ("major", "functional_bug")
+    with pytest.raises(Exception):
+        _validate_answer(ReviewReport, answer.replace("REQUEST_CHANGES", "reject"))
+
+
 def test_text_with_code_fences_stays_inside_its_own_fence():
     """8 Dec 2026, Agent 3 on #610 (runs 48127011468, 48127110545, 48129903139,
     48130710603): a changed file sent whole held an odd number of ``` lines, so
