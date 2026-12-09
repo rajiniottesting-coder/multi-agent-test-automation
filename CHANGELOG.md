@@ -20,6 +20,15 @@ project must do, or "Nothing to change".
   renderer. Readers accept Markdown and the Jira forms, so stored data still
   reads back. The JSON reader skips other blocks that parse (a defect's quoted
   failure that is itself JSON).
+- Tool neutrality for the CI system and the repository host: `core/ci_env.py`
+  reads the run (id, link, commit, pull request, branch) and writes outputs,
+  environment, the job summary, annotations and log groups for GitHub Actions,
+  GitLab CI, Azure Pipelines and Jenkins; nothing else reads a CI system's
+  variables or writes its log commands. Adapters declare the variables they
+  need (`required_env`, checked by every agent), how to link a pull request
+  (`pr_url`) and a dependency-free module (`integrations/github_rest.py`) for
+  the steps that run before the dependencies are installed. Untrusted text is
+  printed so no line can act as a CI command on either GitHub or Azure.
 - The MIT licence (`LICENSE`, the image's `org.opencontainers.image.licenses`).
 - A client repository's qa-tests runs as `test_run` says: the browsers it
   lists, its workers, and `QA_ENV` from the repository variable.
@@ -41,6 +50,9 @@ project must do, or "Nothing to change".
   get; two duplicated limitation numbers became L71 and L72.
 
 ### Fixed
+- Redaction removes any variable named like a credential (`*_TOKEN`, `*_PAT`,
+  `*_SECRET`, `*_PASSWORD`, `*_API_KEY`, `*_PRIVATE_KEY`), so another tool's
+  token is removed with no change.
 - A defect names the browser its test ran in (the `[chromium|firefox|webkit]`
   of the test id), not the `BROWSER` variable, which a browser matrix never
   sets.

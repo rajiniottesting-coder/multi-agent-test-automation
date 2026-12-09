@@ -1975,6 +1975,14 @@ a tracker's markup is written anywhere but an adapter, and
 `test_agent0_impact_review_round_trips_on_a_markdown_tracker` runs Agent 0's
 review, repeat check and hand-over on a tracker without `render_markdown`.
 
+The CI run is read the same way: `core/ci_env.py` maps the run's facts and
+outputs for GitHub Actions, GitLab CI, Azure Pipelines and Jenkins, and the
+adapters declare the variables they read (`required_env`), how to link an
+issue or a pull request, and - for the host - a dependency-free module for the
+steps that run before the dependencies are installed
+(`integrations/github_rest.py`). `test_repo_host_abstraction.py` fails the
+build on a CI variable, a CI log command or a host's API named anywhere else.
+
 ## Closing notes
 
 This framework is the result of iterative refinement against real production LLM output — initially Gemini 2.5 Pro, later a model behind an OpenAI-compatible gateway (the provider swap needed zero agent-code changes). Versions v12 through v18 each fixed a specific LLM failure mode observed in production:
