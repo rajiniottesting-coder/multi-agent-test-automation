@@ -47,12 +47,12 @@ def _usage() -> str:
     width = max(map(len, COMMANDS))
     rows = "\n".join(f"  {name.ljust(width)}  {what}" for name, (_, what) in COMMANDS.items())
     return ("usage: python -m scripts.qa <command> [arguments]\n\n"
-            f"commands:\n{rows}\n  {'test'.ljust(width)}  The project's browser tests (pytest tests/step_defs ...)\n"
+            f"commands:\n{rows}\n  {'test'.ljust(width)}  Agent 4: the project's browser tests (pytest tests/step_defs ...); also `agent4`\n"
             f"  {'version'.ljust(width)}  The framework's version and the project it runs on\n\n"
             "Each command takes its module's own arguments: python -m scripts.qa <command> --help")
 
 
-def version_lines() -> list:
+def version_lines() -> list[str]:
     from config.paths import FRAMEWORK_ROOT, PROJECT_PATH_IN_REPO, PROJECT_ROOT
     from core.version import __version__
     return [f"qa-agents-framework {__version__}",
@@ -70,7 +70,7 @@ def main(argv=None) -> int:
     if command in ("version", "--version"):
         print("\n".join(version_lines()))
         return 0
-    if command == "test":
+    if command in ("test", "agent4"):       # Agent 4 is the test run (its workflow runs pytest)
         import pytest
         return int(pytest.main(rest or ["tests/step_defs"]))
     if command not in COMMANDS:
