@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 import logging
 import sys
+from core import ci_env
 
 
 def main(argv=None) -> int:
@@ -33,18 +34,18 @@ def main(argv=None) -> int:
         from integrations.tracker import get_tracker
         tracker = get_tracker()
     except Exception as e:                                         # noqa: BLE001
-        print(f"::warning::The tracker could not be used: {e}")
+        ci_env.annotate("warning", f"The tracker could not be used: {e}")
     try:
         from integrations.repo_host import get_repo_host
         host = get_repo_host()
     except Exception as e:                                         # noqa: BLE001
-        print(f"::warning::The repository host could not be used: {e}")
+        ci_env.annotate("warning", f"The repository host could not be used: {e}")
     out = run(tracker, host, Path(args.features_dir) if args.features_dir else FEATURES_DIR,
               dry_run=args.dry_run)
     for name, value in out.items():
         print(f"{name}: {value}")
     if out["errors"]:
-        print(f"::warning::{len(out['errors'])} watcher step(s) or write(s) failed - see above.")
+        ci_env.annotate("warning", f"{len(out['errors'])} watcher step(s) or write(s) failed - see above.")
     return 1 if out["write_errors"] else 0          # a refused write; a read is a warning
 
 

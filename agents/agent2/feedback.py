@@ -9,7 +9,6 @@ from __future__ import annotations
 import logging
 import ast
 import re
-import uuid
 from validators.absence_claims import absence_claims_missing
 from agents.agent2.features import _inject_markers_into_feature, _normalize_path, parse_feature_file
 
@@ -505,13 +504,10 @@ def show_refused_files(generated_files) -> None:
         if len(content) > _REFUSED_FILE_CHARS:
             content = content[:_REFUSED_FILE_CHARS] + "\n... (cut)"
         # Generated text is not trusted: a line of it must never be read as a
-        # workflow command, so commands are off while it prints.
-        token = uuid.uuid4().hex
-        print(f"::group::Refused by the final gate: {getattr(f, 'file_path', '?')}")
-        print(f"::stop-commands::{token}")
-        print(content)
-        print(f"::{token}::")
-        print("::endgroup::", flush=True)
+        # CI command, so commands are off while it prints (core.ci_env).
+        from core import ci_env
+        print("\n".join(ci_env.untrusted_block(
+            f"Refused by the final gate: {getattr(f, 'file_path', '?')}", content)), flush=True)
 
 
 def _group_validator_errors_by_file(

@@ -70,6 +70,11 @@ def plan(issue: str, comments: str, delete_properties: str, set_properties: str,
 def run(tracker, work: dict) -> tuple[list[str], int]:
     """Do the work against `tracker`. (report lines, items not done)."""
     issue, lines, failed = work["issue"], [], 0
+    from integrations.tracker import capability
+    needed = [n for n in ("property_keys", "delete_comment", "delete_property", "set_property")
+              if capability(tracker, n) is None]
+    if needed:
+        return [f"the tracker adapter offers no {', '.join(needed)} - nothing reverted"], 1
     keys = set(tracker.property_keys(issue) or [])
     for cid in work["comments"]:
         try:

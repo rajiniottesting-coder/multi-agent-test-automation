@@ -448,6 +448,7 @@ def test_agent4_runs_the_settings_it_reads(monkeypatch):
 
 
 def test_the_settings_reach_the_workflow_as_outputs(monkeypatch, capsys):
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")         # the GitHub Actions log format
     monkeypatch.setattr(test_run, "_config", lambda config=None: {
         "test_run": {"test_data": "test_owned", "workers": 2, "browsers": ["chromium", "firefox"]},
         "environments": {}})

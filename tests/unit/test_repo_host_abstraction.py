@@ -192,3 +192,164 @@ def test_a_project_in_a_folder_of_its_repository_keeps_project_relative_paths(mo
     monkeypatch.setattr("config.paths.PROJECT_PATH_IN_REPO", "")
     top = gc.GitHubClient()
     assert top._to_repo("pages/x.py") == "pages/x.py" and top._from_repo("core/x.py") == "core/x.py"
+
+
+# ── no repository host or CI system named outside integrations/ and core/ci_env.py ──
+# (a golden rule: another host or CI is an adapter and a mapping, not edits)
+
+_PY = [p for folder in ("agents", "core", "scripts", "config") for p in sorted((ROOT / folder).rglob("*.py"))]
+# A CI system's own variables (not an adapter's settings such as GITHUB_TOKEN /
+# GITHUB_REPO, which only their adapter and its declared list name).
+_CI_VAR = re.compile(r"^(GITHUB_(?!TOKEN$|REPO$)[A-Z_]+|RUNNER_[A-Z_]+|GITLAB_CI|CI_[A-Z_]+"
+                     r"|BUILD_[A-Z_]+|SYSTEM_[A-Z_]+|AGENT_[A-Z_]+|TF_BUILD|JENKINS_URL)$")
+_CI_COMMAND = re.compile(r"(^|\n)(::(error|warning|notice|group|endgroup|stop-commands)\b|##vso\[|##\[)")
+_HOST_API = re.compile(r"api\.github\.com|gitlab\.com/api|dev\.azure\.com|api\.bitbucket\.org")
+
+
+def _strings(path):
+    import ast
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            yield node.lineno, node.value
+
+
+def test_no_ci_variable_is_read_outside_ci_env():
+    """Run id, commit, outputs, summaries: core.ci_env maps them for GitHub
+    Actions, GitLab CI, Azure Pipelines and Jenkins. A GITHUB_RUN_ID read
+    anywhere else is a fact another CI never gives (9 Dec 2026: 20 files)."""
+    offenders = [f"{p.relative_to(ROOT)}:{line}: {value}" for p in _PY
+                 if p.relative_to(ROOT).as_posix() != "core/ci_env.py"
+                 for line, value in _strings(p) if _CI_VAR.match(value)]
+    assert not offenders, "CI variables read outside core/ci_env.py:\n" + "\n".join(offenders)
+
+
+def test_no_ci_log_command_is_written_outside_ci_env():
+    """::error::, ::group::, ::stop-commands:: are GitHub Actions' syntax;
+    Azure's is ##vso[...]. core.ci_env.annotate / group_start / untrusted_block
+    write the running CI's own."""
+    offenders = []
+    for p in _PY:
+        if p.relative_to(ROOT).as_posix() == "core/ci_env.py":
+            continue
+        for line, value in _strings(p):
+            if _CI_COMMAND.search(value):
+                offenders.append(f"{p.relative_to(ROOT)}:{line}: {value[:50]!r}")
+    assert not offenders, "CI log commands written outside core/ci_env.py:\n" + "\n".join(offenders)
+
+
+def test_no_host_api_is_called_outside_integrations():
+    offenders = [f"{p.relative_to(ROOT)}:{line}" for p in _PY
+                 for line, value in _strings(p) if _HOST_API.search(value)]
+    assert not offenders, ("a repository host's API called outside integrations/:\n"
+                           + "\n".join(offenders))
+
+
+def test_agents_check_the_configured_adapters_variables():
+    """The agents ask the adapters which variables they need: another tool's
+    are other names (GITLAB_TOKEN, ...)."""
+    offenders = [p.name for p in _PY if p.parts[-2] in ("agents", "agent2", "scripts")
+                 and re.search(r"REQUIRED_(GITHUB|JIRA)_ENV_VARS", p.read_text(encoding="utf-8"))]
+    assert not offenders, f"these name the built-in adapters' variables: {offenders}"
+
+
+def test_a_registered_host_brings_its_variables_link_and_light_module(monkeypatch):
+    import integrations.repo_host as rh
+    monkeypatch.setattr(rh, "_ADAPTERS", dict(rh._ADAPTERS))
+    monkeypatch.setattr(rh, "_REQUIRED_ENV", dict(rh._REQUIRED_ENV))
+    monkeypatch.setattr(rh, "_PR_URLS", dict(rh._PR_URLS))
+    monkeypatch.setattr(rh, "_LIGHT", dict(rh._LIGHT))
+    rh.register_adapter("gitlab", MagicMock, required_env=["GITLAB_TOKEN", "GITLAB_PROJECT"],
+                        pr_url=("GITLAB_PROJECT", "https://gitlab.example/{repo}/-/merge_requests/{number}"),
+                        light_module="integrations.github_rest")
+    monkeypatch.setenv("GITLAB_PROJECT", "team/app")
+    assert rh.required_env("gitlab") == ["GITLAB_TOKEN", "GITLAB_PROJECT"]
+    assert rh.pr_url(7, "gitlab") == "https://gitlab.example/team/app/-/merge_requests/7"
+    assert rh.light("gitlab").__name__ == "integrations.github_rest"
+    assert rh.light("nohost") is None and rh.pr_url(7, "nohost") is None
+    from config import host_env_vars
+    monkeypatch.setattr(rh, "_configured_type", lambda: "gitlab")
+    assert host_env_vars() == ["GITLAB_TOKEN", "GITLAB_PROJECT"]
+
+
+_CI_RUNS = {
+    "github": {"GITHUB_ACTIONS": "true", "GITHUB_RUN_ID": "11", "GITHUB_RUN_NUMBER": "4",
+               "GITHUB_SHA": "abc123", "GITHUB_REPOSITORY": "o/r", "GITHUB_REF_NAME": "main",
+               "GITHUB_SERVER_URL": "https://github.com", "GITHUB_HEAD_REF": "auto/AB-1"},
+    "gitlab": {"GITLAB_CI": "true", "CI_PIPELINE_ID": "11", "CI_PIPELINE_IID": "4",
+               "CI_COMMIT_SHA": "abc123", "CI_PROJECT_PATH": "o/r", "CI_COMMIT_REF_NAME": "main",
+               "CI_PIPELINE_URL": "https://gitlab.example/o/r/-/pipelines/11",
+               "CI_MERGE_REQUEST_IID": "7", "CI_MERGE_REQUEST_SOURCE_BRANCH_NAME": "auto/AB-1"},
+    "azure": {"TF_BUILD": "True", "BUILD_BUILDID": "11", "BUILD_BUILDNUMBER": "4",
+              "BUILD_SOURCEVERSION": "abc123", "BUILD_REPOSITORY_NAME": "o/r",
+              "BUILD_SOURCEBRANCHNAME": "main", "SYSTEM_TEAMFOUNDATIONCOLLECTIONURI": "https://dev.example/org/",
+              "SYSTEM_TEAMPROJECT": "p", "SYSTEM_PULLREQUEST_PULLREQUESTID": "7",
+              "SYSTEM_PULLREQUEST_SOURCEBRANCH": "auto/AB-1"},
+    "jenkins": {"JENKINS_URL": "https://ci.example/", "BUILD_ID": "11", "BUILD_NUMBER": "4",
+                "GIT_COMMIT": "abc123", "BRANCH_NAME": "main", "BUILD_URL": "https://ci.example/job/x/11/",
+                "CHANGE_ID": "7", "CHANGE_BRANCH": "auto/AB-1"},
+}
+
+
+@pytest.fixture
+def no_ci(monkeypatch):
+    import os
+    for name in list(os.environ):
+        if _CI_VAR.match(name) or name in ("GITHUB_ACTIONS", "QA_OUTPUT_FILE", "QA_ENV_FILE"):
+            monkeypatch.delenv(name, raising=False)
+    return monkeypatch
+
+
+@pytest.mark.parametrize("ci", sorted(_CI_RUNS))
+def test_every_ci_gives_the_same_facts(no_ci, ci):
+    from core import ci_env
+    for k, v in _CI_RUNS[ci].items():
+        no_ci.setenv(k, v)
+    assert ci_env.system() == ci and ci_env.in_ci()
+    assert (ci_env.run_id(), ci_env.run_number(), ci_env.commit_sha()) == ("11", "4", "abc123")
+    assert ci_env.branch() == "main" and ci_env.pr_head_branch() == "auto/AB-1"
+    assert ci_env.run_url() == {"github": "https://github.com/o/r/actions/runs/11",
+                                "gitlab": "https://gitlab.example/o/r/-/pipelines/11",
+                                "azure": "https://dev.example/org/p/_build/results?buildId=11",
+                                "jenkins": "https://ci.example/job/x/11/"}[ci]
+    if ci != "github":                       # GitHub's comes from the event payload
+        assert ci_env.pull_request_number() == 7
+
+
+def test_outputs_and_annotations_in_each_ci(no_ci, tmp_path, capsys):
+    from core import ci_env
+    assert ci_env.system() == "local" and ci_env.run_url() == ""
+    ci_env.set_outputs({"a": "1"})
+    ci_env.annotate("warning", "careful")
+    assert capsys.readouterr().out == "WARNING: careful\n"           # local: nothing but the log
+
+    out = tmp_path / "out"
+    no_ci.setenv("GITHUB_ACTIONS", "true")
+    no_ci.setenv("GITHUB_OUTPUT", str(out))
+    ci_env.set_outputs({"a": "1", "b": "two\nlines"})
+    assert out.read_text() == "a=1\nb=two lines\n"
+    assert ci_env.annotation("error", "x", file="f.py", line=2) == "::error file=f.py,line=2::x"
+    no_ci.delenv("GITHUB_ACTIONS")
+    no_ci.delenv("GITHUB_OUTPUT")
+
+    no_ci.setenv("TF_BUILD", "True")
+    ci_env.set_outputs({"a": "1"})
+    assert capsys.readouterr().out == "##vso[task.setvariable variable=a;isOutput=true]1\n"
+    assert ci_env.annotation("warning", "x") == "##vso[task.logissue type=warning]x"
+    block = ci_env.untrusted_block("t", "##vso[task.setvariable variable=x]evil")
+    assert not any(line.startswith("##vso") for line in block[1].split("\n"))
+    no_ci.delenv("TF_BUILD")
+
+    dotenv = tmp_path / "out.env"
+    no_ci.setenv("GITLAB_CI", "true")
+    no_ci.setenv("QA_OUTPUT_FILE", str(dotenv))
+    ci_env.set_outputs({"a": "1"})
+    assert dotenv.read_text() == "a=1\n"
+
+
+def test_github_untrusted_text_cannot_run_commands(no_ci):
+    from core import ci_env
+    no_ci.setenv("GITHUB_ACTIONS", "true")
+    block = ci_env.untrusted_block("t", "::set-output name=x::y")
+    token = block[1].split("::stop-commands::")[1]
+    assert block[0] == "::group::t" and block[3] == f"::{token}::" and block[-1] == "::endgroup::"

@@ -97,6 +97,7 @@ off a pull request (scripts/raise_pr_defects.py, D6: the one-shot
 from __future__ import annotations
 
 import logging
+import os
 from typing import Any, Optional, Protocol, runtime_checkable
 
 logger = logging.getLogger(__name__)
@@ -297,19 +298,93 @@ def get_repo_host(host_type: Optional[str] = None, *, fresh: bool = False) -> Re
 
 
 def _configured_type() -> str:
-    """`repo_host.type` from config.yaml, or "github"."""
+    """`repo_host.type` from config.yaml, or "github". Also before the
+    dependencies are installed (no YAML parser yet: scripts/qa_project.py),
+    when the line is read as text - else every such step would take the
+    default host."""
+    try:
+        from config.paths import CONFIG_YAML
+    except Exception:                                              # noqa: BLE001
+        return "github"
     try:
         from core import yaml_io
-        from config.paths import CONFIG_YAML
         data = yaml_io.load_file(CONFIG_YAML) or {}
         return (data.get("repo_host") or {}).get("type", "github")
-    except Exception:
+    except ImportError:
+        import re
+        try:
+            text = open(CONFIG_YAML, encoding="utf-8").read()
+        except OSError:
+            return "github"
+        m = re.search(r"^repo_host:[ \t]*\n(?:[ \t]*#.*\n)*[ \t]+type:[ \t]*[\"']?([\w-]+)",
+                      text, re.M)
+        return m.group(1) if m else "github"
+    except Exception:                                              # noqa: BLE001
         return "github"
 
 
-def register_adapter(name: str, factory) -> None:
-    """Register a repo-host adapter at runtime, for a client shipping their own."""
-    _ADAPTERS[name.strip().lower()] = factory
+def register_adapter(name: str, factory, required_env: Optional[list] = None,
+                     pr_url: Optional[tuple] = None, light_module: Optional[str] = None) -> None:
+    """Register a repo-host adapter at runtime, for a client shipping their own.
+
+    `required_env`: the variables the adapter reads (its credentials and
+    repository), checked by every agent before it starts. `pr_url`: (variable
+    holding the repository, link template with {repo} and {number}) for
+    pr_url(). `light_module`: the dotted name of its dependency-free module
+    (light())."""
+    key = name.strip().lower()
+    _ADAPTERS[key] = factory
+    if required_env is not None:
+        _REQUIRED_ENV[key] = list(required_env)
+    if pr_url is not None:
+        _PR_URLS[key] = tuple(pr_url)
+    if light_module is not None:
+        _LIGHT[key] = light_module
+
+
+# The variables each built-in adapter reads; a registered one names its own.
+_REQUIRED_ENV: dict[str, list] = {"github": ["GITHUB_TOKEN", "GITHUB_REPO"]}
+_PR_URLS: dict[str, tuple] = {"github": ("GITHUB_REPO", "https://github.com/{repo}/pull/{number}")}
+
+
+# Each host's dependency-free module (integrations/github_rest.py): the
+# steps that run before the dependencies are installed, or on a person's
+# machine, reach the host through it.
+_LIGHT: dict[str, str] = {"github": "integrations.github_rest"}
+
+
+def light(host_type: Optional[str] = None):
+    """The configured host's dependency-free module, or None when it has none.
+    A caller checks for the function it needs (getattr) and says when the
+    host does not offer it."""
+    import importlib
+    name = _LIGHT.get((host_type or _configured_type()).strip().lower())
+    return importlib.import_module(name) if name else None
+
+
+def required_env(host_type: Optional[str] = None) -> list:
+    """The variables the configured repo-host adapter needs (empty when it
+    declared none)."""
+    return list(_REQUIRED_ENV.get((host_type or _configured_type()).strip().lower(), []))
+
+
+def pr_url(number, host_type: Optional[str] = None) -> Optional[str]:
+    """The browser link of pull request `number`, or None when it cannot be
+    built. Built without a connection, like tracker.issue_url. The repository
+    comes from the adapter's variable, else - in a CI run of that host - from
+    the run itself. Never raises."""
+    try:
+        from core import ci_env
+        kind = (host_type or _configured_type()).strip().lower()
+        env, template = _PR_URLS.get(kind, (None, None))
+        repo = (os.getenv(env) or "").strip() if env else ""
+        if not repo and ci_env.system() == kind:
+            repo = ci_env.repository()
+        if not (number and repo and template):
+            return None
+        return template.format(repo=repo, number=number)
+    except Exception:                                              # noqa: BLE001
+        return None
 
 def registered_types() -> list[str]:
     """Names of the repo-host adapters that can be constructed by name (E2)."""

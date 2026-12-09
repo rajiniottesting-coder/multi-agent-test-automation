@@ -12,8 +12,8 @@ Triggering modes:
     1. Local CLI:
          python -m agents.agent5_reporter --story PROJ-123 --reports-dir reports/
     2. GitHub Actions:
-         Auto-runs after Agent 4. Reads PR_NUMBER, GITHUB_RUN_ID, etc.
-         from the workflow environment.
+         Auto-runs after Agent 4. Reads PR_NUMBER and the run's id, link and
+         commit from the CI environment (core.ci_env).
 
 Inputs:
     - JUnit XML at <reports-dir>/junit.xml (default: ./reports/junit.xml)
@@ -55,7 +55,7 @@ from integrations.tracker import get_tracker
 from core.llm_client import LLMClient
 from core.schemas import RunReport, TestResult, JiraCommentDraft
 from config import (
-    REQUIRED_JIRA_ENV_VARS,
+    tracker_env_vars,
     REQUIRED_LLM_ENV_VARS,
     validate_required_env,
 )
@@ -180,28 +180,20 @@ def gather_ci_context(report: RunReport, cli_pr: int | None = None) -> RunReport
 
     Sources (priority order):
       1. CLI args (--pr)
-      2. GITHUB_EVENT_PATH JSON (when triggered by pull_request event)
+      2. the CI run's pull request (core.ci_env)
       3. PR_NUMBER env var (manual override)
-      4. GITHUB_REPOSITORY / GITHUB_RUN_ID / GITHUB_SHA (always set in CI)
+      4. the CI run's link and commit (core.ci_env; always set in CI)
 
     All fields are optional — Agent 5 still works without any of these
     (the comment just won't have links).
     """
-    repo = os.getenv("GITHUB_REPOSITORY")  # e.g. "user/repo"
-    run_id = os.getenv("GITHUB_RUN_ID")
-    sha = os.getenv("GITHUB_SHA")
+    from core import ci_env
+    from integrations.repo_host import pr_url as host_pr_url
+    sha = ci_env.commit_sha() or None
 
     pr_number = cli_pr
     if pr_number is None:
-        event_path = os.getenv("GITHUB_EVENT_PATH")
-        if event_path and os.path.exists(event_path):
-            try:
-                with open(event_path) as f:
-                    event = json.load(f)
-                pr_number = (event.get("pull_request", {}).get("number")
-                             or event.get("number"))
-            except (json.JSONDecodeError, KeyError):
-                pass
+        pr_number = ci_env.pull_request_number()
     if pr_number is None:
         env_pr = os.getenv("PR_NUMBER")
         if env_pr:
@@ -213,14 +205,16 @@ def gather_ci_context(report: RunReport, cli_pr: int | None = None) -> RunReport
         # Keep what the report already knows rather than erase it.
         pr_number = report.pr_number
 
-    pr_url = f"https://github.com/{repo}/pull/{pr_number}" if (repo and pr_number) else None
-    workflow_run_url = f"https://github.com/{repo}/actions/runs/{run_id}" if (repo and run_id) else None
+    pr_url = host_pr_url(pr_number) if pr_number else None
+    workflow_run_url = ci_env.run_url() or None
     # The HTML report is uploaded as an artifact attached to the workflow run.
     # GitHub doesn't expose a direct "download artifact" URL without an API call,
     # but the run page has an Artifacts section at the bottom — anchoring with
     # #artifacts auto-scrolls the user there. One extra click vs. a direct link,
     # but no GitHub API call needed (which would require auth + run-id mapping).
-    html_report_url = f"{workflow_run_url}#artifacts" if workflow_run_url else None
+    # Other CI systems keep artifacts on the run page too; the anchor is harmless.
+    html_report_url = (f"{workflow_run_url}#artifacts"
+                       if workflow_run_url and ci_env.system() == "github" else workflow_run_url)
 
     return report.model_copy(update={
         "pr_number": pr_number,
@@ -693,15 +687,9 @@ def resolve_story_key(cli_arg: str | None, pr_branch: str | None = None) -> str:
 
 def get_pr_branch_from_env() -> str | None:
     """Best-effort attempt to read the PR head branch from CI environment."""
-    event_path = os.getenv("GITHUB_EVENT_PATH")
-    if event_path and os.path.exists(event_path):
-        try:
-            with open(event_path) as f:
-                event = json.load(f)
-            return event.get("pull_request", {}).get("head", {}).get("ref")
-        except (json.JSONDecodeError, KeyError):
-            pass
-    return os.getenv("GITHUB_HEAD_REF")  # set by GHA on pull_request events
+    from core import ci_env
+    head = ((ci_env.event().get("pull_request") or {}).get("head") or {}).get("ref")
+    return head or ci_env.pr_head_branch() or None
 
 
 # ─────────────────────────────────────────────────────────────
@@ -1015,7 +1003,7 @@ def main():
     enforce()            # a misspelt or mistyped key in config.yaml stops the run here (P0-6)
 
     # Fast-fail on missing config
-    validate_required_env(REQUIRED_JIRA_ENV_VARS + REQUIRED_LLM_ENV_VARS)
+    validate_required_env(tracker_env_vars() + REQUIRED_LLM_ENV_VARS)
 
     reports_dir = Path(args.reports_dir).resolve()
 

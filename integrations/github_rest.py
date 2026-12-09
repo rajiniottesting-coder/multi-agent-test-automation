@@ -1,0 +1,115 @@
+"""GitHub's REST API with the standard library only - the light half of the
+GitHub adapter.
+
+Some steps run before the framework's dependencies are installed (choosing a
+run's project from a pull request's files), or on a person's machine with
+nothing installed (copying the reports to a folder), or need only a few calls
+(deleting old CI artifacts). They reach the repository host through
+integrations.repo_host.light(), which returns this module for `repo_host.type:
+github`; another host provides its own module with the same functions, or
+leaves out those it has no equivalent for (the caller says so).
+
+    repository(repo=None) -> name               the repository the others use
+    pr_files(pr, repo=None) -> [path]           a pull request's changed files
+    branch_archive(branch, repo=None) -> bytes  a branch as a zip archive
+    list_artifacts() -> [dict]                  the CI run artifacts kept
+    active_run_ids() -> {run id}                runs still queued or running
+    delete_artifact(artifact_id) -> None
+
+Credentials: GITHUB_TOKEN; the repository: `repo` when a function takes one,
+else GITHUB_REPO, else the CI run's own (core.ci_env), else this checkout's
+`origin` remote.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import subprocess
+import urllib.parse
+import urllib.request
+
+API = "https://api.github.com"
+
+
+def repository(repo: str | None = None) -> str:
+    """owner/name of the repository: `repo` when given."""
+    name = (repo or os.getenv("GITHUB_REPO") or "").strip()
+    if name:
+        return name
+    from core import ci_env
+    if ci_env.system() == "github" and ci_env.repository():
+        return ci_env.repository()
+    try:
+        url = subprocess.run(["git", "remote", "get-url", "origin"], capture_output=True,
+                             text=True, timeout=10).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        url = ""
+    m = re.search(r"github\.com[:/]([^/]+/[^/]+?)(?:\.git)?$", url)
+    if not m:
+        raise ValueError("set GITHUB_REPO (owner/name): origin is not a GitHub repository")
+    return m.group(1)
+
+
+def _request(path: str, method: str = "GET", params: dict | None = None,
+             accept: str = "application/vnd.github+json", timeout: int = 30):
+    url = API + path + (("?" + urllib.parse.urlencode(params)) if params else "")
+    req = urllib.request.Request(url, method=method,
+                                 headers={"Accept": accept, "User-Agent": "qa-agents-framework",
+                                          "X-GitHub-Api-Version": "2022-11-28"})
+    token = (os.getenv("GITHUB_TOKEN") or "").strip()
+    if token:
+        req.add_header("Authorization", f"Bearer {token}")
+    return urllib.request.urlopen(req, timeout=timeout)
+
+
+def _json(path: str, params: dict | None = None):
+    with _request(path, params=params) as resp:
+        return json.load(resp)
+
+
+def pr_files(pr, repo: str | None = None) -> list[str]:
+    """The paths a pull request changes."""
+    repo, files, page = repository(repo), [], 1
+    while True:
+        batch = _json(f"/repos/{repo}/pulls/{int(pr)}/files", {"per_page": 100, "page": page})
+        files += [f["filename"] for f in batch]
+        if len(batch) < 100:
+            return files
+        page += 1
+
+
+def branch_archive(branch: str, repo: str | None = None) -> bytes:
+    """The branch as a zip archive (one top-level folder)."""
+    repo = repository(repo)
+    with _request(f"/repos/{repo}/zipball/{urllib.parse.quote(branch, safe='/')}",
+                  timeout=120) as resp:
+        return resp.read()
+
+
+def list_artifacts() -> list[dict]:
+    """Every artifact kept: {"id", "name", "created_at", "expired", "workflow_run": {"id"}}."""
+    repo, out, page = repository(), [], 1
+    while True:
+        batch = _json(f"/repos/{repo}/actions/artifacts",
+                      {"per_page": 100, "page": page}).get("artifacts", [])
+        out += batch
+        if len(batch) < 100:
+            return out
+        page += 1
+
+
+def active_run_ids() -> set[int]:
+    """Runs still queued or in progress: their artifacts may not be read yet."""
+    repo, ids = repository(), set()
+    for status in ("queued", "in_progress"):
+        runs = _json(f"/repos/{repo}/actions/runs",
+                     {"status": status, "per_page": 100}).get("workflow_runs", [])
+        ids |= {r["id"] for r in runs}
+    return ids
+
+
+def delete_artifact(artifact_id) -> None:
+    repo = repository()
+    with _request(f"/repos/{repo}/actions/artifacts/{int(artifact_id)}", method="DELETE"):
+        pass

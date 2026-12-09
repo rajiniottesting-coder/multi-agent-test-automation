@@ -135,6 +135,7 @@ def test_the_triage_and_the_verdict_share_one_rule(traced):
 
 def test_main_reads_the_tracker_and_names_each_expected_failure(tmp_path, traced, monkeypatch,
                                                                 capsys):
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")         # the GitHub Actions log format
     monkeypatch.setattr("integrations.tracker.get_tracker", lambda: _Tracker())
     p = _file(tmp_path, _case("a", "failed"), _case("b"))
     assert fj.main(["--verdict", str(p), "--exit-code", "1", "--expected-failures"]) == 0
@@ -144,6 +145,7 @@ def test_main_reads_the_tracker_and_names_each_expected_failure(tmp_path, traced
 
 
 def test_main_never_fails_on_the_tracker(tmp_path, traced, monkeypatch, capsys):
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")         # the GitHub Actions log format
     def boom():
         raise RuntimeError("no credentials")
     monkeypatch.setattr("integrations.tracker.get_tracker", boom)

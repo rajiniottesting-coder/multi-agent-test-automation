@@ -96,12 +96,13 @@ def workflow_references(directory: Path) -> tuple[dict, dict]:
 
 
 def required_settings(env: dict) -> set:
-    """The settings the agents cannot start without: the variables
-    config.REQUIRED_*_ENV_VARS name, as the workflows fill them
-    (GITHUB_REPO from vars.GH_REPO, say). GITHUB_TOKEN is the identity's."""
-    from config import (REQUIRED_GITHUB_ENV_VARS, REQUIRED_JIRA_ENV_VARS,
-                        REQUIRED_LLM_ENV_VARS)
-    names = REQUIRED_JIRA_ENV_VARS + REQUIRED_LLM_ENV_VARS + REQUIRED_GITHUB_ENV_VARS
+    """The settings the agents cannot start without: the variables the
+    configured tracker and repository-host adapters declare
+    (config.tracker_env_vars / host_env_vars) and the model's, as the
+    workflows fill them (GITHUB_REPO from vars.GH_REPO, say). GITHUB_TOKEN is
+    the identity's."""
+    from config import REQUIRED_LLM_ENV_VARS, host_env_vars, tracker_env_vars
+    names = tracker_env_vars() + REQUIRED_LLM_ENV_VARS + host_env_vars()
     return {env[n] for n in names if n in env}
 
 

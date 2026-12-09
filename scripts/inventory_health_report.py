@@ -46,6 +46,7 @@ import os
 import sys
 from pathlib import Path
 from core.fences import fenced
+from core import ci_env
 
 
 def _probe(path: str | None) -> dict | None:
@@ -194,7 +195,7 @@ def alert_app_down(probe: dict | None, healthy_reading: bool, run_url: str) -> b
         return False
     except Exception as e:                                         # noqa: BLE001
         from core.redaction import error_text
-        print(f"::warning::Pipeline health alert not reached: {error_text(e)}")
+        ci_env.annotate("warning", f"Pipeline health alert not reached: {error_text(e)}")
         return None
 
 
@@ -226,7 +227,7 @@ def alert_pages_not_read(code: str, body: str, run_url: str) -> bool | None:
         return False
     except Exception as e:                                         # noqa: BLE001
         from core.redaction import error_text
-        print(f"::warning::Pipeline health alert not reached: {error_text(e)}")
+        ci_env.annotate("warning", f"Pipeline health alert not reached: {error_text(e)}")
         return None
 
 
@@ -266,10 +267,7 @@ def main(argv=None) -> int:
             text += ("\nThe pipeline health issue carries this as an alert, so the run "
                      "is not marked failed: no page that was read would break a test.\n")
             exit_code = 0
-    summary = os.environ.get("GITHUB_STEP_SUMMARY")
-    if summary:
-        with open(summary, "a", encoding="utf-8") as f:
-            f.write(text + "\n")
+    ci_env.add_summary(text)
     print(text)
     return exit_code
 

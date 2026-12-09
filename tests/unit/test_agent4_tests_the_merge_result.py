@@ -69,4 +69,6 @@ def test_the_branch_name_still_comes_from_the_event():
     wait = next(s for s in steps if "Wait for earlier pull requests" in (s.get("name") or ""))
     assert wait["env"]["BRANCH"] == "${{ github.head_ref || github.ref_name }}"
     reporter = (ROOT / "agents" / "agent5_reporter.py").read_text(encoding="utf-8")
-    assert 'os.getenv("GITHUB_HEAD_REF")' in reporter
+    assert "ci_env.pr_head_branch()" in reporter          # the CI's own name for it
+    ci_env = (ROOT / "core" / "ci_env.py").read_text(encoding="utf-8")
+    assert '"pr_head_branch": {"github": "GITHUB_HEAD_REF"' in ci_env
