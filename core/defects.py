@@ -648,6 +648,24 @@ def _python_name(title: str) -> str:
         return re.sub(r"[^\w]", "", title.replace(" ", "_")).lower()
 
 
+_BROWSER_ID = re.compile(r"\[(chromium|firefox|webkit)\]$")
+
+
+def test_browser(test: str) -> str:
+    """The browser this test ran in: its id names it when test_run.browsers
+    lists several (`test_x[webkit]`, P1-12); otherwise the one browser the
+    project runs. 9 Dec 2026 audit: a BROWSER variable nothing sets made
+    every defect say chromium, a WebKit failure included."""
+    m = _BROWSER_ID.search(str(test or ""))
+    if m:
+        return m.group(1)
+    try:
+        from core.test_run import settings
+        return settings()["browsers"][0]
+    except Exception:                                              # noqa: BLE001
+        return "chromium"
+
+
 def defect_fields(tracker, test: str, traced: dict, features_dir: Path, s: dict) -> dict:
     """D5: {"priority", "environment", "commit"} for a new defect (None where
     unknown)."""
@@ -676,7 +694,7 @@ def defect_fields(tracker, test: str, traced: dict, features_dir: Path, s: dict)
                 base = AppContext.load().base_url
             except Exception:                                      # noqa: BLE001
                 base = ""
-        browser = os.getenv("BROWSER") or "chromium"
+        browser = test_browser(test)
         runner = os.getenv("RUNNER_OS") or os.getenv("OS") or ""
         out["environment"] = "; ".join(x for x in (base, f"browser {browser}",
                                                     f"runner {runner}" if runner else "") if x)
