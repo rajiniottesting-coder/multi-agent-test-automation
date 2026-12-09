@@ -4,7 +4,7 @@ A single-page to-do list (the TodoMVC reference app, React build) hosted by
 Playwright for demos: add a todo, mark it done, edit it, delete it, filter the
 list, clear the completed ones.
 
-- URL: https://demo.playwright.dev/todomvc (the list lives at `#/`; the
+- URL: https://demo.playwright.dev/todomvc/ (the list lives at `#/`; the
   filters change the hash to `#/active` and `#/completed` - same page, no
   reload).
 - There is NO login and no account: every test starts as an anonymous user.

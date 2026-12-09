@@ -1,0 +1,60 @@
+{
+  "app_name": "TodoMVC (Playwright demo)",
+  "base_url": "https://demo.playwright.dev",
+  "description": "The TodoMVC reference app (React build) that Playwright hosts for demos: a single-page to-do list with filters. No login.",
+  "_inventory_conventions": {
+    "selectors": "Every selector maps to a first-class Playwright locator: [data-testid='x'] / .class (css), role=link[name='All'] (getByRole), label=X (getByLabel), placeholder=... . A selector used as a control INSIDE a row (todo_toggles, todo_delete_buttons) is written relative to the row, because click_in_row looks for it inside the row the text names.",
+    "source": "Draft crawled from CI on 9 Dec 2026 (Inventory draft run 48201592435: the page, its title 'React • TodoMVC' and the new-todo input), curated by hand. The crawler saw an EMPTY list, so every element of a todo, the footer and its filters were added from the app's own markup and are proven by the reference test's run, not by the crawl."
+  },
+  "test_users": {},
+  "common_errors": {},
+  "_starting_state": {
+    "note": "Every test owns its whole starting state: the list lives in the browser's local storage and each test gets a fresh browser context, so a test starts with an EMPTY list and adds what it needs. Exact counts are safe to assert.",
+    "fresh_identity_fixtures": [],
+    "establishing_calls": []
+  },
+  "pages": {
+    "todos": {
+      "url": "/todomvc/",
+      "components": ["Todos"],
+      "page_object_file": "pages/todo_page.py",
+      "page_object_class": "TodoPage",
+      "readiness": "new_todo_input",
+      "elements": {
+        "new_todo_input": "placeholder=What needs to be done?",
+        "todo_items": "[data-testid='todo-item']",
+        "todo_titles": "[data-testid='todo-title']",
+        "todo_toggles": ".toggle",
+        "todo_delete_buttons": ".destroy",
+        "todo_edit_input": "role=textbox[name='Edit']",
+        "todo_count": "[data-testid='todo-count']",
+        "toggle_all": "label=Mark all as complete",
+        "filter_all": "role=link[name='All']",
+        "filter_active": "role=link[name='Active']",
+        "filter_completed": "role=link[name='Completed']",
+        "clear_completed_button": "role=button[name='Clear completed']"
+      },
+      "multi_match": ["todo_items", "todo_titles", "todo_toggles", "todo_delete_buttons"],
+      "multi_match_note": "Keys whose selector matches SEVERAL elements: one per todo. Read them with get_all_texts / get_count / wait_for_count; to act on ONE todo, scope to the row containing its text with click_in_row(); never click, fill or assert on the family as a whole.",
+      "conditional": ["todo_items", "todo_titles", "todo_toggles", "todo_delete_buttons", "todo_edit_input",
+                      "todo_count", "toggle_all", "filter_all", "filter_active", "filter_completed",
+                      "clear_completed_button"],
+      "conditional_note": "Present only once the list holds a todo (the footer, its counter and filters, the toggle-all control, each todo's own controls); clear_completed_button only while a todo is done; todo_edit_input only while a todo is being edited.",
+      "elements_notes": {
+        "_test_owned": "The list belongs to this test's own browser context and starts EMPTY - assert exact counts and absences freely.",
+        "_url": "One page. The filters change only the hash (#/, #/active, #/completed): no navigation, no reload.",
+        "new_todo_input": "A todo is added by typing and pressing Enter. Empty or whitespace-only text adds nothing; the text is trimmed.",
+        "todo_items": "MULTI-MATCH: one <li> per todo - the ROW for click_in_row. A done todo's row carries the class 'completed'.",
+        "todo_titles": "MULTI-MATCH: the label of each todo; its text is the todo's text.",
+        "todo_toggles": "The checkbox inside a todo's row; relative to the row. Checking it marks the todo done.",
+        "todo_delete_buttons": "The x button inside a todo's row; relative to the row. HIDDEN until the pointer is on the row - click_in_row hovers the row first.",
+        "todo_edit_input": "Shown in place of the label after a double-click on it; Enter saves, Escape cancels, an empty text deletes the todo. Not yet exercised by a test.",
+        "todo_count": "Reads '1 item left' or 'N items left' and counts ACTIVE todos only.",
+        "toggle_all": "Marks every todo done, or every one active again when all are done.",
+        "clear_completed_button": "Removes every done todo."
+      },
+      "key_methods": [],
+      "errors": {}
+    }
+  }
+}
