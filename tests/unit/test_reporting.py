@@ -420,6 +420,55 @@ def test_the_site_is_built_without_a_tracker(tmp_path):
     assert "No run recorded in the window yet" in (out / "history.html").read_text(encoding="utf-8")
     assert "No run recorded yet" in (out / "index.html").read_text(encoding="utf-8")
     assert "could not be read" in (out / "traceability.html").read_text(encoding="utf-8")
+    assert "The tracker could not be read" in (out / "admin.html").read_text(encoding="utf-8")
+
+
+class AdminTracker:
+    """P2-17: stories by label, spend records and alerts on the health issue."""
+    by_label = {"budget-hold": [{"key": "ST-1", "summary": "Costly", "status": "In Progress"}],
+                "ai-retry-hold": [],
+                "awaiting-deployment": [{"key": "ST-2", "summary": "Merged", "status": "In Review"}],
+                "ai-coded": [{"key": "ST-2", "summary": "Merged", "status": "In Review"},
+                             {"key": "ST-3", "summary": "In <review>", "status": "In Review"}],
+                "human-approved": [], "ai-processed": [],
+                "ai-ready": [{"key": "ST-4", "summary": "New", "status": "To Do"}]}
+
+    def __init__(self, today):
+        self.keys = [f"spend.{today}.2500000.a", f"spend.{today}.1250000.b", "spend.20000101.9.c"]
+
+    def issues_for_report(self, issue_type, open_only=True, labels=None):
+        assert issue_type == "Story" and open_only
+        return self.by_label.get(labels[0], [])
+
+    def property_keys(self, issue):
+        return self.keys
+
+    def get_comments(self, issue):
+        return ["[pipeline-health:open] scan-errors\nAgent 1's scan failed twice"]
+
+
+def test_the_admin_page_shows_spend_holds_alerts_and_stories_in_flight(monkeypatch):
+    from core import pipeline_health
+    from core import spend_budget
+    from scripts import build_site as bs
+    now = dt.datetime(2026, 12, 9, 12, tzinfo=dt.timezone.utc)
+    monkeypatch.setattr(pipeline_health, "issue_key", lambda t, create=True: "OPS-1")
+    monkeypatch.setattr(pipeline_health, "open_alerts",
+                        lambda t: {"scan-errors": "[pipeline-health:open] scan-errors"})
+    monkeypatch.setattr(pipeline_health, "_title_of", lambda body: "Agent 1's scan failed twice")
+    a = bs.admin(AdminTracker(spend_budget.day_of(now)), now)
+    assert [d["spent"] for d in a["spend"]["days"]][-1] == 3.75 and len(a["spend"]["days"]) == 7
+    assert [(h["key"], h["label"]) for h in a["held"]] == [("ST-1", "budget-hold")]
+    assert {f["key"]: f["label"] for f in a["in_flight"]} == {
+        "ST-2": "awaiting-deployment", "ST-3": "ai-coded", "ST-4": "ai-ready"}   # furthest stage
+    assert a["alerts"] == [{"id": "scan-errors", "title": "Agent 1's scan failed twice"}]
+    page = bs.admin_html({"generated": "2026-12-09 12:00", "window_days": 30, "admin": a})
+    assert "$3.75" in page and "In &lt;review&gt;" in page and "In <review>" not in page
+    assert "Stories held (1)" in page and "Stories in flight (3)" in page and "scan-errors" in page
+    # a part that cannot be read says so; the rest of the page stands
+    page = bs.admin_html({"generated": "x", "window_days": 30,
+                          "admin": {**a, "spend": None, "held": None}})
+    assert page.count("Could not be read") == 2 and "Stories in flight (3)" in page
 
 
 def test_html_is_escaped():
@@ -496,6 +545,15 @@ def test_reports_workflow_publishes_only_new_results():
     assert "steps.record.outputs.recorded != '0'" in wf
     assert "actions/deploy-pages" in wf and "cancel-in-progress: false" in wf
     assert "secrets.GH_APP_PRIVATE_KEY" in wf and "add-mask" in wf
+    # Pages switched off costs the publishing only: recorded, built, kept on the store
+    import yaml
+    steps = {st.get("name"): st for st in yaml.safe_load(wf)["jobs"]["publish"]["steps"]}
+    assert steps["Configure Pages"]["continue-on-error"] is True
+    for name in ("Build the site", "Keep a copy of the pages on the store", "Save the results store"):
+        assert "steps.pages.outcome" not in steps[name]["if"], name
+    for name in ("Upload the site", "Deploy to GitHub Pages"):
+        assert "steps.pages.outcome == 'success'" in steps[name]["if"], name
+    assert steps["Pages is not enabled"]["if"] == "steps.pages.outcome == 'failure'"
 
 
 def test_allure_history_survives_the_cache():

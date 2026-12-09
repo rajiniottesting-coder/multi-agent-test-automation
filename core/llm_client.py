@@ -227,13 +227,27 @@ def _strip_markdown_fences(text: str) -> str:
     return stripped
 
 
-def _extract_json_object(text: str) -> str:
+def _schema_keys(schema) -> set:
+    """The top-level keys an answer for `schema` (a pydantic model) carries."""
+    fields = getattr(schema, "model_fields", None) or {}
+    return {name for name in fields} | {f.alias for f in fields.values() if f.alias}
+
+
+def _extract_json_object(text: str, schema=None) -> str:
     """Extract a JSON object from text that may contain preamble/postamble.
 
     The model might return:
         'Here is the JSON:\\n{"key": "val"}\\nLet me know if ...'
     We find the outermost { ... } and return just that.
     Falls back to the cleaned text if no braces found.
+
+    With `schema`, the answer is the object carrying the most of the schema's
+    keys (then the longest). An object carrying none of them is something the
+    answer QUOTED, never the answer: 9 Dec 2026, Agent 3 on #630 quoted a test's
+    `{"APP_PASSWORD": ..., "QA_ENV": ...}`, valid JSON, while its own answer
+    did not parse - the quote was validated, and the repair was shown the quote
+    as "your previous response". Then the first { to the last } is returned,
+    so the error and the repair see the model's real answer.
     """
     cleaned = _strip_markdown_fences(text)
 
@@ -244,7 +258,8 @@ def _extract_json_object(text: str) -> str:
     # The longest such object wins, so a small one quoted in the preamble
     # never stands in for the answer.
     decoder = json.JSONDecoder()
-    best = None
+    keys = _schema_keys(schema) if schema is not None else None
+    best = None                                   # (score, length, start, end)
     i = cleaned.find("{")
     while i != -1:
         try:
@@ -252,13 +267,18 @@ def _extract_json_object(text: str) -> str:
         except ValueError:
             end = None
         if end is not None and isinstance(obj, dict):
-            if best is None or end - i > best[1] - best[0]:
-                best = (i, end)
-            i = cleaned.find("{", end)            # nothing inside it can be longer
+            score = len(keys & set(obj)) if keys is not None else 0
+            if keys is None or score:
+                rank = (score, end - i, i, end)
+                if best is None or rank[:2] > best[:2]:
+                    best = rank
+            # a schema answer can sit inside an object it does not match
+            # (a wrapper): look inside; without a schema nothing inside can be longer
+            i = cleaned.find("{", i + 1 if keys is not None and not score else end)
         else:
             i = cleaned.find("{", i + 1)
     if best:
-        return cleaned[best[0]:best[1]]
+        return cleaned[best[2]:best[3]]
 
     # Nothing parses: the first { to the last }, and let Pydantic report it
     start = cleaned.find("{")
@@ -267,6 +287,83 @@ def _extract_json_object(text: str) -> str:
         if end != -1 and end > start:
             return cleaned[start:end + 1]
     return cleaned
+
+
+def _literal_choices(annotation):
+    """The values a Literal annotation allows (also inside Optional/Union), or None."""
+    import types
+    import typing
+    origin = typing.get_origin(annotation)
+    if origin is typing.Literal:
+        return typing.get_args(annotation)
+    if origin in (typing.Union, types.UnionType):
+        for arg in typing.get_args(annotation):
+            found = _literal_choices(arg)
+            if found:
+                return found
+    return None
+
+
+def _nested_model(annotation):
+    """(model, is_list) for a field holding a pydantic model or a list of
+    them (also inside Optional), else (None, False)."""
+    import types
+    import typing
+    origin = typing.get_origin(annotation)
+    if isinstance(annotation, type) and hasattr(annotation, "model_fields"):
+        return annotation, False
+    if origin in (list, tuple, set):
+        args = typing.get_args(annotation)
+        if args and isinstance(args[0], type) and hasattr(args[0], "model_fields"):
+            return args[0], True
+    if origin in (typing.Union, types.UnionType):
+        for arg in typing.get_args(annotation):
+            model, many = _nested_model(arg)
+            if model is not None:
+                return model, many
+    return None, False
+
+
+def _fold_literals(schema, data):
+    """A value that names a Literal choice but for case, spaces, hyphens or
+    underscores becomes that choice: 9 Dec 2026, the repair on #630 answered
+    overall_verdict "REQUEST_CHANGES" for "request_changes" and the review was
+    lost. Only an unambiguous match is changed; anything else is left for
+    validation to report. Recurses into nested models and lists of them."""
+    if not isinstance(data, dict):
+        return data
+
+    def norm(v):
+        return re.sub(r"[\s_-]+", "_", str(v).strip().lower())
+    for name, field in (getattr(schema, "model_fields", None) or {}).items():
+        key = field.alias if field.alias in data else name
+        if key not in data:
+            continue
+        value = data[key]
+        choices = _literal_choices(field.annotation)
+        if choices:
+            if isinstance(value, str) and value not in choices:
+                hits = [c for c in choices if isinstance(c, str) and norm(c) == norm(value)]
+                if len(hits) == 1:
+                    data[key] = hits[0]
+            continue
+        model, many = _nested_model(field.annotation)
+        if model is not None:
+            if many and isinstance(value, list):
+                data[key] = [_fold_literals(model, v) for v in value]
+            elif not many:
+                data[key] = _fold_literals(model, value)
+    return data
+
+
+def _validate_answer(schema, json_str: str):
+    """`schema` from the extracted JSON, with Literal values folded (above).
+    JSON that does not parse is validated as text, so pydantic reports it."""
+    try:
+        data = json.loads(json_str)
+    except ValueError:
+        return schema.model_validate_json(json_str)
+    return schema.model_validate(_fold_literals(schema, data))
 
 
 class QuotaExhaustedError(RuntimeError):
@@ -1146,10 +1243,10 @@ class LLMClient:
             )
 
         # Extract JSON from response (handles markdown fences, preamble, etc.)
-        json_str = _extract_json_object(raw_content)
+        json_str = _extract_json_object(raw_content, output_schema)
 
         try:
-            result = output_schema.model_validate_json(json_str)
+            result = _validate_answer(output_schema, json_str)
         except Exception as e:
             # ONE repair attempt before giving up (31 Jul 2026).
             #
@@ -1187,8 +1284,8 @@ class LLMClient:
                 _record_usage(
                     repair_response, f"structured-repair:{output_schema.__name__}"
                 )
-                repaired = _extract_json_object(repair_response.content or "")
-                result = output_schema.model_validate_json(repaired)
+                repaired = _extract_json_object(repair_response.content or "", output_schema)
+                result = _validate_answer(output_schema, repaired)
                 logger.info(
                     "%s repaired successfully on the retry.", output_schema.__name__
                 )
