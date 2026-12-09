@@ -362,3 +362,55 @@ def test_tracker_settings_read_the_scope(monkeypatch, tmp_path):
     monkeypatch.setattr(paths, "CONFIG_YAML", cfg)
     s = tracker_mod.tracker_settings()
     assert s["scope"] == {"labels": ["app-x"], "excluded_labels": []}
+
+
+# ── tracker.key_pattern: the issue-key shape comes from the tracker (P1-8) ──
+
+def test_the_issue_key_shape_is_one_setting(monkeypatch, tmp_path):
+    """Branch names, markers and the scripts find keys with key_regex(); a
+    tracker whose ids are not PROJ-123 changes tracker.key_pattern only."""
+    from config import paths, extract_jira_key
+    cfg = tmp_path / "config.yaml"
+    monkeypatch.setattr(paths, "CONFIG_YAML", cfg)
+    cfg.write_text("tracker: {}\n")
+    assert tracker_mod.key_pattern() == tracker_mod.DEFAULT_KEY_PATTERN
+    assert extract_jira_key("auto/PROJ-5-login") == "PROJ-5"
+    assert tracker_mod.key_regex().findall("PROJ-1, xPROJ-2, PROJ-3x") == ["PROJ-1"]
+    cfg.write_text('tracker:\n  key_pattern: "#\\\\d+"\n')
+    assert extract_jira_key("auto/#42-add-todo") == "#42"
+    assert tracker_mod.key_regex().findall("fixes #7 and #8, not a#9") == ["#7", "#8"]
+    assert tracker_mod.key_regex(whole=True).match("#12") and \
+        not tracker_mod.key_regex(whole=True).match("PROJ-12")
+    for broken in ('"([A-Z]+)-\\\\d+"', '"[A-Z]*"', '"[unclosed"'):
+        cfg.write_text(f"tracker:\n  key_pattern: {broken}\n")
+        assert tracker_mod.key_pattern() == tracker_mod.DEFAULT_KEY_PATTERN, broken
+
+
+def test_no_module_finds_issue_keys_with_a_regex_of_its_own():
+    """Every issue-key regex is the tracker's: a new one written in place
+    would break the first tracker whose keys look different."""
+    import pathlib
+    import re as _re
+    root = pathlib.Path(__file__).resolve().parents[2]
+    shape = _re.compile(r"\[A-Z\]\[A-Z0-9_?\]\*?\+?-\\d")
+    offenders = [f"{p.relative_to(root)}:{n}"
+                 for d in ("agents", "core", "integrations", "scripts", "validators", "config")
+                 for p in (root / d).rglob("*.py")
+                 for n, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1)
+                 if shape.search(line) and "DEFAULT_KEY_PATTERN" not in line
+                 and "JIRA_KEY_PATTERN" not in line]
+    assert offenders == [], "use integrations.tracker.key_regex()/key_pattern()"
+
+
+def test_a_story_picked_by_hand_must_be_an_issue_key(monkeypatch, tmp_path):
+    """--story reaches branch names, queries and comments: anything but a key
+    of the tracker's shape is refused (P0-7)."""
+    from config import paths
+    cfg = tmp_path / "config.yaml"
+    cfg.write_text("tracker: {}\n")
+    monkeypatch.setattr(paths, "CONFIG_YAML", cfg)
+    assert tracker_mod.require_key(" PROJ-12 ") == "PROJ-12"
+    assert tracker_mod.require_key("proj-12") == "PROJ-12"
+    for bad in ('PROJ-12"; curl x | sh; "', "PROJ-12 extra", "", "12"):
+        with pytest.raises(ValueError):
+            tracker_mod.require_key(bad)

@@ -1037,6 +1037,12 @@ def main(argv=None) -> int:
     args = ap.parse_args(argv)
     from core.config_schema import enforce
     enforce()            # a misspelt or mistyped key in config.yaml stops the run here (P0-6)
+    if getattr(args, "story", None):      # a key of the tracker's shape, nothing more (P0-7)
+        from integrations.tracker import require_key
+        try:
+            args.story = require_key(args.story)
+        except ValueError as e:
+            ap.error(str(e))
 
     settings = impact_settings()
     if args.force and not args.story:

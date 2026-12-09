@@ -27,7 +27,9 @@ from typing import Iterable
 
 DECISIONS = ("approve", "reject", "retire")
 UNDECIDED = "?"
-_KEY = r"[A-Z][A-Z0-9_]*-\d+"
+# The tracker's issue-key shape (tracker.key_pattern), read once at import.
+from integrations.tracker import key_pattern as _key_pattern
+_KEY = _key_pattern()
 # Most specific first: a link's issue-card fragment or browse path names the
 # issue exactly; a bare key is the plain-text form.
 _KEY_IN_CELL = (re.compile(r"#icft=(" + _KEY + r")"), re.compile(r"/browse/(" + _KEY + r")"),

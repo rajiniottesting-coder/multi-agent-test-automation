@@ -27,6 +27,9 @@ import re
 #
 # Anchored with word boundaries so it doesn't accidentally match inside
 # a larger word (e.g., would not match "MYAPP-VERSION-1" as a key).
+# The issue-key shape lives with the tracker (integrations/tracker.key_regex,
+# tracker.key_pattern in config.yaml); this name is kept for older imports and
+# is the default shape only.
 JIRA_KEY_PATTERN = re.compile(r"\b([A-Z][A-Z0-9_]*-\d+)\b")
 
 # Required environment variables for the full pipeline (every agent).
@@ -157,7 +160,8 @@ def extract_jira_key(branch_name: str | None) -> str | None:
     """
     if not branch_name:
         return None
-    match = JIRA_KEY_PATTERN.search(branch_name)
+    from integrations.tracker import key_regex
+    match = key_regex().search(branch_name)
     return match.group(1) if match else None
 
 

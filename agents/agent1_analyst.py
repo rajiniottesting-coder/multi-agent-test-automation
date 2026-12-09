@@ -726,6 +726,12 @@ def main():
     args = parser.parse_args()
     from core.config_schema import enforce
     enforce()            # a misspelt or mistyped key in config.yaml stops the run here (P0-6)
+    if getattr(args, "story", None):      # a key of the tracker's shape, nothing more (P0-7)
+        from integrations.tracker import require_key
+        try:
+            args.story = require_key(args.story)
+        except ValueError as e:
+            parser.error(str(e))
 
     # Fast-fail on missing config
     validate_required_env(REQUIRED_JIRA_ENV_VARS + REQUIRED_LLM_ENV_VARS)

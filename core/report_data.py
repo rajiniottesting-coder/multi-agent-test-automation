@@ -158,7 +158,9 @@ def _norm(title: str) -> str:
     return re.sub(r"\s+", " ", _TYPE_PREFIX.sub("", plain)).strip().lower()
 
 
-_ISSUE_KEY = re.compile(r"\b[A-Z][A-Z0-9]+-\d+\b")
+# The tracker's issue-key shape (tracker.key_pattern), read once at import.
+from integrations.tracker import key_regex as _key_regex
+_ISSUE_KEY = _key_regex()
 
 
 def _map_line():
