@@ -428,9 +428,9 @@ usage_ledger:
 #   browsers   chromium, firefox, webkit - each test runs once per browser
 # ────────────────────────────────────────────────────────────
 test_run:
-  test_data: "shared"
-  workers: 1
-  browsers: [chromium]
+  test_data: "test_owned"      # every TodoMVC test starts from an empty list in a fresh context
+  workers: 2
+  browsers: [chromium, firefox, webkit]
 
 # Environment profiles (P1-12). QA_ENV=<name> (a CI variable, or the shell)
 # runs the tests, the application check and the inventory tools against that
