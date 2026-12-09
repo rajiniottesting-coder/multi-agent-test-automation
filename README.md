@@ -12,6 +12,9 @@ A reusable framework where **six AI agents** turn a Jira story into a reviewed, 
 
 | Doc | Purpose |
 |---|---|
+| **[docs/QUICK_START.md](./docs/QUICK_START.md)** | From nothing to the first story tested: what you need, where the project lives, configure, the setup check, the first story |
+| [docs/ADMIN_GUIDE.md](./docs/ADMIN_GUIDE.md) | Running the pipeline: keeping it set up, watching it (health issue, admin page), budgets, stuck stories, clean-up, upgrades, asking for help |
+| [docs/USER_GUIDE.md](./docs/USER_GUIDE.md) | For story writers and approvers: a story start to finish, the labels you add, what the agents tell you, fixing a test, the reports |
 | **[docs/GUIDE.md](./docs/GUIDE.md)** | Architecture (with Mermaid diagrams), Agents 1–5 in depth, change stories (Agent 0), which route a change takes, stories in flight, configuration, sprint scoping, branch naming, human-approval gates, label state machine, onboarding a new app, troubleshooting |
 | [docs/AI_CONCEPTS.md](./docs/AI_CONCEPTS.md) | AI/LLM concepts used (and deliberately not used), guardrails, demo Q&A, the failure catalogue |
 | [docs/DECISIONS.md](./docs/DECISIONS.md) | Architecture Decision Records |
