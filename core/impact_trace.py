@@ -21,10 +21,11 @@ so they name the change story, the tests and where to look.
 """
 from __future__ import annotations
 
-import json
 import re
 from datetime import datetime, timezone
 from typing import Iterable, Optional
+
+from core.json_block import json_block
 
 TRACE = "[agent0:trace]"
 APPLIED = "Change applied at:"
@@ -107,15 +108,14 @@ def snapshot(change: str, old_summary: str, old_description: str,
                "new_hash": new_hash}
     return (f"{SNAPSHOT} change: {change} | old hash: {old_hash} | new hash: {new_hash}\n"
             f"Text before {change} revised this test case (used to undo it):\n"
-            "{code:json}\n" + json.dumps(payload, indent=1) + "\n{code}")
+            + json_block(payload))
 
 
 def parse_snapshot(body: str) -> Optional[dict]:
     if not (body or "").startswith(SNAPSHOT):
         return None
     from core.json_block import read_json_block
-    data = read_json_block(body)
-    return data if isinstance(data, dict) else None
+    return read_json_block(body, accept=lambda value: isinstance(value, dict))
 
 
 def latest_snapshot(comments: Iterable[str], change: str) -> Optional[dict]:

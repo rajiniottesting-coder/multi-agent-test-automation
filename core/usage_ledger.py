@@ -767,7 +767,7 @@ def refresh_cost_comment(story_key: str, tracker, after: str | None = None,
         return None
     try:
         from core import spend_budget
-        from integrations.tracker import capability
+        from integrations.tracker import tracker_text
         budget = spend_budget.settings()
         ref = None
         for _attempt in range(3):
@@ -776,8 +776,7 @@ def refresh_cost_comment(story_key: str, tracker, after: str | None = None,
                 return None
             body = render_cost_comment(ledger, budget, _allowance(story_key, tracker, ledger, budget),
                                        after=after, closing=closing)
-            render = capability(tracker, "render_markdown")
-            body = render(body) if render is not None else body
+            body = tracker_text(tracker, body)
             current = ledger["comment"] or {}
             ref = current.get("ref")
             if ref:

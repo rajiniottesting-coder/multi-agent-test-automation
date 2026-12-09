@@ -111,7 +111,7 @@ def classify_pr(head_sha: str, head_ref: str, wf_runs: dict[str, list[dict]],
 # pr.create_issue_comment). That made the sweeper GitHub-only even though its
 # decision logic is generic: "has CI settled for this commit, and have we
 # already nudged it?" is true of GitLab pipelines and Azure Repos builds too.
-# Everything provider-specific now sits behind agents/github_client.py.
+# Everything provider-specific now sits behind integrations/github_client.py.
 # ─────────────────────────────────────────────────────────────
 
 def _runs_for_sha(host, workflow_file: str, head_ref: str, head_sha: str) -> list[dict]:

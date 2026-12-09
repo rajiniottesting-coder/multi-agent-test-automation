@@ -12,6 +12,7 @@ import pytest
 
 from core import impact_review
 from core.impact_handover import HandoverRefused, decisions_from_review
+from integrations.jira_markup import markdown_to_jira_wiki
 
 BASE = "https://tracker.example"
 
@@ -43,10 +44,19 @@ def test_every_key_form_reads_back(form):
 
 
 def test_render_then_parse_round_trips():
+    """The table is written in Markdown and reads back as written (a tracker
+    that stores Markdown) and as the Jira adapter stores it (wiki markup) -
+    the same rows, no header or separator taken for an unreadable row."""
     rows = [{"key": "AB-12", "owner": "AB-1", "tier": "must-update", "score": 0.9, "evidence": "e"},
             {"key": "AB-13", "owner": "AB-1", "tier": "review", "score": 0.5, "evidence": "a|b"}]
-    assert impact_review.parse(impact_review.render("AB-9", rows)) == {"AB-12": "approve",
-                                                                       "AB-13": "?"}
+    markdown = impact_review.render("AB-9", rows)
+    wiki = markdown_to_jira_wiki(markdown)
+    assert HEADER in wiki and "|---|" not in wiki
+    for stored in (markdown, wiki):
+        assert impact_review.parse(stored) == {"AB-12": "approve", "AB-13": "?"}
+        assert impact_review.unreadable_rows(stored) == []
+        assert decisions_from_review(_Tracker(stored), "AB-9")[1] == {"AB-12": "approve",
+                                                                      "AB-13": "?"}
 
 
 def test_unknown_words_stay_undecided():
@@ -86,8 +96,10 @@ def test_report_is_read_back_after_jira_rewrites_the_code_block():
     "no report" from every decided review."""
     from core import impact_analysis as ia
     report = {"change_ref": "AB-9", "content_hash": "abc", "ranked": []}
-    stored = ia.embed(report)
+    stored = markdown_to_jira_wiki(ia.embed(report))          # as the Jira adapter stores it
     edited = stored.replace("{code:json}\n", "{code:json}").replace("\n{code}", "{code}")
+    assert "{code:json}{" in edited
+    assert ia.extract(ia.embed(report)) == report             # a tracker that stores Markdown
     assert ia.extract(stored) == report
     assert ia.extract(edited) == report
     assert ia.extract("Impact Review\n||a||b||\n|x|y|") is None
@@ -95,8 +107,11 @@ def test_report_is_read_back_after_jira_rewrites_the_code_block():
 
 def test_snapshot_is_read_back_after_jira_rewrites_the_code_block():
     from core import impact_trace
-    body = impact_trace.snapshot("AB-9", "old title", "old text", "h1", "h2")
+    markdown = impact_trace.snapshot("AB-9", "old title", "old text", "h1", "h2")
+    body = markdown_to_jira_wiki(markdown)
     edited = body.replace("{code:json}\n", "{code:json}").replace("\n{code}", "{code}")
+    assert "{code:json}{" in edited
+    assert impact_trace.parse_snapshot(markdown)["old_description"] == "old text"
     assert impact_trace.parse_snapshot(body)["old_description"] == "old text"
     assert impact_trace.parse_snapshot(edited)["old_description"] == "old text"
 

@@ -199,7 +199,7 @@ def test_jira_attachment_markup(tmp_path):
 def test_agent5_puts_the_chart_under_the_rendered_report():
     src = (Path(__file__).resolve().parents[2] / "agents/agent5_reporter.py").read_text()
     i = src.index("story_trend.attach_chart")
-    assert src.index("body = render(final_body)") < i < src.index("comment_url = jira.add_comment(story_key, body)")
+    assert src.index("body = tracker_text(jira, final_body)") < i < src.index("comment_url = jira.add_comment(story_key, body)")
 
 
 def test_reports_workflow_can_force_the_sprint_summary():

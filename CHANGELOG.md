@@ -13,6 +13,13 @@ project must do, or "Nothing to change".
 ## [Unreleased]
 
 ### Added
+- Tool neutrality is a golden rule, and the build enforces it for tracker
+  text: the framework writes every comment, description, Impact Review table
+  and JSON data block in Markdown, and the adapter renders it
+  (`integrations.tracker.tracker_text`). A tracker that takes Markdown needs no
+  renderer. Readers accept Markdown and the Jira forms, so stored data still
+  reads back. The JSON reader skips other blocks that parse (a defect's quoted
+  failure that is itself JSON).
 - The MIT licence (`LICENSE`, the image's `org.opencontainers.image.licenses`).
 - A client repository's qa-tests runs as `test_run` says: the browsers it
   lists, its workers, and `QA_ENV` from the repository variable.
@@ -39,7 +46,9 @@ project must do, or "Nothing to change".
   sets.
 
 ### Upgrade notes
-- Nothing to change. A client project may copy the new
+- Nothing to change. On Jira, what the agents store is unchanged, except that
+  Markdown in a model's reason (bold, code) inside the impact tables is now
+  rendered instead of shown literally. A client project may copy the new
   `templates/client/.github/workflows/qa-tests.yml` to run its `test_run`
   browsers and workers in CI.
 

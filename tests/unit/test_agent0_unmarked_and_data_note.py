@@ -58,5 +58,5 @@ def test_the_review_lists_them_and_still_parses(monkeypatch):
 
 def test_the_data_block_carries_a_do_not_edit_note_and_still_reads_back():
     embedded = ia.embed(_report(MARKED))
-    assert embedded.startswith(ia.DATA_NOTE + "\n" + ia.REPORT_OPEN)
+    assert embedded.startswith(ia.DATA_NOTE + "\n```json\n")
     assert ia.extract("prose\n\n" + embedded)["ranked"][0]["key"] == "AB-12"
