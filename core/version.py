@@ -16,7 +16,7 @@ __version__ = "1.0.0-rc.2"
 
 def stamp() -> str:
     """The framework's version and, in CI, the commit it ran from:
-    `qa-agents-framework 1.0.0-rc.1 (4e52a16)` (P2-19). Every agent run says
+    `qa-agents-framework 1.2.3 (abc1234)` (P2-19). Every agent run says
     it once (announce), the usage ledger keeps it with each cost record, the
     Allure environment shows it, and the support bundle starts with it - so a
     report can always be matched to the code that made it."""
