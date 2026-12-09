@@ -10,6 +10,7 @@ Covers: the builder registry, the adapter and Protocol checks, layout,
 inventory, graph and marker checks, and the CLI exit codes.
 """
 import json
+import re
 import textwrap
 from pathlib import Path
 
@@ -644,9 +645,27 @@ def test_the_image_leaves_out_what_the_release_archive_leaves_out():
     for folder, kept in release.KEPT_IN.items():
         assert f"{folder}/*" in ignored and all(f"!{folder}/{k}" in ignored for k in kept)
     dockerfile = (REPO / "Dockerfile").read_text(encoding="utf-8")
-    assert "--require-hashes -r /opt/qa-framework/requirements.lock" in dockerfile
+    assert "runtime_lock.py" in dockerfile and "--require-hashes -r /tmp/deps/runtime.lock" in dockerfile
     assert 'ENTRYPOINT ["python", "-m", "scripts.qa"]' in dockerfile
     assert "QA_PROJECT_ROOT=/project" in dockerfile
+
+
+def test_the_image_installs_the_lock_without_the_dev_only_tools():
+    """The image ships what a project, an agent or a report runs - not the
+    framework's own lint tools (ShellCheck's binary is GPL-3.0)."""
+    from scripts import runtime_lock
+    req = (REPO / "requirements.txt").read_text(encoding="utf-8")
+    lock = (REPO / "requirements.lock").read_text(encoding="utf-8")
+    assert runtime_lock.dev_only(req) == {"actionlint-py", "shellcheck-py"}
+    out = runtime_lock.runtime_lock(req, lock)
+    names = lambda text: {runtime_lock._norm(m) for m in re.findall(r"(?m)^([A-Za-z0-9][\w.-]*)==", text)}  # noqa: E731
+    assert names(out) == names(lock) - {"actionlint-py", "shellcheck-py"}
+    dropped = sum("\n".join(lines).count("--hash=") for n, lines in runtime_lock.entries(lock)
+                  if n in {"actionlint-py", "shellcheck-py"})
+    assert out.count("--hash=") == lock.count("--hash=") - dropped     # every hash kept
+    # a dev-only package another one needs is refused, never left out quietly
+    with pytest.raises(SystemExit, match="needs the dev-only"):
+        runtime_lock.runtime_lock(req, lock + "orjson==1.0 \\\n    --hash=sha256:aa\n    # via shellcheck-py\n")
 
 
 # ── P2-16: the setup check (scripts/setup.py, .github/workflows/setup.yml) ──

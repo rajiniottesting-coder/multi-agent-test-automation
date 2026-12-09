@@ -174,6 +174,10 @@ matplotlib==3.11.2
 
 
 # ─────────────────────────────────────────────────────────────────────────────
+# @dev-only - everything below is for the framework's own unit tests and is
+# left out of the container image (scripts/runtime_lock.py; ShellCheck's binary
+# is GPL-3.0, docs/LEGAL.md). Nothing a project, an agent or a report runs.
+# ─────────────────────────────────────────────────────────────────────────────
 # 🧹 WORKFLOW LINT - for the framework's unit tests
 # Agent 4's unit gate refuses an unexplained skip (tests/unit/conftest.py): a
 # test that never runs in CI tests nothing, so what the tests need is installed.
