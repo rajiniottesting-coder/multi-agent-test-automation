@@ -109,6 +109,38 @@ def test_one_failing_replay_never_stops_the_others():
         ("agent3", "#10", False), ("agent3", "#11", True)]
 
 
+def test_a_refused_model_is_not_replayed_not_a_changed_prompt(monkeypatch, tmp_path):
+    """9 Dec 2026: the model key's credit ran out (HTTP 402) and the check
+    said "the prompts changed what the agents do". A refusal by the provider
+    (or a service outage) is a replay that did not happen: marked apart, the
+    step output says so, and the run still fails - nothing was verified."""
+    from core.spend_budget import BudgetExceeded
+
+    def no_credit(k, **kw):
+        raise BudgetExceeded("provider", "HTTP 402 Payment Required")
+
+    class Down(Exception):
+        status_code = 503
+
+    def down(n, **kw):
+        raise Down("unavailable")
+    rows = pr.replay(["agent1", "agent3"], S, {"agent1": no_credit, "agent3": down})
+    assert [r["ok"] for r in rows] == [None, None, None, None]
+    assert "credit or budget is used up" in rows[0]["detail"]
+    text = pr.report(rows, ["agent1", "agent3"])
+    assert "0 of 4 replay(s) hold." in text and "4 could not be replayed" in text
+    assert "changed what the agents do" not in text and "⚠️" in text and "❌" not in text
+
+    outputs = {}
+    monkeypatch.setattr(pr, "settings", lambda: dict(S))
+    monkeypatch.setattr(pr, "replay", lambda agents, s: rows)
+    monkeypatch.setattr(pr, "_output", lambda k, v: outputs.update({k: v}))
+    assert pr.main(["--agents", "agent1"]) == 1 and outputs == {"refused": "true"}
+    wf = (Path(__file__).resolve().parents[2] / ".github/workflows/prompt_regression.yml").read_text(
+        encoding="utf-8")
+    assert "steps.agent1.outputs.refused" in wf and "Not replayed - the model provider" in wf
+
+
 def test_the_report_lists_every_replay():
     rows = [pr._row("agent1", "PRJ-1", True, "3 test case(s)"),
             pr._row("agent1", "PRJ-2", False, "draft refused: a | b")]
