@@ -32,9 +32,10 @@ from core import ci_env
 
 logger = logging.getLogger("record_results")
 
-WORKFLOW = "agent4_runner.yml"
+from core.ops_settings import section as _ops_section                  # noqa: E402
+WORKFLOW = _ops_section("pipelines")["files"]["agent4_run"]
 APP_TESTS_PREFIX = "tests.step_defs."
-ARTIFACT = "pytest-report-"
+ARTIFACT = _ops_section("pipelines")["agent4_report"]["artifact_prefix"]
 # Runs whose junit.xml is the application suite on the default branch.
 FULL_RUN_EVENTS = ("schedule", "workflow_dispatch", "push")
 

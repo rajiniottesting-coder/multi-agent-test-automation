@@ -965,7 +965,7 @@ def generate_file_content(
                 f"{fenced(previous_attempt)}\n"
                 f"\nProduce a CORRECTED version of this file. Keep what was "
                 f"right; fix what the validator flagged."
-                + ("\nKeep every scenario's title, its `# JIRA:` marker line and "
+                + ("\nKeep every scenario's title, its test case marker line (`# JIRA: <KEY> ...`, or the tracker's label) and "
                    "its tags exactly as they are: they come from the approved "
                    "test cases." if file_plan.file_path.endswith(".feature") else "")
             )
@@ -2069,7 +2069,7 @@ def _generate_single_scenario(
     user = (
         f"Existing feature file `{feature_file_path}` (for style and context only):\n"
         f"{fenced(existing_feature_content, 'gherkin')}\n\n"
-        f"Generate ONE Scenario block for Jira Test Case {jira_key}:\n"
+        f"Generate ONE Scenario block for test case {jira_key}:\n"
         f"  Summary: {summary}\n"
         f"  Description:\n{description}\n\n"
         "Hard requirements for the output:\n"
@@ -3043,7 +3043,7 @@ def run_update(story_id: str, dry_run: bool = False, skip_if_blocked: bool = Fal
         pr_body_parts.append(f"\n**New scenarios:** {', '.join(new_keys)}")
     if classification["orphan_keys"]:
         pr_body_parts.append(
-            f"\n**Removed scenarios (no longer in Jira):** "
+            f"\n**Removed scenarios (no longer in the tracker):** "
             f"{', '.join(classification['orphan_keys'])}"
         )
     if unused_step_defs:
@@ -3602,13 +3602,13 @@ def run(story_id: str, dry_run: bool = False, is_regenerate: bool = False,
                 orphan_keys = old_classification["orphan_keys"]
                 if not orphan_keys:
                     logger.debug(
-                        f"Regenerate: no orphan Jira keys for {feature_path}; "
+                        f"Regenerate: no orphan test case keys for {feature_path}; "
                         f"no cleanup needed."
                     )
                     continue
 
                 logger.info(
-                    f"Regenerate: {len(orphan_keys)} orphan Jira key(s) "
+                    f"Regenerate: {len(orphan_keys)} orphan test case key(s) "
                     f"for {feature_path}: {orphan_keys}"
                 )
 
@@ -3960,7 +3960,7 @@ def run(story_id: str, dry_run: bool = False, is_regenerate: bool = False,
             orphan_section_parts.append(
                 f"\n**Orphan page methods (commented out for human review):** {methods}\n"
                 f"\n> ⚠️ Orphan page-object methods were detected because their "
-                f"underlying Jira Test Cases were deleted before this regeneration. "
+                f"underlying test cases were deleted before this regeneration. "
                 f"They are commented out with `# AI-ORPHAN:` banners. Review the "
                 f"page object diffs — if a method might be useful for upcoming "
                 f"scenarios, uncomment it. Otherwise delete it in a follow-up commit.\n"
@@ -4057,7 +4057,7 @@ def main():
     from core.version import announce
     announce("Agent 2 (Coder)")                 # P2-19: the version this run is
     parser = argparse.ArgumentParser(
-        description="Agent 2 (Coder): Generate test code from Jira test cases",
+        description="Agent 2 (Coder): Generate test code from the tracker's test cases",
         epilog=("examples:\n  one story        --story PRJ-5\n  preview only     --story PRJ-5 --dry-run\n\nreads ref: main - a framework change only takes effect once MERGED."),
         formatter_class=argparse.RawDescriptionHelpFormatter)
     group = parser.add_mutually_exclusive_group(required=True)

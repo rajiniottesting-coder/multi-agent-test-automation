@@ -392,7 +392,7 @@ def find_orphan_page_methods(
 
 ORPHAN_BANNER_TEMPLATE = (
     "# AI-ORPHAN: this {what} appears to no longer be used after "
-    "scenario(s) {keys} were removed from Jira. Review before deleting."
+    "scenario(s) {keys} were removed from the tracker. Review before deleting."
 )
 
 

@@ -31,7 +31,9 @@ from pathlib import Path
 logger = logging.getLogger("pipeline_health_check")
 
 # This workflow is not watched by itself: when it fails, it cannot post.
-OWN_WORKFLOW = "pipeline_health.yml"
+# Its file is the pipeline's (pipelines.files.pipeline_health in config.yaml).
+from core.ops_settings import section as _ops_section                  # noqa: E402
+OWN_WORKFLOW = _ops_section("pipelines")["files"]["pipeline_health"]
 
 
 def findings(tracker, host_factory, root: Path, now: _dt.datetime) -> list:

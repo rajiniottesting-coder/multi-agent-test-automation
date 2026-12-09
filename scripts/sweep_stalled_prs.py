@@ -43,7 +43,9 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 # Workflows that are event-driven and can strand a PR. Agent 5 lives inside the
 # agent4 workflow, so checking agent4 covers both the run and the report.
-REQUIRED_WORKFLOWS = ["agent3-reviewer.yml", "agent4_runner.yml"]
+# Their files are the pipeline's (pipelines.files in config.yaml).
+from core.ops_settings import section as _ops_section                  # noqa: E402
+REQUIRED_WORKFLOWS = [_ops_section("pipelines")["files"][k] for k in ("agent3_review", "agent4_run")]
 
 # A run in one of these states reached a genuine verdict → the pipeline did its
 # job; do NOT re-trigger (a failing test suite is a real result to report).
