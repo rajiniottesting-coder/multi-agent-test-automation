@@ -264,6 +264,8 @@ def annotation(level: str, message: str, file: str | None = None,
         return f"::{level}{' ' + where if where else ''}::{message}"
     if sys_ == "azure":
         kind = "error" if level == "error" else "warning"
+        # Each property carries its own leading ";" - Azure's syntax is
+        # ##vso[task.logissue type=..;sourcepath=..;linenumber=..]message.
         where = "".join(p for p in ((f";sourcepath={file}" if file else ""),
                                     (f";linenumber={line}" if line else "")))
         return (f"##vso[task.logissue type={kind}{where}]{message}" if level != "notice"
