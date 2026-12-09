@@ -571,3 +571,30 @@ def test_no_module_recommends_a_clearing_step_when_none_is_declared():
             f"{module.name} offers clearing the state in a Given as a route, "
             f"and the inventory sanctions no such call."
         )
+
+# ── Files a pull request adds (Agent 3 reviews from the base branch) ──
+
+def test_a_reference_file_or_inventory_the_pull_request_adds_is_read_from_it(tmp_path, monkeypatch):
+    """A project's first pull request brings its reference files and
+    inventory; Agent 3 checks out the base branch, where they are not yet, and
+    failed on #614 with FileNotFoundError instead of reviewing against them."""
+    import core.app_context as ac
+    monkeypatch.setattr(ac, "PROJECT_ROOT", tmp_path)
+    ctx = AppContext.__new__(AppContext)                   # a frozen dataclass: set its fields
+    for field, value in (("reference_feature", "features/ref.feature"),
+                         ("reference_step_def", "tests/step_defs/test_ref.py"),
+                         ("reference_page_object", "pages/ref_page.py"),
+                         ("inventory_file", "app_inventory/app.json")):
+        object.__setattr__(ctx, field, value)
+    (tmp_path / "pages").mkdir()
+    (tmp_path / "pages" / "ref_page.py").write_text("on disk")
+    added = {"features/ref.feature": "Feature: added", "tests/step_defs/test_ref.py": "steps",
+             "pages/ref_page.py": "from the PR", "app_inventory/app.json": '{"pages": {}}'}
+    refs = ctx.load_reference_files(pending=added)
+    assert refs == {"feature": "Feature: added", "step_def": "steps", "page_object": "on disk"}, \
+        "a file on disk wins; an added one fills only a gap"
+    assert json.loads(ctx.load_page_inventory_json(pending=added)) == {"pages": {}}
+    with pytest.raises(FileNotFoundError):
+        ctx.load_reference_files()
+    with pytest.raises(FileNotFoundError):
+        ctx.load_page_inventory_json()
