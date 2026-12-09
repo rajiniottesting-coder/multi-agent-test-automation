@@ -12,6 +12,37 @@ project must do, or "Nothing to change".
 
 ## [Unreleased]
 
+### Added
+- The MIT licence (`LICENSE`, the image's `org.opencontainers.image.licenses`).
+- A client repository's qa-tests runs as `test_run` says: the browsers it
+  lists, its workers, and `QA_ENV` from the repository variable.
+- config.yaml names the two Component-match thresholds
+  (`components.typo_similarity`, `components.new_name_below`) with their
+  defaults.
+
+### Changed
+- The container image installs only the runtime packages of
+  `requirements.lock` (`scripts/runtime_lock.py`, with every hash); the
+  `@dev-only` lint tools - and the GPL ShellCheck binary - are no longer in it,
+  and the image check fails if one is.
+- The Reports workflow asks quietly whether GitHub Pages is on and publishes
+  only then; only GitHub's "Not Found" means off (#644).
+- Version examples in the docs are neutral, not a real release (#643).
+- The docs: README's project tree, prerequisites (Python 3.13, the agents'
+  GitHub App) and turn-taking (only tests that share accounts take turns);
+  KNOWN_LIMITATIONS L64 states what a separate repository does and does not
+  get; two duplicated limitation numbers became L71 and L72.
+
+### Fixed
+- A defect names the browser its test ran in (the `[chromium|firefox|webkit]`
+  of the test id), not the `BROWSER` variable, which a browser matrix never
+  sets.
+
+### Upgrade notes
+- Nothing to change. A client project may copy the new
+  `templates/client/.github/workflows/qa-tests.yml` to run its `test_run`
+  browsers and workers in CI.
+
 ## [1.0.0-rc.2] - 2026-12-09
 
 The P1 and P2 work: how a run is told apart, where it runs, what it costs, and
