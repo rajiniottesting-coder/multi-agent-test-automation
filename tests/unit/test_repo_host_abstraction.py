@@ -17,7 +17,7 @@ import pytest
 from integrations.repo_host import RepoHost, get_repo_host, register_adapter
 
 ROOT = Path(__file__).resolve().parents[2]
-CALLERS = sorted((ROOT / "agents").glob("agent*.py")) + [
+CALLERS = sorted((ROOT / "agents").glob("agent*.py")) + sorted((ROOT / "agents" / "agent2").glob("*.py")) + [
     ROOT / "scripts" / "sweep_stalled_prs.py"]
 
 
@@ -75,7 +75,9 @@ def test_pr_lookups_return_plain_dicts_not_provider_objects():
     """The regression that made a GitLab adapter impossible: agents read
     `.number` / `.head.ref` off a PyGithub PR."""
     from integrations.github_client import GitHubClient
-    src = (ROOT / "agents" / "agent2_coder.py").read_text(encoding="utf-8")
+    # Agent 2 is agent2_coder.py and its parts in agents/agent2/ (P1-10)
+    src = "\n".join(p.read_text(encoding="utf-8") for p in
+                    [ROOT / "agents" / "agent2_coder.py", *sorted((ROOT / "agents" / "agent2").glob("*.py"))])
     assert "existing_pr.number" not in src
     assert "existing_pr.head" not in src
     assert 'existing_pr["number"]' in src

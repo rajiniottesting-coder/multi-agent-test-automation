@@ -289,7 +289,7 @@ DEFAULTS: dict = {
         "triggers": {
             "agent1": ["prompts/agent1_", "agents/agent1_analyst.py", "core/bug_flow.py",
                        "core/acceptance_coverage.py", "core/test_case_rules.py"],
-            "agent2": ["prompts/agent2_", "agents/agent2_coder.py"],
+            "agent2": ["prompts/agent2_", "agents/agent2_coder.py", "agents/agent2/"],
             "agent3": ["prompts/agent3_", "agents/agent3_reviewer.py"],
         },
     },

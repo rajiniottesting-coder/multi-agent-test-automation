@@ -54,6 +54,8 @@ def test_a_feature_repair_is_shown_the_file_and_told_to_keep_its_markers():
 
 
 def test_the_repair_prompt_uses_the_rule_for_every_file_type():
-    src = (ROOT / "agents" / "agent2_coder.py").read_text(encoding="utf-8")
+    # Agent 2 is agent2_coder.py and its parts in agents/agent2/ (P1-10)
+    src = "\n".join(p.read_text(encoding="utf-8") for p in
+                    [ROOT / "agents" / "agent2_coder.py", *sorted((ROOT / "agents" / "agent2").glob("*.py"))])
     assert "_previous_attempt_worth_showing(file_plan.file_path," in src
     assert "if previous_attempt and _looks_like_useful_python(previous_attempt):" not in src
