@@ -29,11 +29,8 @@ logger = logging.getLogger("app_probe")
 
 
 def _base_url() -> str:
-    from core import yaml_io
-    from config.paths import CONFIG_YAML
-    data = yaml_io.load_file(CONFIG_YAML) or {}
-    return (os.getenv("BASE_URL") or (data.get("app_under_test") or {}).get("base_url")
-            or data.get("base_url") or "")
+    from core.test_run import base_url           # BASE_URL, the QA_ENV profile, the config
+    return base_url()
 
 
 def _browser_settings() -> dict:
