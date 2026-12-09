@@ -42,6 +42,7 @@ from core.schemas import ImpactAwareDraft
 from core.test_case_rules import (DraftRejected, draft_problems, load_persistent_pages,
                                   load_shared_accounts)
 from validators.gherkin_analyzer import normalize_scenario_name
+from integrations.tracker import tracker_text
 
 logger = logging.getLogger("agent1_impact")
 
@@ -244,8 +245,8 @@ def run_impact_aware(tracker, story_id: str, story: dict, prompt_header: dict,
             revised.append(rev.key)
             continue
         if not (snap and snap["new_hash"] == new_hash):
-            tracker.add_comment(rev.key, impact_trace.snapshot(
-                story_id, current["summary"], current["description"], old_hash, new_hash))
+            tracker.add_comment(rev.key, tracker_text(tracker, impact_trace.snapshot(
+                story_id, current["summary"], current["description"], old_hash, new_hash)))
         tracker.update_test_case(rev.key, rev.revised)
         revised.append(rev.key)
 

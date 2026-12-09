@@ -43,6 +43,23 @@ ADDING A TRACKER
 Nothing in agents/ changes. Steps 1-3 and 5 are the Python contract; step 4 is
 the credential plumbing, which the Protocol deliberately does not cover.
 
+TEXT IS MARKDOWN
+----------------
+The framework writes every text it stores in a tracker - comments, issue
+descriptions, the Impact Review table, the JSON data blocks it reads back - as
+Markdown (pipe tables, ```json fences), and turns it into the tracker's own
+markup only through `tracker_text()` / `add_markdown_comment()`, which call the
+adapter's `render_markdown`. A tracker that takes Markdown needs no
+`render_markdown`. Nothing outside the adapter writes a tracker's markup
+(Jira's `{code}`, `||` table headers, `h3.`); tests/unit/test_tracker_abstraction.py
+fails the build if something does.
+
+Reading back, the framework accepts Markdown and the forms the built-in Jira
+adapter returns (wiki tables and `{code}` blocks - core/json_block.py,
+core/impact_review.py). An adapter whose tracker returns another format (HTML,
+a rich-text document) converts it to Markdown or plain text in its reads
+(get_story, get_comments, get_subtasks): the framework never parses HTML.
+
 A NOTE ON LABELS
 ----------------
 The pipeline's state machine is labels (`ai-ready` -> `ai-processed` -> ...).
@@ -308,6 +325,23 @@ def capability(tracker, name: str):
     return fn if callable(fn) else None
 
 
+def tracker_text(tracker, markdown: str) -> str:
+    """Framework text, written in Markdown, in the tracker's own markup: the
+    adapter's `render_markdown` when it has one, else the Markdown as is (a
+    tracker that renders Markdown itself). A renderer that fails or returns
+    something other than text leaves the Markdown unchanged - a comment in the
+    wrong markup is better than none. Not redacted: use add_markdown_comment
+    for notices that may quote an error."""
+    render = capability(tracker, "render_markdown")
+    if render is None:
+        return markdown
+    try:
+        rendered = render(markdown)
+    except Exception:                                              # noqa: BLE001
+        return markdown
+    return rendered if isinstance(rendered, str) else markdown
+
+
 def add_markdown_comment(tracker, issue_key: str, markdown: str) -> str:
     """Post a comment written in Markdown, in the tracker's own comment markup.
 
@@ -321,16 +355,7 @@ def add_markdown_comment(tracker, issue_key: str, markdown: str) -> str:
     The text is redacted first (core.redaction): a notice can quote a gate
     error or an exception, which can quote what it was given."""
     from core.redaction import redact
-    markdown = redact(markdown)
-    render = capability(tracker, "render_markdown")
-    body = markdown
-    if render is not None:
-        try:
-            rendered = render(markdown)
-            body = rendered if isinstance(rendered, str) else markdown
-        except Exception:                                          # noqa: BLE001
-            body = markdown
-    return tracker.add_comment(issue_key, body)
+    return tracker.add_comment(issue_key, tracker_text(tracker, redact(markdown)))
 
 
 # ─────────────────────────────────────────────────────────────

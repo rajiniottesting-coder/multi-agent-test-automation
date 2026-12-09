@@ -8,9 +8,12 @@ Decisions: approve (revise this test), retire (remove its scenario, label the
 test case retired), reject (leave it). Rows default to `approve` for the
 must-update tier and to `?` (undecided) for the review tier.
 
-The table is Jira wiki markup, so it renders as a table in the issue view and
-stays editable as text. Rows are read back by their test case key, so a
-reviewer may reorder rows or edit other cells freely.
+The table is written as a Markdown pipe table and stored in the tracker's own
+markup (integrations.tracker.tracker_text: a wiki table in Jira), so it
+renders as a table in the issue view and stays editable as text. Rows are read
+back by their test case key, so a reviewer may reorder rows or edit other cells
+freely; a header row (wiki `||...||`, or a Markdown row above its `|---|`
+separator) and the separator are not data.
 
 Reading it back must survive the tracker's round trip. A tracker that stores
 rich text may return an issue key it auto-linked as a link - "[KEY|url]",
@@ -43,7 +46,8 @@ def render(change: str, rows: Iterable[dict], intro: str = "") -> str:
              "sub-task to Done. Rows still marked ? block the hand-over."]
     if intro:
         lines += ["", intro]
-    lines += ["", "||Test case||Owner||Tier||Score||Evidence||Decision||"]
+    lines += ["", "| Test case | Owner | Tier | Score | Evidence | Decision |",
+              "|---|---|---|---|---|---|"]
     for r in rows:
         decision = r.get("decision") or ("approve" if r.get("tier") == "must-update" else UNDECIDED)
         evidence = str(r.get("evidence", "")).replace("|", "/").replace("\n", " ")
@@ -84,11 +88,18 @@ def _decision(cell: str) -> str:
     return word if word in DECISIONS else UNDECIDED
 
 
+_SEPARATOR = re.compile(r"^\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?$")
+
+
 def _data_rows(description: str):
-    """(key or None, cells) for every table data row; header rows ("||") skipped."""
-    for line in (description or "").splitlines():
-        line = line.strip()
-        if not line.startswith("|") or line.startswith("||"):
+    """(key or None, cells) for every table data row. Header rows are skipped:
+    a wiki header ("||"), a Markdown separator ("|---|") and the Markdown
+    header row above it."""
+    lines = [line.strip() for line in (description or "").splitlines()]
+    for i, line in enumerate(lines):
+        if not line.startswith("|") or line.startswith("||") or _SEPARATOR.match(line):
+            continue
+        if i + 1 < len(lines) and _SEPARATOR.match(lines[i + 1]):
             continue
         cells = _cells(line)
         if len(cells) < 2:
