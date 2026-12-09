@@ -52,6 +52,7 @@ agents/
   agent1_analyst.py
   agent1_impact.py
   agent2_coder.py
+  agent2/            features.py, feedback.py, context.py, scan.py - Agent 2's parts (P1-10)
   agent2_impact.py
   agent2_coverage.py
   agent2_review_fix.py
@@ -313,7 +314,7 @@ Then loops over results, calling `run(story_id)` for each. Capped at `max_storie
 
 ## 5. Agent 2 — Coder (deep, longest section)
 
-**File:** `agents/agent2_coder.py` (the heaviest); change-story splice in `agents/agent2_impact.py` (§19)
+**File:** `agents/agent2_coder.py` (the run: plan, generate, repair loop, gate, publish) and its parts in `agents/agent2/` - `features.py` (feature files, scenario markers, the marker index, splice and step-definition text), `feedback.py` (the repair loop's error classification, routing and convergence, the gate's exceptions), `context.py` (what the prompts are built from), `scan.py` (scan, publish and blocked-story helpers). `agent2_coder` re-exports every name, so `agents.agent2_coder.<name>` works as before (P1-10: moved with no change; a name a test patches stays where its callers read it). Change-story splice in `agents/agent2_impact.py` (§19)
 **Workflow:** `.github/workflows/agent2_coder.yml`
 **Trigger:** Cron (same schedule as Agent 1) or `workflow_dispatch`
 
