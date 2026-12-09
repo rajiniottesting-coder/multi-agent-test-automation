@@ -457,7 +457,8 @@ environments: {}
 #     claude-sonnet-5: {input_per_1m: <your gateway's rate>, output_per_1m: <...>}
 # ────────────────────────────────────────────────────────────
 pricing:
-  models: {}
+  models:
+    claude-sonnet-5: {input_per_1m: 3.0, output_per_1m: 15.0}   # E327 throw-away: never merged
 
 # Model spend budgets (F-24, core/spend_budget.py). Checked before EVERY model
 # call; over a limit the call is not made and the stop says why. Values grow
