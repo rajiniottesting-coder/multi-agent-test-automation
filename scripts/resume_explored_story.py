@@ -57,7 +57,8 @@ def resume(tracker_factory, host, pr_number: int, workflow: str, dry_run: bool =
         return {"status": "no_workflow", "story": story}
     try:
         if not dry_run:
-            host.dispatch_workflow(workflow, "main", {"story_key": story})
+            from core.handoff import project_inputs
+            host.dispatch_workflow(workflow, "main", {"story_key": story, **project_inputs()})
     except Exception as e:                                         # noqa: BLE001
         say(f"Page `{page}` is in the inventory now (pull request #{pr_number} merged), but "
             f"Agent 2 could not be started ({type(e).__name__}). Run Agent 2 with this "

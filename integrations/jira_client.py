@@ -79,6 +79,28 @@ class JiraClient:
         return cached
 
     @property
+    def scope(self) -> dict:
+        """tracker.scope: the labels that make an issue this project's."""
+        return self._settings.get("scope") or {"labels": [], "excluded_labels": []}
+
+    def _project_clause(self) -> str:
+        """The JQL every search starts with: this tracker project, narrowed to
+        this project's scope (tracker.scope). Without a scope it is the plain
+        `project = KEY` it always was."""
+        parts = [f"project = {self.project_key}"]
+        parts += [f'labels = "{label}"' for label in self.scope["labels"]]
+        if self.scope["excluded_labels"]:
+            listed = ", ".join(f'"{label}"' for label in self.scope["excluded_labels"])
+            # `labels not in (...)` alone drops issues with no label at all
+            parts.append(f"(labels is EMPTY OR labels not in ({listed}))")
+        return " AND ".join(parts)
+
+    def _scoped_labels(self, labels=None) -> list:
+        """`labels` plus this project's scope labels, for an issue it creates."""
+        out = list(labels or [])
+        return out + [label for label in self.scope["labels"] if label not in out]
+
+    @property
     def link_types(self) -> dict:
         return self._settings["link_types"]
 
@@ -250,7 +272,7 @@ class JiraClient:
               at every sprint boundary.
             - Omitting the key entirely keeps the old behaviour: all sprints.
         """
-        jql_parts = [f'project = {self.project_key}']
+        jql_parts = [self._project_clause()]
 
         # Issue type
         if issue_type := selection_config.get("issue_type"):
@@ -318,7 +340,7 @@ class JiraClient:
         sprint = self._effective_sprint(selection_config, sprint_override)
         if not statuses and not sprint:
             return []
-        parts = [f"project = {self.project_key}"]
+        parts = [self._project_clause()]
         if issue_type := selection_config.get("issue_type"):
             parts.append(self._type_clause(issue_type))
         parts += [f'labels = "{label}"' for label in selection_config.get("required_labels", [])]
@@ -379,6 +401,8 @@ class JiraClient:
             "description": description,
             "issuetype": {"name": "Test Case"},
         }
+        if self._scoped_labels():
+            issue_dict["labels"] = self._scoped_labels()
         if components:
             issue_dict["components"] = [{"name": c} for c in components]
 
@@ -541,7 +565,7 @@ class JiraClient:
             "summary": summary,
             "description": description,
             "issuetype": {"name": "Story"},
-            "labels": list(labels or []),
+            "labels": self._scoped_labels(labels),
         }
         if components:
             fields["components"] = [{"name": c} for c in components]
@@ -562,6 +586,7 @@ class JiraClient:
             "summary": summary,
             "description": description,
             "issuetype": {"name": issue_type},
+            **({"labels": self._scoped_labels()} if self._scoped_labels() else {}),
         })
         logger.info(f"Created {issue_type} {issue.key} under {parent_key}: {summary}")
         return issue.key
@@ -629,7 +654,7 @@ class JiraClient:
         "components", "created", "links"}]. `open` is False for the tracker's
         done category; `links` the keys of every linked issue. Optional
         capability (integrations.tracker.capability); [] when unreadable."""
-        parts = [f"project = {self.project_key}", f'issuetype = "{issue_type}"']
+        parts = [self._project_clause(), f'issuetype = "{issue_type}"']
         if open_only:
             parts.append("statusCategory != Done")
         parts += [f'labels = "{label}"' for label in labels or []]
@@ -663,7 +688,7 @@ class JiraClient:
         "components", "created", "updated", "resolved", "resolution", "priority",
         "links", "description"}]. None when the tracker cannot be read - the
         history is then left as it is, never emptied. Optional capability."""
-        parts = [f"project = {self.project_key}", self._type_clause(issue_type)]
+        parts = [self._project_clause(), self._type_clause(issue_type)]
         if updated_since:
             parts.append(f'updated >= "{updated_since}"')
         if open_only:
@@ -904,7 +929,7 @@ class JiraClient:
         `labels is EMPTY` half is what keeps unlabelled test cases in.
         """
         query = self._link_type(kind)["query"]
-        return (f'project = {self.project_key} AND issuetype = "Test Case" '
+        return (f'{self._project_clause()} AND issuetype = "Test Case" '
                 f'AND issue in linkedIssues("{story_key}", "{query}") '
                 f'AND (labels is EMPTY OR labels != "{self.retired_label}")')
 
@@ -949,7 +974,7 @@ class JiraClient:
             logger.info(f"Found {len(test_cases)} test cases impacted by {story_key}")
             return test_cases
         query = self._link_type("impacts")["query"]
-        jql = (f'project = {self.project_key} AND issuetype = "Test Case" '
+        jql = (f'{self._project_clause()} AND issuetype = "Test Case" '
                f'AND issue in linkedIssues("{story_key}", "{query}")')
         issues = self.client.enhanced_search_issues(
             jql, maxResults=100, fields="summary,description,labels")
@@ -960,7 +985,7 @@ class JiraClient:
 
     def get_impacting_stories(self, test_case_key: str) -> list[str]:
         inverse = self._link_type("impacts")["inverse_query"]
-        jql = (f'project = {self.project_key} AND issuetype = "Story" '
+        jql = (f'{self._project_clause()} AND issuetype = "Story" '
                f'AND issue in linkedIssues("{test_case_key}", "{inverse}") ORDER BY key ASC')
         try:
             return [i.key for i in self.client.enhanced_search_issues(
@@ -1022,7 +1047,7 @@ class JiraClient:
         Returns [{"key", "summary", "description", "owner"}, ...]; `owner` is
         the owning story's key, or None. Fetches every page of results.
         """
-        jql = (f'project = {self.project_key} AND issuetype = "Test Case" '
+        jql = (f'{self._project_clause()} AND issuetype = "Test Case" '
                f'AND (labels is EMPTY OR labels != "{self.retired_label}") '
                f'ORDER BY key ASC')
         issues = self.client.enhanced_search_issues(
@@ -1091,7 +1116,7 @@ class JiraClient:
             "summary": summary,
             "description": description,
             "issuetype": {"name": issue_type},
-            "labels": list(labels or []),
+            "labels": self._scoped_labels(labels),
         })
         logger.info(f"Created {issue_type}: {issue.key} — {summary}")
         return issue.key

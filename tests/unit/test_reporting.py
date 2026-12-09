@@ -464,7 +464,10 @@ def test_issues_for_report_reads_open_issues_of_a_type():
         components=[SimpleNamespace(name="Cart")], created="2026-11-10", issuelinks=[link]))
     c = _jira([issue])
     got = c.issues_for_report("Bug")
-    assert c._client.jql == 'project = PRJ AND issuetype = "Bug" AND statusCategory != Done ORDER BY created ASC'
+    # the project clause carries this project's tracker scope (tracker.scope)
+    assert c._client.jql == (c._project_clause()
+                             + ' AND issuetype = "Bug" AND statusCategory != Done ORDER BY created ASC')
+    assert c._client.jql.startswith("project = PRJ")
     assert got == [{"key": "PRJ-9", "summary": "s", "status": "To Do", "open": True,
                     "labels": ["ai-defect"], "components": ["Cart"], "created": "2026-11-10",
                     "links": ["TC-1"]}]

@@ -312,3 +312,53 @@ def test_the_false_link_type_warning_is_dropped_and_the_link_made(caplog):
     assert "something else" in messages
     assert not any("link type is not present" in m for m in messages)
     assert not lib_log.filters, "the filter is removed after the call"
+
+
+# ── tracker.scope: one project's slice of a shared tracker project (P0-4) ──
+
+def _scoped(scope):
+    jc = JiraClient.__new__(JiraClient)
+    jc.project_key = "PRJ"
+    jc.__dict__["_settings_cache"] = {"link_types": {}, "retired_label": "x", "scope": scope}
+    return jc
+
+
+def test_without_a_scope_every_search_is_the_plain_project_clause():
+    jc = JiraClient.__new__(JiraClient)
+    jc.project_key = "PRJ"
+    jc.__dict__["_settings_cache"] = {"link_types": {}, "retired_label": "x"}   # no scope key
+    assert jc._project_clause() == "project = PRJ"
+    assert jc._scoped_labels(["a"]) == ["a"]
+    assert _scoped({"labels": [], "excluded_labels": []})._project_clause() == "project = PRJ"
+
+
+def test_a_scope_narrows_every_search_and_labels_every_created_issue():
+    own = _scoped({"labels": ["app-x"], "excluded_labels": []})
+    assert own._project_clause() == 'project = PRJ AND labels = "app-x"'
+    assert own._scoped_labels(["ai-defect"]) == ["ai-defect", "app-x"]
+    assert own._scoped_labels(["app-x"]) == ["app-x"]
+    root = _scoped({"labels": [], "excluded_labels": ["app-x", "app-y"]})
+    assert root._project_clause() == \
+        'project = PRJ AND (labels is EMPTY OR labels not in ("app-x", "app-y"))'
+    assert root._scoped_labels() == []
+
+
+def test_every_search_and_create_in_the_adapter_goes_through_the_scope():
+    """No JQL or create in the Jira adapter names the project by itself: a
+    new query that did would see every project's issues."""
+    import inspect
+    from integrations import jira_client
+    src = inspect.getsource(jira_client)
+    assert src.count("project = {self.project_key}") == 1          # _project_clause itself
+    bodies = src.split('"project": {"key": self.project_key}')[1:]
+    assert all("_scoped_labels(" in body[:600] for body in bodies), \
+        "an issue the adapter creates must carry the project's scope labels"
+
+
+def test_tracker_settings_read_the_scope(monkeypatch, tmp_path):
+    cfg = tmp_path / "config.yaml"
+    cfg.write_text("tracker:\n  scope:\n    labels: [app-x]\n    excluded_labels: []\n")
+    from config import paths
+    monkeypatch.setattr(paths, "CONFIG_YAML", cfg)
+    s = tracker_mod.tracker_settings()
+    assert s["scope"] == {"labels": ["app-x"], "excluded_labels": []}

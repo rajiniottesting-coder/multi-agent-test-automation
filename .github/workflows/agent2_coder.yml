@@ -54,6 +54,10 @@ on:
         description: "Set by the hand-off (core/handoff.py): runs started in a row. Leave blank."
         required: false
         default: ""
+      project:
+        description: "Optional: the application project's folder (examples/<app>). Blank: this repository's own project."
+        required: false
+        default: ""
   # Started by a tracker rule (an automation calling GitHub's repository_dispatch
   # with this event type, e.g. when a person approves) - scan mode, as on schedule.
   repository_dispatch:
@@ -115,6 +119,11 @@ jobs:
           # for what "good" Playwright code looks like.
           ref: main
 
+      - name: Select the project (scripts/qa_project.py)
+        uses: ./.github/actions/qa-project
+        with:
+          project: ${{ github.event.inputs.project }}
+
       - name: Agent identity (the GitHub App's token, else GH_PAT)
         id: identity
         uses: ./.github/actions/agent-identity
@@ -150,6 +159,7 @@ jobs:
         run: python -m scripts.start_agent --agent agent2_coder --record-waiting reports/handoff_waiting.json
 
       - name: Run Agent 2
+        working-directory: ${{ env.QA_DIR || '.' }}
         # Agent 2 needs read+write access to:
         #   - Jira (read approved stories, mark them ai-coded)
         #   - GitHub (create branches, commit files, open PRs)
@@ -235,18 +245,19 @@ jobs:
       # request; merging it starts Agent 2 on the story again ("Story Done on
       # merge"). scripts/explore_missing_pages.py, core/page_explore.py.
       - name: Cache Playwright browsers
-        if: ${{ !cancelled() && hashFiles('reports/explore_requests.json') != '' }}
+        if: ${{ !cancelled() && hashFiles(format('{0}/reports/explore_requests.json', env.QA_DIR || '.')) != '' }}
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830  # v4
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ hashFiles('requirements.lock') }}
 
       - name: Install Playwright browsers
-        if: ${{ !cancelled() && hashFiles('reports/explore_requests.json') != '' }}
+        if: ${{ !cancelled() && hashFiles(format('{0}/reports/explore_requests.json', env.QA_DIR || '.')) != '' }}
         run: bash scripts/install_browser.sh chromium
 
       - name: Explore the pages refused stories need
-        if: ${{ !cancelled() && hashFiles('reports/explore_requests.json') != '' }}
+        working-directory: ${{ env.QA_DIR || '.' }}
+        if: ${{ !cancelled() && hashFiles(format('{0}/reports/explore_requests.json', env.QA_DIR || '.')) != '' }}
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           OPENAI_API_BASE: ${{ vars.OPENAI_API_BASE }}

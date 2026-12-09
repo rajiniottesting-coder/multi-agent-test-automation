@@ -51,6 +51,14 @@ jobs:
         with:
           ref: main          # the merge target; agent code lives here
 
+      - name: Select the project (scripts/qa_project.py)
+        # The merged pull request's project (examples/<app> or the root), so
+        # the story is found in that project's tracker scope.
+        uses: ./.github/actions/qa-project
+        with:
+          pr-number: ${{ github.event.pull_request.number }}
+          token: ${{ github.token }}
+
       - name: Agent identity (the GitHub App's token, else GH_PAT)
         id: identity
         uses: ./.github/actions/agent-identity
@@ -75,6 +83,7 @@ jobs:
 
       - name: Move story to Done
         id: done
+        working-directory: ${{ env.QA_DIR || '.' }}
         env:
           JIRA_URL: ${{ vars.JIRA_URL }}
           JIRA_EMAIL: ${{ secrets.JIRA_EMAIL }}
@@ -106,6 +115,7 @@ jobs:
       # changed none of the story's scenarios: its code is not merged yet.
       - name: Propose the notes the story adds
         if: ${{ steps.done.outputs.story_code != 'false' }}
+        working-directory: ${{ env.QA_DIR || '.' }}
         env:
           JIRA_URL: ${{ vars.JIRA_URL }}
           JIRA_EMAIL: ${{ secrets.JIRA_EMAIL }}
@@ -133,6 +143,7 @@ jobs:
       # resume_explored_story.py). Any other merged pull request: nothing.
       - name: Start Agent 2 again on a story whose page was added
         if: github.event_name == 'pull_request'
+        working-directory: ${{ env.QA_DIR || '.' }}
         env:
           JIRA_URL: ${{ vars.JIRA_URL }}
           JIRA_EMAIL: ${{ secrets.JIRA_EMAIL }}

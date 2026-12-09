@@ -295,6 +295,9 @@ class FakeJira:
             return d["status"] in re.findall(r'"([^"]+)"', m.group(1))
         if re.fullmatch(r"labels is EMPTY", c, re.I):
             return not d["labels"]
+        if m := re.fullmatch(r"labels\s+not\s+in\s*\((.+)\)", c, re.I):
+            # Jira's quirk again: an issue with no label never matches `not in`
+            return bool(d["labels"]) and not set(re.findall(r'"([^"]+)"', m.group(1))) & set(d["labels"])
         if m := re.fullmatch(r'labels\s*!=\s*"([^"]+)"', c, re.I):
             return bool(d["labels"]) and m.group(1) not in d["labels"]   # Jira's quirk
         if m := re.fullmatch(r'labels\s*=\s*"([^"]+)"', c, re.I):

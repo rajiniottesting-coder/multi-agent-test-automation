@@ -444,7 +444,7 @@ def tracker_settings() -> dict:
     merged over the defaults above. Never raises.
 
     Returns {"link_types": {kind: {...}}, "retired_label": str,
-    "request_timeout_s": float}.
+    "request_timeout_s": float, "scope": {"labels": [...], "excluded_labels": [...]}}.
     """
     raw: dict = {}
     try:
@@ -464,10 +464,18 @@ def tracker_settings() -> dict:
         timeout = float(raw.get("request_timeout_s") or _DEFAULT_REQUEST_TIMEOUT_S)
     except (TypeError, ValueError):
         timeout = _DEFAULT_REQUEST_TIMEOUT_S
+    scope = raw.get("scope") or {}
     return {
         "link_types": link_types,
         "retired_label": raw.get("retired_label") or _DEFAULT_RETIRED_LABEL,
         "request_timeout_s": timeout,
+        # This project's slice of the tracker (P0-4): several projects can
+        # share one tracker project, each owning the issues that carry its
+        # labels. Every search is narrowed to it and every issue the agents
+        # create carries `labels`; `excluded_labels` keeps other projects'
+        # issues out of a project that has no label of its own.
+        "scope": {"labels": [str(x) for x in scope.get("labels") or []],
+                  "excluded_labels": [str(x) for x in scope.get("excluded_labels") or []]},
     }
 
 

@@ -84,6 +84,18 @@ tracker:
   # retries it with backoff. A hung connection no longer holds the job.
   request_timeout_s: 60
 
+  # This project's slice of the tracker (P0-4). Several application projects
+  # can share one tracker project: each owns the issues carrying its labels.
+  # Every search the agents make is narrowed to the scope, and every issue they
+  # create (test cases, review sub-tasks, defects, stories) carries `labels`.
+  #   labels           this project's issues carry all of these
+  #   excluded_labels  issues with any of these belong to another project
+  # This repository's root project has no label of its own, so it excludes the
+  # labels of the projects in examples/ (examples/<app>/config/config.yaml).
+  scope:
+    labels: []
+    excluded_labels: ["app-todomvc"]
+
   # Link types (Agent 0 design, A4). The agents never name a tracker link
   # type; they ask for a KIND and the adapter maps it here.
   #
