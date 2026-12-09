@@ -634,6 +634,22 @@ def test_every_qa_command_runs_the_module_its_workflow_runs(tmp_path, capsys):
     assert qa.main(["sync", "--root", str(REPO), "--check"]) == 0
 
 
+def test_a_client_repository_runs_its_tests_as_test_run_says():
+    """P1-11, P1-12 for a project in its own repository (audit, 9 Dec 2026):
+    qa-tests.yml installed Chromium only and ran one worker, whatever
+    config.yaml's test_run said."""
+    import yaml
+    wf = yaml.safe_load((REPO / "templates/client/.github/workflows/qa-tests.yml").read_text())
+    job = wf["jobs"]["test"]
+    steps = {st.get("name"): st for st in job["steps"]}
+    assert job["runs-on"] == "ubuntu-24.04" and job["env"]["QA_ENV"] == "${{ vars.QA_ENV }}"
+    assert "python -m core.test_run" in steps["Read how the tests run (test_run, environments)"]["run"]
+    install = steps["Install the browsers test_run lists"]["run"]
+    assert ".qa-framework/scripts/install_browser.sh" in install and "outputs.browsers" in install
+    assert "$PARALLEL" in steps["Browser tests"]["run"] and "WORKERS" in steps["Browser tests"]["env"]
+    assert "playwright install --with-deps chromium" not in str(job)
+
+
 def test_the_image_leaves_out_what_the_release_archive_leaves_out():
     """The container image and the release archive are the same framework:
     .dockerignore must leave out every path the archive does."""
