@@ -59,7 +59,11 @@ HOST_LABELS = (
 
 _REF = re.compile(r"\$\{\{\s*(secrets|vars)\.([A-Za-z0-9_]+)\s*\}\}")
 _ENV_REF = re.compile(r"^\s*([A-Z][A-Z0-9_]*):\s*\$\{\{\s*(secrets|vars)\.([A-Za-z0-9_]+)")
-_TAB = {"secrets": "Secrets", "vars": "Variables"}
+
+
+def _tab(kind: str) -> str:
+    """The settings tab a kind of reference reads: Secrets or Variables."""
+    return "Secrets" if kind == "secrets" else "Variables"
 
 
 # ─────────────────────────────────────────────────────────────
@@ -123,18 +127,18 @@ def settings_checks(refs: dict, env: dict, present: dict | None,
             out.append(Check(label, OK, f"set ({used})"))
         elif name in have[other]:
             out.append(Check(label, FAIL,
-                             f"set on the {_TAB[other]} tab, but the workflows read it from "
-                             f"{_TAB[kind]} - they get nothing",
-                             f"Move {name} to the {_TAB[kind]} tab (GUIDE.md 'CI secrets': "
+                             f"set on the {_tab(other)} tab, but the workflows read it from "
+                             f"{_tab(kind)} - they get nothing",
+                             f"Move {name} to the {_tab(kind)} tab (GUIDE.md 'CI secrets': "
                              "credentials are secrets, identifiers are variables)."))
         elif (kind, name) in required:
             out.append(Check(label, FAIL, f"not set - the agents stop without it ({used})",
-                             f"Add {name} on the {_TAB[kind]} tab (GUIDE.md 'CI secrets')."))
+                             f"Add {name} on the {_tab(kind)} tab (GUIDE.md 'CI secrets')."))
         elif name in ("GH_APP_CLIENT_ID", "GH_APP_PRIVATE_KEY", "GH_PAT"):
             continue                                   # the identity check says what is needed
         else:
             out.append(Check(label, WARN, f"not set - optional, read by {used}",
-                             f"Add {name} on the {_TAB[kind]} tab if you use what it sets "
+                             f"Add {name} on the {_tab(kind)} tab if you use what it sets "
                              "(GUIDE.md 'Environment variables')."))
     return out
 
