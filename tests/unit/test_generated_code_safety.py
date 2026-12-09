@@ -359,8 +359,10 @@ def test_a_refusal_is_explained_in_the_run_summary():
     summary = next(s for s in steps if s.get("name", "").startswith("Write test summary"))
     assert summary["env"]["E2E_SAFETY"] == "${{ steps.safety.outcome }}"
     assert summary["if"] == "always()"
-    assert 'os.environ.get("E2E_SAFETY")' in summary["run"]
-    assert "Unsafe test code refused (S1)" in summary["run"]
+    assert summary["run"].strip() == "python3 -m scripts.run_summary"
+    source = (ROOT / "scripts" / "run_summary.py").read_text(encoding="utf-8")
+    assert 'os.environ.get("E2E_SAFETY")' in source
+    assert "Unsafe test code refused (S1)" in source
 
 
 # ── BasePage: the two doors the static check leaves open ──────────────────────

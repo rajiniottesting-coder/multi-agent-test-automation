@@ -79,7 +79,7 @@ jobs:
             echo "agents=$INPUT_AGENTS" >> "$GITHUB_OUTPUT"
             echo "replay (by hand): $INPUT_AGENTS"
           else
-            gh api "repos/$REPO/pulls/$PR_NUMBER/files" --paginate --jq '.[].filename' > reports/changed_files.txt
+            python -m scripts.pr_files --pr "$PR_NUMBER" > reports/changed_files.txt
             python -m scripts.prompt_regression --plan --changed-files reports/changed_files.txt
           fi
 
