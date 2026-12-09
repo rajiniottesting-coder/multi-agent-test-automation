@@ -203,6 +203,14 @@ def render(junit_path, scope):
 
 
 
+def _artifact_prefix() -> str:
+    """The run report's artifact name (pipelines.agent4_report.artifact_prefix;
+    its default when config.yaml cannot be read - a failed set-up has no YAML
+    parser)."""
+    from core.ops_settings import section
+    return section("pipelines")["agent4_report"]["artifact_prefix"]
+
+
 def main() -> int:
     # WHICH reports to summarise comes from the step env, never from logic here,
     # so this is one code path for every event. Format: "path|Heading" entries
@@ -223,7 +231,7 @@ def main() -> int:
     if shots:
         out += ["### Failure evidence", "",
                 f"{len(shots)} failing test(s) captured a screenshot, a video and a "
-                "Playwright trace. Download the `pytest-report-*` artifact from "
+                f"Playwright trace. Download the `{_artifact_prefix()}*` artifact from "
                 "this run and open `reports/failure-evidence/`; view a trace with "
                 "`playwright show-trace <file>.trace.zip`.", ""]
 
@@ -264,7 +272,7 @@ def main() -> int:
         out += ["> ℹ️ **App E2E not run.** This pull request changes only "
                 "prompts, docs or Markdown - nothing a test reads while it "
                 "runs - so only the unit suite ran, and no result is "
-                "posted to Jira. Any other changed file runs the browser.",
+                "posted to the tracker. Any other changed file runs the browser.",
                 ""]
 
     if (os.environ.get("E2E_SAFETY") or "").strip() == "failure":

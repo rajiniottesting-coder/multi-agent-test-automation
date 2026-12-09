@@ -61,7 +61,7 @@ names a price on the listing cannot be automated as written.
 
 Test cases refer to users by ROLE. Credentials are never stored here, in the
 app inventory, or in any generated file — they are resolved at runtime from
-environment variables (GitHub Secrets in CI).
+environment variables (the CI's secrets in CI).
 
 | Role | Behaviour |
 |---|---|

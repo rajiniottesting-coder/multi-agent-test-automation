@@ -296,14 +296,14 @@ def component_notices(matches: list[ComponentMatch], include_new: bool = True) -
             why = {"plural": "singular/plural", "alias": "components.aliases in config.yaml",
                    "typo": "closest match"}[m.how]
             out.append(f"Component `{m.given}` read as `{m.name}` ({why}) - "
-                       f"rename it in Jira to match.")
+                       f"rename it in the tracker to match.")
         elif m.how == "uncertain":
             out.append(f"Component `{m.given}` is close to "
                        f"{' and '.join(f'`{c}`' for c in m.candidates)} but not clearly one "
-                       f"of them - nothing was guessed; check its name in Jira.")
+                       f"of them - nothing was guessed; check its name in the tracker.")
         elif m.how == "new" and include_new:
             out.append(f"Component `{m.given}` matches no notes module and no inventory "
-                       f"Component - read as a new name; check it in Jira if it is not one.")
+                       f"Component - read as a new name; check it in the tracker if it is not one.")
     return out
 
 

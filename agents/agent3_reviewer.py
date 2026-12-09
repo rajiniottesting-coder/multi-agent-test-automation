@@ -366,9 +366,13 @@ def derive_verdict(report: ReviewReport) -> ReviewReport:
 # scenario passed on this commit is refuted whatever else failed. A finding
 # with no scenario, a scenario not in the report, or a report that cannot be
 # read: judged on the whole run, exactly as before.
-RUNNER_WORKFLOW = "agent4_runner.yml"
-RUNNER_ARTIFACT_PREFIX = "pytest-report-"
-RUNNER_REPORT_FILE = "junit.xml"
+# The pipeline's names for Agent 4's run and its report (pipelines in
+# config.yaml; core/ops_settings.py holds this repository's).
+from core.ops_settings import section as _ops_section                  # noqa: E402
+_PIPELINES = _ops_section("pipelines")
+RUNNER_WORKFLOW = _PIPELINES["files"]["agent4_run"]
+RUNNER_ARTIFACT_PREFIX = _PIPELINES["agent4_report"]["artifact_prefix"]
+RUNNER_REPORT_FILE = _PIPELINES["agent4_report"]["file"]
 # How long the review waits for Agent 4's result on the same commit (F-5).
 # Agent 4 first waits its turn for the browser - up to MAX_WAIT_SECONDS in
 # agent4_runner.yml, the shared live application's turn cap - and then runs the
@@ -1415,7 +1419,7 @@ def main():
         "--pr",
         type=int,
         default=None,
-        help="PR number to review. If omitted, will try to detect from GitHub Actions environment.",
+        help="PR number to review. If omitted, will try to detect from the CI environment.",
     )
     parser.add_argument("--dry-run", action="store_true", help="Don't post comment, just preview")
     args = parser.parse_args()

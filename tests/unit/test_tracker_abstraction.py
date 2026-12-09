@@ -255,3 +255,57 @@ def test_machine_data_reads_back_from_markdown_and_from_jira():
     snap = impact_trace.snapshot("AB-9", "t", "{code}quoted{code}", "h1", "h2")
     for stored in (snap, markdown_to_jira_wiki(snap)):
         assert impact_trace.parse_snapshot(stored)["old_description"] == "{code}quoted{code}"
+
+
+# ── no tool named to people or to the model outside the adapters ──
+# A message, help text or prompt that says "Jira" or "GitHub" is wrong on any
+# other tracker or host - and the model repeats it in what it writes.
+_TOOL_WORD = re.compile(r"\b(Jira|GitHub)\b")
+# Where the tool IS the subject: the CI mapping names the systems; the setup
+# check's identity step is GitHub's (it says so for any other host); the
+# missing-settings hint shows GitHub's menu as an example.
+_TOOL_WORD_ALLOWED = {"core/ci_env.py", "scripts/setup.py", "config/__init__.py"}
+
+
+def test_no_tool_is_named_in_prompts():
+    offenders = [f"{p.name}:{i}: {line.strip()[:80]}"
+                 for folder in ("prompts", "templates/client/prompts")
+                 for p in sorted((ROOT / folder).rglob("*.md"))
+                 for i, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1)
+                 if _TOOL_WORD.search(line)]
+    assert not offenders, "prompts name a tool:\n" + "\n".join(offenders)
+
+
+def test_no_tool_is_named_in_messages_outside_the_adapters():
+    """String literals - messages, help texts, inline prompts - not
+    docstrings. 9 Dec 2026: about 30 of them said "Jira" or "GitHub"."""
+    import ast
+    offenders = []
+    for folder in ("agents", "core", "scripts", "config", "validators", "pages", "tests/step_defs"):
+        for f in sorted((ROOT / folder).rglob("*.py")):
+            rel = f.relative_to(ROOT).as_posix()
+            if rel in _TOOL_WORD_ALLOWED:
+                continue
+            tree = ast.parse(f.read_text(encoding="utf-8"))
+            docs = {id(n.body[0].value) for n in ast.walk(tree)
+                    if isinstance(n, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+                    and n.body and isinstance(n.body[0], ast.Expr)
+                    and isinstance(getattr(n.body[0], "value", None), ast.Constant)}
+            offenders += [f"{rel}:{n.lineno}: {n.value[:60]!r}" for n in ast.walk(tree)
+                          if isinstance(n, ast.Constant) and isinstance(n.value, str)
+                          and id(n) not in docs and _TOOL_WORD.search(n.value)]
+    assert not offenders, "a tool named outside its adapter:\n" + "\n".join(offenders)
+
+
+def test_the_marker_label_is_configurable_and_both_labels_read(monkeypatch):
+    """`# JIRA: KEY (hash: ...)` ties a scenario to its test case. Another
+    tracker sets tracker.marker_label; markers already written with JIRA are
+    still read, so a suite keeps its markers when the label changes."""
+    import integrations.tracker as tr
+    monkeypatch.setattr(tr, "marker_label", lambda: "CASE")
+    pattern = re.compile(rf"#\s*{tr.marker_label_pattern()}:\s*(\S+)")
+    assert pattern.search("# CASE: AB-1").group(1) == "AB-1"
+    assert pattern.search("# JIRA: AB-2").group(1) == "AB-2"
+    assert not pattern.search("# TODO: AB-3")
+    monkeypatch.undo()
+    assert tr.marker_label() == "JIRA"                   # the shipped config: unchanged

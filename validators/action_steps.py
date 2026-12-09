@@ -177,7 +177,8 @@ _ERROR = re.compile(r"^(Action step error|Step fidelity error) in '([^']+)': the
                     r"`(Given|When|Then) (.+?)`(?: says| - (.+?)\. Its code acts on)")
 # The tracker's issue-key shape (tracker.key_pattern), read once at import.
 from integrations.tracker import key_pattern as _key_pattern
-_MARKER_KEY = re.compile(rf"#\s*JIRA:\s*({_key_pattern()})")
+from integrations.tracker import marker_label_pattern as _marker_label_pattern
+_MARKER_KEY = re.compile(rf"#\s*{_marker_label_pattern()}:\s*({_key_pattern()})")
 _SCENARIO = re.compile(r"^\s*(Scenario Outline|Scenario Template|Scenario|Example)\s*:")
 _BACKGROUND = re.compile(r"^\s*Background\s*:")
 _PREAMBLE = re.compile(r"^\s*(@|#)")

@@ -50,7 +50,7 @@ def test_a_feature_repair_is_shown_the_file_and_told_to_keep_its_markers():
                              validator_feedback=["Step coverage error in 'tests/step_defs/test_help.py': x"])
     prompt = seen["prompt"]
     assert "Your previous attempt" in prompt and "# JIRA: AB-2 (hash: 1234abcd)" in prompt
-    assert "`# JIRA:` marker line" in prompt
+    assert "test case marker line (`# JIRA: <KEY> ...`" in prompt
 
 
 def test_the_repair_prompt_uses_the_rule_for_every_file_type():

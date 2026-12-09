@@ -190,7 +190,7 @@ class FilePlan(BaseModel):
     purpose: str = Field(..., description="One-sentence justification for this file")
     related_test_cases: list[str] = Field(
         default_factory=list,
-        description="Jira test case keys this file addresses (e.g., ['PROJ-7', 'PROJ-9'])"
+        description="Test case keys (the tracker's) this file addresses (e.g., ['PROJ-7', 'PROJ-9'])"
     )
 
 
@@ -384,7 +384,7 @@ class TestResult(BaseModel):
 
     Note: this schema is NOT used as LLM structured output. It's a plain
     data model for Python code that parses JUnit XML. The LLM only sees
-    the aggregated RunReport and produces JiraCommentDraft.
+    the aggregated RunReport and produces StoryCommentDraft.
     """
     name: str = Field(..., description="Test method name (e.g., 'test_successful_login')")
     classname: str = Field(..., description="Module path (e.g., 'tests.step_defs.test_login')")
@@ -435,7 +435,7 @@ class RunReport(BaseModel):
     commit_sha: Optional[str] = Field(default=None, description="Commit SHA that was tested")
 
 
-class JiraCommentDraft(BaseModel):
+class StoryCommentDraft(BaseModel):
     """The LLM's output: a Jira comment ready to post.
 
     Why a structured output (not raw text):
@@ -451,7 +451,7 @@ class JiraCommentDraft(BaseModel):
     )
     body_markdown: str = Field(
         ...,
-        description="The full comment to post on the Jira story, in Markdown. "
+        description="The full comment to post on the story in the issue tracker, in Markdown. "
                     "Should include: pass/fail summary, link to PR, link to test report, "
                     "and (if any) brief notes on what failed."
     )
@@ -480,6 +480,10 @@ class ReviewFixDecision(BaseModel):
     reason: str = Field(
         ...,
         description="One sentence for the reviewer: what will change, or why nothing will")
+
+
+# Its former name, kept for older imports.
+JiraCommentDraft = StoryCommentDraft
 
 
 class ReviewFixPlan(BaseModel):

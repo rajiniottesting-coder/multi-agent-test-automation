@@ -21,6 +21,6 @@ live in .env / CI secrets as APP_USER_<ROLE> and APP_PASSWORD - never here.>
 <Rules a test writer would otherwise get wrong: redirects, confirmation
 dialogs, data the site resets, pages that need a login.>
 
-<!-- More modules: prompts/app_context/<component>.md, one per Jira Component
+<!-- More modules: prompts/app_context/<component>.md, one per tracker Component
      (config/config.yaml components:). Agent 1 and Agent 2 read core.md always
      and a module when the story carries its Component. -->
