@@ -419,6 +419,20 @@ defects:
 usage_ledger:
   store: "auto"
 
+# ────────────────────────────────────────────────────────────
+# Model prices (P1-14), USD per 1M tokens, by the model that ANSWERED a call
+# (as the provider names it; a name it starts with matches too). A model not
+# listed is priced at the run's pair, LLM_PRICE_INPUT_PER_1M /
+# LLM_PRICE_OUTPUT_PER_1M. List the light model and the fallback model at your
+# gateway's rates, so their calls - Agents 1 and 5, a fallback answer - are not
+# priced as the main model's.
+#   models:
+#     claude-opus-4-8: {input_per_1m: 5.00, output_per_1m: 25.00}
+#     claude-sonnet-5: {input_per_1m: <your gateway's rate>, output_per_1m: <...>}
+# ────────────────────────────────────────────────────────────
+pricing:
+  models: {}
+
 # Model spend budgets (F-24, core/spend_budget.py). Checked before EVERY model
 # call; over a limit the call is not made and the stop says why. Values grow
 # with the repository and the stories - raise them here, nowhere else.
