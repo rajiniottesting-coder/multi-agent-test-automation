@@ -48,6 +48,14 @@ class TodoPage(BasePage):
         """Delete the todo that reads `text` (its button shows on hover)."""
         self.click_in_row(self.sel("todo_items"), text, self.sel("todo_delete_buttons"))
 
+    def show_active_todos(self) -> None:
+        """Switch the list to the Active filter (not-done todos only)."""
+        self.click(self.sel("filter_active"))
+
+    def show_all_todos(self) -> None:
+        """Switch the list to the All filter (every todo, any status)."""
+        self.click(self.sel("filter_all"))
+
     def show_completed_todos(self) -> None:
         """Switch the list to the Completed filter."""
         self.click(self.sel("filter_completed"))
@@ -101,3 +109,12 @@ class TodoPage(BasePage):
         """
         self.wait_for_any(self.sel("todo_items"), present=False)
         return True
+
+    def wait_for_no_todos_listed(self) -> None:
+        """Wait until the list shows no todos. WAITS for the rows to go.
+
+        Under the Active filter with every todo completed, the subset is empty
+        even though completed todos still exist on the All view, so the rows
+        currently matched by the filter go away.
+        """
+        self.wait_for_any(self.sel("todo_items"), present=False)
