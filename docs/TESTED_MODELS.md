@@ -22,6 +22,13 @@ A model is **tested** for an agent when every replay of that agent holds.
 
 | Model | Agent 1 (test cases) | Agent 2 (code) | Agent 3 (review) | Run | Date |
 |---|---|---|---|---|---|
+| `claude-opus-4-8` | ✅ 3 of 3 (SCRUM-200, SCRUM-202, SCRUM-408) | not replayed | ✅ 2 of 2 (#540, #435) | 48252105045 | 9 Dec 2026 |
+| `claude-sonnet-5` | ✅ 3 of 3 (SCRUM-200, SCRUM-202, SCRUM-408) | not replayed | ❌ 1 of 2 - #540: output cut at the 8,192-token cap (`OutputTruncatedError`); #435 ✅ | 48252115258 | 9 Dec 2026 |
 
 The rows are added by the evidence pull request of the run that tested them;
 none is written without a run.
+
+So `claude-sonnet-5` is tested for Agent 1 (and is the light model Agents 1
+and 5 use); Agent 3 stays on `claude-opus-4-8` until a replay of #540 holds
+on it - with a higher `max_output_tokens` for the reviewer, say. Agent 2 has
+not been replayed on either model: its replays (`agents: agent2`) are the next run.
