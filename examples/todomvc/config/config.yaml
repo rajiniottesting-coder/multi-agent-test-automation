@@ -492,8 +492,11 @@ app_under_test:
   reserved_paths:
     - "features/manage_todos.feature"
     - "tests/step_defs/test_manage_todos.py"
-    - "pages/todo_page.py"
     - "pages/base_page.py"
+    # Not pages/todo_page.py: the application is ONE page, so every story
+    # needs a method on that page object. It stays the reference Agent 2
+    # imitates, and as a committed page object it is extendable - methods
+    # added, none removed or changed (auto_extend_page_objects).
 
   # Existing files Agent 2 MAY extend (new methods, never removed ones).
   extendable_paths: []
