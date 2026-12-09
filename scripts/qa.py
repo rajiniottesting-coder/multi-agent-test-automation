@@ -1,0 +1,95 @@
+"""One command for every agent and tool, for any CI system or a terminal (P1-9).
+
+    python -m scripts.qa <command> [its own arguments]
+    python -m scripts.qa agent1 --scan
+    python -m scripts.qa agent2 --story PROJ-5 --dry-run
+    python -m scripts.qa version
+
+Each command runs the same module a GitHub workflow runs (`python -m
+agents.agent1_analyst ...`), with the same arguments, the same exit code and
+the same output - this is a name for it, not a second implementation. So the
+agents run the same way from a terminal, a GitHub Actions job, GitLab CI,
+Azure Pipelines, Jenkins or the container image (Dockerfile), wherever the
+framework is on PYTHONPATH and the project is the working directory
+(QA_PROJECT_ROOT, docs/UPGRADING.md).
+
+The scheduling, the triggers and the secrets stay with the CI system: its job
+sets the same environment variables a workflow sets (docs/GUIDE.md, the
+environment table) and runs the command.
+"""
+from __future__ import annotations
+
+import runpy
+import sys
+
+# command -> (module, what it does). Every module is the one its workflow runs.
+COMMANDS = {
+    "agent0": ("agents.agent0_impact", "Agent 0: impact of a change story, PR code-change and drift checks"),
+    "agent1": ("agents.agent1_analyst", "Agent 1: test cases from a story"),
+    "agent1-coverage": ("agents.agent1_coverage", "Agent 1: coverage map for existing test cases"),
+    "agent2": ("agents.agent2_coder", "Agent 2: code from approved test cases, as a pull request"),
+    "agent2-fix": ("agents.agent2_review_fix", "Agent 2: the fix a pull request's reviewer asked for"),
+    "agent3": ("agents.agent3_reviewer", "Agent 3: review a pull request (PR_NUMBER)"),
+    "agent5": ("agents.agent5_reporter", "Agent 5: report a test run's results to the story"),
+    "handoff": ("scripts.start_agent", "Start an agent's workflow while stories wait for it"),
+    "done": ("scripts.close_merged_story", "Move a merged story to Done"),
+    "onboard": ("scripts.onboarding_check", "Check a project is ready (config, layout, inventory, notes)"),
+    "sync": ("scripts.client_sync", "Copy the framework's runtime files into a project, or --check them"),
+    "inventory": ("scripts.generate_inventory", "Draft an inventory from the live application"),
+    "verify-inventory": ("scripts.check_inventory_staleness", "Check the inventory against the live application"),
+    "health": ("scripts.pipeline_health_check", "The pipeline health check"),
+    "safety": ("scripts.check_code_safety", "Refuse unsafe generated test code"),
+    "select-tests": ("scripts.select_tests", "The tests a pull request's changes need"),
+}
+
+
+def _usage() -> str:
+    width = max(map(len, COMMANDS))
+    rows = "\n".join(f"  {name.ljust(width)}  {what}" for name, (_, what) in COMMANDS.items())
+    return ("usage: python -m scripts.qa <command> [arguments]\n\n"
+            f"commands:\n{rows}\n  {'test'.ljust(width)}  The project's browser tests (pytest tests/step_defs ...)\n"
+            f"  {'version'.ljust(width)}  The framework's version and the project it runs on\n\n"
+            "Each command takes its module's own arguments: python -m scripts.qa <command> --help")
+
+
+def version_lines() -> list:
+    from config.paths import FRAMEWORK_ROOT, PROJECT_PATH_IN_REPO, PROJECT_ROOT
+    from core.version import __version__
+    return [f"qa-agents-framework {__version__}",
+            f"framework: {FRAMEWORK_ROOT}",
+            f"project:   {PROJECT_ROOT}" + (f" ({PROJECT_PATH_IN_REPO} in its repository)"
+                                            if PROJECT_PATH_IN_REPO else "")]
+
+
+def main(argv=None) -> int:
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if not argv or argv[0] in ("-h", "--help", "help"):
+        print(_usage())
+        return 0 if argv else 2
+    command, rest = argv[0], argv[1:]
+    if command in ("version", "--version"):
+        print("\n".join(version_lines()))
+        return 0
+    if command == "test":
+        import pytest
+        return int(pytest.main(rest or ["tests/step_defs"]))
+    if command not in COMMANDS:
+        print(f"unknown command {command!r}\n\n{_usage()}", file=sys.stderr)
+        return 2
+    module = COMMANDS[command][0]
+    sys.argv = [module, *rest]
+    try:
+        runpy.run_module(module, run_name="__main__", alter_sys=True)
+    except SystemExit as e:
+        code = e.code
+        if code is None:
+            return 0
+        if isinstance(code, int):
+            return code
+        print(code, file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
