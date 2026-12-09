@@ -605,6 +605,13 @@ def _summary_step() -> dict:
     return _step("Write test summary")
 
 
+def _summary_source() -> str:
+    """The summary's logic: scripts/run_summary.py, which the step runs."""
+    assert _summary_step()["run"].strip() == "python3 -m scripts.run_summary"
+    return (Path(__file__).resolve().parents[2] / "scripts" / "run_summary.py").read_text(
+        encoding="utf-8")
+
+
 def test_summary_receives_the_detector_verdict():
     """It cannot explain what it was never told."""
     env = _summary_step().get("env") or {}
@@ -615,7 +622,7 @@ def test_summary_receives_the_detector_verdict():
 def test_summary_distinguishes_the_three_cases():
     """Skipped-by-design, detector-failed and no-verdict are different events
     and must not be conflated - the first is routine, the other two are not."""
-    run = str(_summary_step().get("run"))
+    run = _summary_source()
     assert "App E2E not run" in run, "no note for a legitimately skipped E2E"
     assert "change detector failed" in run, "no note for a crashed detector"
     assert "produced no verdict" in run, "no note for a missing verdict"
@@ -623,7 +630,7 @@ def test_summary_distinguishes_the_three_cases():
 
 def test_summary_names_the_files_that_trigger_the_browser():
     """A reader who sees 'E2E not run' should not have to hunt for the rule."""
-    run = str(_summary_step().get("run"))
+    run = _summary_source()
     for f in ("app_inventory/", "config/config.yaml", "pages/base_page.py", "conftest.py"):
         assert f in run, f"the skip note should name {f}"
 
@@ -631,7 +638,7 @@ def test_summary_names_the_files_that_trigger_the_browser():
 def test_the_note_is_push_only():
     """On a pull request and a manual dispatch the E2E always runs, so a note
     would be noise."""
-    run = str(_summary_step().get("run"))
+    run = _summary_source()
     assert 'event == "push"' in run
 
 # ─────────────────────────────────────────────────────────────────────────
@@ -867,12 +874,11 @@ def _run_summary(tmp_path, **env_extra) -> str:
     import os
     import subprocess
     import sys
-    import textwrap
-    m = re.search(r"<<\s*'PYEOF'\n(.*?)\n\s*PYEOF", str(_summary_step()["run"]), re.S)
+    _summary_source()
     out = tmp_path / "summary.md"
     env = {**os.environ, "GITHUB_STEP_SUMMARY": str(out),
            "SUMMARY_REPORTS": f"{tmp_path / 'none.xml'}|App Tests (E2E)", **env_extra}
-    subprocess.run([sys.executable, "-c", textwrap.dedent(m.group(1))],
+    subprocess.run([sys.executable, "-m", "scripts.run_summary"],
                    cwd=Path(__file__).resolve().parents[2], env=env, check=True,
                    capture_output=True)
     return out.read_text(encoding="utf-8")

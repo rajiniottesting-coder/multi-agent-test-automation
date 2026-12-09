@@ -14,7 +14,6 @@ read from the failure text only - never from a captured log, which may hold a
 retried page load that succeeded beside a real failure.
 """
 import os
-import re
 import subprocess
 import sys
 import xml.etree.ElementTree as ET
@@ -141,21 +140,21 @@ def test_a_passed_case_with_a_stray_mark_is_not_an_outage():
 
 # ── the run summary (the real inline script from the workflow) ───────────
 
-def _summary_script() -> str:
+def _summary_command() -> list:
+    """What the workflow's summary step runs (scripts/run_summary.py)."""
     import yaml
     wf = yaml.safe_load((ROOT / ".github/workflows/agent4_runner.yml").read_text(encoding="utf-8"))
     step = next(s for s in wf["jobs"]["test"]["steps"]
                 if "Write test summary" in (s.get("name") or ""))
-    m = re.search(r"<<\s*'PYEOF'\n(.*?)\n\s*PYEOF", step["run"], re.S)
-    import textwrap
-    return textwrap.dedent(m.group(1))
+    assert step["run"].strip() == "python3 -m scripts.run_summary"
+    return [sys.executable, "-m", "scripts.run_summary"]
 
 
 def _summary(tmp_path, junit_path) -> str:
     out = tmp_path / "summary.md"
     env = {**os.environ, "GITHUB_STEP_SUMMARY": str(out),
            "SUMMARY_REPORTS": f"{junit_path}|App Tests (E2E)", "E2E_EVENT": "pull_request"}
-    subprocess.run([sys.executable, "-c", _summary_script()], cwd=ROOT, env=env, check=True,
+    subprocess.run(_summary_command(), cwd=ROOT, env=env, check=True,
                    capture_output=True)
     return out.read_text(encoding="utf-8")
 
