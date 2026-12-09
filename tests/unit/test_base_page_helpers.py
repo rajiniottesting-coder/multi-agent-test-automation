@@ -718,6 +718,9 @@ class _Row:
     def count(self):
         return 1            # one control in the row (see test_click_in_row_duplicate_control.py)
 
+    def is_visible(self):
+        return True         # shown without hovering the row (see the hover case there)
+
 
 class _Rows:
     """A repeating container; .filter(has_text=...) narrows it."""

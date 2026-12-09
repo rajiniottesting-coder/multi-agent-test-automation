@@ -73,3 +73,36 @@ def test_click_in_row_clicks_through_the_visible_member(monkeypatch):
     monkeypatch.setattr(page, "_default_timeout_ms", lambda: 1000, raising=False)
     page.click_in_row("<row family>", "Alpha", "<control>")
     assert clicked == ["shown"]
+
+
+def _row_page(monkeypatch, visible):
+    events = []
+    target = MagicMock()
+    target.count.return_value = 1
+    target.is_visible.return_value = visible
+    target.click.side_effect = lambda **k: events.append("click")
+    row = MagicMock()
+    row.count.return_value = 1
+    row.first.locator.return_value = target
+    row.first.hover.side_effect = lambda **k: events.append("hover row")
+    rows = MagicMock()
+    rows.filter.return_value = row
+    page = bp.BasePage.__new__(bp.BasePage)
+    monkeypatch.setattr(page, "_locator", lambda sel: rows, raising=False)
+    monkeypatch.setattr(page, "_default_timeout_ms", lambda: 1000, raising=False)
+    monkeypatch.setattr(page, "_wait_for_page_scripts", lambda: None, raising=False)
+    return page, events
+
+
+def test_a_control_shown_only_on_hover_is_clicked_after_hovering_its_row(monkeypatch):
+    """A list item's delete button is hidden until the pointer is on the row:
+    clicking it straight away waited for it and timed out."""
+    page, events = _row_page(monkeypatch, visible=False)
+    page.click_in_row("<rows>", "Alpha", "<delete>")
+    assert events == ["hover row", "click"]
+
+
+def test_a_visible_control_is_clicked_without_hovering(monkeypatch):
+    page, events = _row_page(monkeypatch, visible=True)
+    page.click_in_row("<rows>", "Alpha", "<delete>")
+    assert events == ["click"]
