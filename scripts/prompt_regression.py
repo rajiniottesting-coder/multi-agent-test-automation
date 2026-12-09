@@ -63,8 +63,27 @@ def agents_for(changed, triggers: dict) -> list:
             if any(p.startswith(tuple(triggers.get(a) or ())) for p in paths)]
 
 
-def _row(agent: str, item: str, ok: bool, detail: str) -> dict:
+def _row(agent: str, item: str, ok, detail: str) -> dict:
+    """ok: True (held), False (did not hold), None (not replayed: the model
+    provider or another service refused - nothing about the prompts)."""
     return {"agent": agent, "item": item, "ok": ok, "detail": detail}
+
+
+def _not_replayed(agent: str, item: str, e: BaseException):
+    """A row for a replay the model provider or a service stopped, or None
+    when the failure is the agent's own (then it did not hold). On 9 Dec 2026
+    a used-up model key (HTTP 402) was reported as "the prompts changed what
+    the agents do"."""
+    from core.scan_attempts import is_outage
+    from core.spend_budget import BudgetExceeded
+    if isinstance(e, BudgetExceeded):
+        why = ("the model provider refused the call (its key's credit or budget is used up)"
+               if getattr(e, "scope", "") == "provider" else f"a spend budget stopped it ({e})")
+    elif is_outage(e):
+        why = f"a service was unavailable ({type(e).__name__})"
+    else:
+        return None
+    return _row(agent, item, None, f"not replayed: {why}"[:400])
 
 
 def replay_agent1(key: str, s: dict, run=None) -> dict:
@@ -72,8 +91,11 @@ def replay_agent1(key: str, s: dict, run=None) -> dict:
         from agents.agent1_analyst import run
     try:
         result = run(key, dry_run=True, replay=True)
-    except Exception as e:                                         # noqa: BLE001
-        return _row("agent1", key, False, f"draft refused: {type(e).__name__}: {e}"[:400])
+    except BaseException as e:                                     # noqa: BLE001
+        if isinstance(e, (KeyboardInterrupt, SystemExit)):
+            raise
+        return _not_replayed("agent1", key, e) or _row(
+            "agent1", key, False, f"draft refused: {type(e).__name__}: {e}"[:400])
     status = result.get("status")
     n = int(result.get("test_cases_generated") or 0)
     lo, hi = int(s.get("agent1_min_cases") or 1), int(s.get("agent1_max_cases") or 7)
@@ -92,7 +114,12 @@ def replay_agent2(key: str, s: dict, run=None) -> dict:
         from agents.agent2_coder import run
     try:
         result = run(key, dry_run=True, is_regenerate=True)
-    except Exception as e:                                         # noqa: BLE001
+    except BaseException as e:                                     # noqa: BLE001
+        if isinstance(e, (KeyboardInterrupt, SystemExit)):
+            raise
+        refused = _not_replayed("agent2", key, e)
+        if refused:
+            return refused
         errors = getattr(e, "errors", None) or []
         more = f" - {errors[0]}" if errors else ""
         return _row("agent2", key, False, f"gate refused: {type(e).__name__}: {e}{more}"[:400])
@@ -111,8 +138,11 @@ def replay_agent3(pr: str, expected: str, s: dict, run=None) -> dict:
     expected = str(expected or "approve").strip().lower()
     try:
         result = run(int(pr), dry_run=True)
-    except Exception as e:                                         # noqa: BLE001
-        return _row("agent3", f"#{pr}", False, f"review failed: {type(e).__name__}: {e}"[:400])
+    except BaseException as e:                                     # noqa: BLE001
+        if isinstance(e, (KeyboardInterrupt, SystemExit)):
+            raise
+        return _not_replayed("agent3", f"#{pr}", e) or _row(
+            "agent3", f"#{pr}", False, f"review failed: {type(e).__name__}: {e}"[:400])
     verdict = result.get("verdict")
     blocked = verdict == "request_changes"
     ok = blocked if expected == "request_changes" else not blocked
@@ -154,14 +184,20 @@ def report(rows: list, agents) -> str:
         lines.append(f"Nothing replayed for {', '.join(agents) or 'no agent'} - no story or "
                      "pull request is configured for it (`prompt_regression` in config.yaml).")
         return "\n".join(lines) + "\n"
-    failed = [r for r in rows if not r["ok"]]
-    lines.append(f"{len(rows) - len(failed)} of {len(rows)} replay(s) hold."
+    failed = [r for r in rows if r["ok"] is False]
+    skipped = [r for r in rows if r["ok"] is None]
+    held = len(rows) - len(failed) - len(skipped)
+    lines.append(f"{held} of {len(rows)} replay(s) hold."
                  + (" **The prompts changed what the agents do - see the failures.**"
-                    if failed else ""))
+                    if failed else "")
+                 + (f" **{len(skipped)} could not be replayed - the model provider or a "
+                    "service refused; nothing is known about the prompts there. Re-run "
+                    "when it answers.**" if skipped else ""))
     lines += ["", "| Agent | Replayed | Result | Detail |", "|---|---|---|---|"]
     for r in rows:
         detail = str(r["detail"]).replace("|", "/").replace("\n", " ")
-        lines.append(f"| {r['agent']} | {r['item']} | {'✅' if r['ok'] else '❌'} | {detail} |")
+        mark = "✅" if r["ok"] else ("⚠️" if r["ok"] is None else "❌")
+        lines.append(f"| {r['agent']} | {r['item']} | {mark} | {detail} |")
     lines += ["", "_Replayed as dry runs: nothing was written to the tracker or the "
               "repository._"]
     return "\n".join(lines) + "\n"
@@ -202,6 +238,8 @@ def main(argv=None) -> int:
     if args.report:
         Path(args.report).parent.mkdir(parents=True, exist_ok=True)
         Path(args.report).write_text(text, encoding="utf-8")
+    if any(r["ok"] is None for r in rows):
+        _output("refused", "true")
     return 1 if any(not r["ok"] for r in rows) else 0
 
 
