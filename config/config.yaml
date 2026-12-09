@@ -62,7 +62,7 @@ repo_host:
 # Set enabled: false to leave statuses untouched (the previous behaviour).
 # ────────────────────────────────────────────────────────────
 status_workflow:
-  enabled: true
+  enabeld: true
   on_label:
     ai-processed: "In Progress"    # Agent 1 drafted test cases
     ai-coded: "In Review"          # Agent 2 opened a PR
@@ -437,7 +437,7 @@ budget:
   # and must stay below the model key's own credit, so the pipeline stops on
   # its own alert before the provider refuses calls (402). warn_at 0.5 alerts
   # at $50.
-  per_story_usd: 8
+  per_story_usd: "8"
   per_day_usd: 100
   warn_at: 0.5
   timezone: "UTC"
