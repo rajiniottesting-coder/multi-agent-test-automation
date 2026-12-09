@@ -39,6 +39,11 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 # Environment
 # ---------------------------------------------------------------------------
+def _framework() -> str:
+    from core.version import stamp
+    return stamp().replace("qa-agents-framework ", "")
+
+
 def _environment_lines(config: dict, project_root: Path) -> list:
     """The facts worth knowing when reading a result months later.
 
@@ -83,6 +88,7 @@ def _environment_lines(config: dict, project_root: Path) -> list:
         ("Python", platform.python_version()),
         ("Platform", f"{platform.system()} {platform.release()}"),
         ("Run.Type", "CI" if os.getenv("CI") else "local"),
+        ("Framework", _framework()),                   # P2-19: the code that ran
     ]
     return [f"{key}={value}" for key, value in pairs if str(value) != ""]
 

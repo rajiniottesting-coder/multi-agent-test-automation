@@ -810,6 +810,8 @@ def main(argv=None) -> int:
     from config.paths import ENV_FILE       # the project's .env (QA_PROJECT_ROOT)
     load_dotenv(ENV_FILE)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
+    from core.version import announce
+    announce("Agent 2 (review fix)")                 # P2-19: the version this run is
     ap = argparse.ArgumentParser(prog="python -m agents.agent2_review_fix",
                                  description="Agent 2 - fix what a pull request's reviewer asked for")
     ap.add_argument("--pr", type=int, required=True, help="pull request number")

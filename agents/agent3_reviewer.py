@@ -1411,6 +1411,8 @@ def run(pr_number: int, dry_run: bool = False) -> dict:
 # CLI
 # ─────────────────────────────────────────────────────────────
 def main():
+    from core.version import announce
+    announce("Agent 3 (Reviewer)")                 # P2-19: the version this run is
     parser = argparse.ArgumentParser(description="Agent 3 (Reviewer): AI code review on a PR",
         epilog=("example:\n  --pr 42"),
         formatter_class=argparse.RawDescriptionHelpFormatter)

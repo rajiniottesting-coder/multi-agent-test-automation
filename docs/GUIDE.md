@@ -2786,6 +2786,27 @@ DOM at the moment of failure.
 
 ## Troubleshooting
 
+### Asking for help: the version and a support bundle (P2-19)
+
+Every run says which code it was: each agent's first log line and its job
+summary read `qa-agents-framework <version> (<commit>) - Agent <n>`; the Allure
+report's environment shows `Framework`; each cost record in the usage ledger
+keeps `version`. `python -m scripts.qa version` says the same for a checkout.
+
+To report a problem, open an issue with the **Problem report** form (it asks
+for the version, the run and the part) and attach a support bundle:
+
+```bash
+python -m scripts.support_bundle --run <run id>     # GITHUB_TOKEN, GITHUB_REPO set
+```
+
+It writes one zip: the version and package versions, which settings are set
+(by name only), config.yaml and its schema check, the run's details and each
+job's log - every one redacted (credential values, login values, token- and
+key-shaped strings, email addresses, credential headers, signed URLs). Read it
+before you share it: an application's own data in a log is not a secret.
+Without `--run` it holds this installation only.
+
 ### `MissingEnvVarError: Missing required environment variable(s): ...`
 
 You forgot to fill in `.env` (or in CI, set the secret). Fix by copying `.env.example` to `.env` and filling in real values. The error message lists every missing name at once — fix all of them in one go.
