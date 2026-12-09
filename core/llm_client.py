@@ -321,11 +321,49 @@ class PromptTooLargeError(RuntimeError):
 # the lifetime of the process (= one agent run in CI), giving real
 # per-story cost numbers in the Actions logs instead of estimates.
 #
-# Pricing is configured via two OPTIONAL env vars (USD per 1M tokens):
-#     LLM_PRICE_INPUT_PER_1M   e.g. "3.00"
-#     LLM_PRICE_OUTPUT_PER_1M  e.g. "15.00"
-# When unset, token counts are still logged; cost shows as "n/a".
+# Pricing (USD per 1M tokens), per model (P1-14):
+#   pricing.models in config.yaml - {<model>: {input_per_1m, output_per_1m}},
+#       matched exactly, else by the longest name the answering model starts
+#       with (a gateway may answer "claude-opus-4-8-20260101");
+#   else the run's pair, LLM_PRICE_INPUT_PER_1M / LLM_PRICE_OUTPUT_PER_1M.
+# Each call is priced at the model that ANSWERED it, so a call the fallback
+# model answered is no longer priced as the main model's (L60). With neither,
+# token counts are still logged; cost shows as "n/a".
 # ─────────────────────────────────────────────────────────────
+
+def model_prices(model: "str | None") -> tuple:
+    """(input, output) USD per 1M tokens for `model`, or (None, None)."""
+    if model:
+        try:
+            from core import yaml_io
+            from config.paths import CONFIG_YAML
+            table = (((yaml_io.load_file(CONFIG_YAML) or {}).get("pricing") or {})
+                     .get("models") or {})
+        except Exception:                                          # noqa: BLE001
+            table = {}
+        name = str(model)
+        match = table.get(name)
+        if match is None:
+            prefixes = [k for k in table if name.startswith(str(k))]
+            match = table[max(prefixes, key=len)] if prefixes else None
+        if isinstance(match, dict):
+            try:
+                return float(match["input_per_1m"]), float(match["output_per_1m"])
+            except (KeyError, TypeError, ValueError):
+                logger.warning("pricing.models.%s needs numeric input_per_1m and "
+                               "output_per_1m - priced at the run's pair instead", name)
+    try:
+        p_in = os.getenv("LLM_PRICE_INPUT_PER_1M")
+        p_out = os.getenv("LLM_PRICE_OUTPUT_PER_1M")
+        if p_in and p_out:
+            return float(p_in), float(p_out)
+    except ValueError:
+        logger.warning(
+            "LLM_PRICE_INPUT_PER_1M / LLM_PRICE_OUTPUT_PER_1M are set but "
+            "not numeric — cost will show as n/a."
+        )
+    return None, None
+
 
 class _UsageTracker:
     """Accumulates token usage across all LLM calls in this process.
@@ -343,6 +381,9 @@ class _UsageTracker:
         self.cache_write_tokens = 0   # part of input_tokens, billed dearer
         self.cache_writes = []        # sizes, to spot a prefix written twice
         self.calls_without_usage = 0  # endpoint didn't report usage
+        # Tokens by the model that answered: [input, output, cache_read,
+        # cache_write]. Each model is priced at its own rate (model_prices).
+        self.by_model: dict = {}
 
     # A cached prefix is re-SENT on every call, so the input token COUNT never
     # falls - only the price does. Providers bill a cache read at roughly a
@@ -359,9 +400,14 @@ class _UsageTracker:
     CACHE_WRITE_RATE = 1.25
 
     def add(self, input_tokens: int, output_tokens: int,
-            cache_read_tokens: int = 0, cache_write_tokens: int = 0) -> None:
+            cache_read_tokens: int = 0, cache_write_tokens: int = 0,
+            model: "str | None" = None) -> None:
         if self.lifetime is not None:
-            self.lifetime.add(input_tokens, output_tokens, cache_read_tokens, cache_write_tokens)
+            self.lifetime.add(input_tokens, output_tokens, cache_read_tokens,
+                              cache_write_tokens, model=model)
+        bucket = self.by_model.setdefault(model, [0, 0, 0, 0])
+        for i, n in enumerate((input_tokens, output_tokens, cache_read_tokens, cache_write_tokens)):
+            bucket[i] += n
         self.calls += 1
         self.input_tokens += input_tokens
         self.output_tokens += output_tokens
@@ -409,44 +455,49 @@ class _UsageTracker:
         self.cache_write_tokens = 0
         self.cache_writes = []
         self.calls_without_usage = 0
+        self.by_model = {}
 
     @staticmethod
-    def _prices() -> tuple:
-        """Return (price_in, price_out) in USD per 1M tokens, or (None, None)."""
-        try:
-            p_in = os.getenv("LLM_PRICE_INPUT_PER_1M")
-            p_out = os.getenv("LLM_PRICE_OUTPUT_PER_1M")
-            if p_in and p_out:
-                return float(p_in), float(p_out)
-        except ValueError:
-            logger.warning(
-                "LLM_PRICE_INPUT_PER_1M / LLM_PRICE_OUTPUT_PER_1M are set but "
-                "not numeric — cost will show as n/a."
-            )
-        return None, None
+    def _prices(model: "str | None" = None) -> tuple:
+        """(price_in, price_out) in USD per 1M tokens for `model`, or (None, None)."""
+        return model_prices(model)
+
+    def _buckets(self) -> list:
+        """(model, [input, output, read, write]) per answering model; one
+        unnamed bucket holding the totals when nothing was recorded by model."""
+        if self.by_model:
+            return list(self.by_model.items())
+        return [(None, [self.input_tokens, self.output_tokens,
+                        self.cache_read_tokens, self.cache_write_tokens])]
 
     def input_cost_usd(self):
-        """Input-side cost in USD, or None if pricing env vars are unset."""
-        p_in, _ = self._prices()
-        if p_in is None:
-            return None
-        # Cache reads AND writes are already counted inside input_tokens, so
-        # re-price them in place rather than adding a second term. Reads are
-        # cheaper, writes dearer; an ordinary token is neither.
-        read = min(self.cache_read_tokens, self.input_tokens)
-        write = min(self.cache_write_tokens, self.input_tokens - read)
-        plain = self.input_tokens - read - write
-        billable = (plain
-                    + read * self.CACHE_READ_RATE
-                    + write * self.CACHE_WRITE_RATE)
-        return (billable / 1_000_000) * p_in
+        """Input-side cost in USD, or None if any answering model has no price."""
+        total = 0.0
+        for model, (inp, _out, read_n, write_n) in self._buckets():
+            p_in, _ = self._prices(model)
+            if p_in is None:
+                return None
+            # Cache reads AND writes are already counted inside the input
+            # tokens, so re-price them in place rather than adding a second
+            # term. Reads are cheaper, writes dearer; an ordinary token is neither.
+            read = min(read_n, inp)
+            write = min(write_n, inp - read)
+            plain = inp - read - write
+            billable = (plain
+                        + read * self.CACHE_READ_RATE
+                        + write * self.CACHE_WRITE_RATE)
+            total += (billable / 1_000_000) * p_in
+        return total
 
     def output_cost_usd(self):
-        """Output-side cost in USD, or None if pricing env vars are unset."""
-        _, p_out = self._prices()
-        if p_out is None:
-            return None
-        return (self.output_tokens / 1_000_000) * p_out
+        """Output-side cost in USD, or None if any answering model has no price."""
+        total = 0.0
+        for model, (_inp, out, _r, _w) in self._buckets():
+            _, p_out = self._prices(model)
+            if p_out is None:
+                return None
+            total += (out / 1_000_000) * p_out
+        return total
 
     def cost_usd(self):
         """Total estimated cost in USD, or None if pricing env vars are unset."""
@@ -701,6 +752,16 @@ def _cache_fields(response) -> tuple:
         return None, None
 
 
+def _answering_model(response) -> "str | None":
+    """The model that answered, as the provider reports it; None if unsaid."""
+    try:
+        meta = getattr(response, "response_metadata", None) or {}
+        name = meta.get("model_name") or meta.get("model")
+        return str(name) if name else None
+    except Exception:                                              # noqa: BLE001
+        return None
+
+
 def _record_usage(response, label: str, cache_requested: bool = False) -> None:
     """Extract usage from a LangChain response and log call + running totals.
 
@@ -720,7 +781,8 @@ def _record_usage(response, label: str, cache_requested: bool = False) -> None:
             return
         _created, _read = _cache_fields(response)
         _before = _tracker.repeated_write()
-        _tracker.add(int(inp), int(out), int(_read or 0), int(_created or 0))
+        _tracker.add(int(inp), int(out), int(_read or 0), int(_created or 0),
+                     model=_answering_model(response))
         if _tracker.repeated_write() > _before:
             logger.warning(
                 "LLM cache [%s]: this %s-token prefix has been WRITTEN before "
