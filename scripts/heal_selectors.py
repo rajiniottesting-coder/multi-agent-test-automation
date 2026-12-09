@@ -34,7 +34,7 @@ from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from dotenv import load_dotenv
-from config.paths import ENV_FILE       # the project's .env (QA_PROJECT_ROOT)
+from config.paths import ENV_FILE, PROMPTS_DIR   # the project's .env; the framework's prompt templates
 
 load_dotenv(ENV_FILE)
 
@@ -117,7 +117,7 @@ def heal(root, *, s: dict, run_url: str, dry_run: bool, host=None,
         for pr in host.list_closed_prs(s["heal_branch_prefix"]):
             if not pr.get("merged"):
                 rejected |= sh.proposed_changes(pr.get("body") or "")
-    template = (PROJECT_ROOT / "prompts" / "heal_selector.md").read_text(encoding="utf-8")
+    template = (PROMPTS_DIR / "heal_selector.md").read_text(encoding="utf-8")   # the framework's template
     stale_all: set = set()
     fixed: dict = {}
     declined: dict = {}       # (page, key): why a live element found for it was not used
