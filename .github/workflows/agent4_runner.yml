@@ -135,7 +135,13 @@ jobs:
   # ─────────────────────────────────────────────────────────────
   test:
     name: Run Tests
-    runs-on: ubuntu-latest
+    # The image the locked Playwright (requirements.lock) supports for every
+    # browser test_run.browsers may list. 9 Dec 2026, #639: ubuntu-latest
+    # became Ubuntu 26.04, where Playwright 1.48 installs Chromium and Firefox
+    # but not WebKit's OS packages ("libicu74 has no installation candidate",
+    # libvpx9, libx264-164), so WebKit could not start. Move with Playwright:
+    # raise both together (KNOWN_LIMITATIONS L70).
+    runs-on: ubuntu-24.04
     # 15 for the run itself + up to 15 waiting for earlier pull requests'
     # browser runs (the wait-for-turn step below) + up to 10 for retrying
     # failed tests once (at most MAX_RETRIED_TESTS of them, F-19).
