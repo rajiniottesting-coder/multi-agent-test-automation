@@ -42,7 +42,7 @@ WHAT (config.yaml `budget`, core/ops_settings.py)
     passed by what concurrent runs spend - bounded by one run each.
 
 WHEN IT APPLIES
-    In CI (GITHUB_ACTIONS=true) and never inside a pytest test, unless
+    In CI (core.ci_env.in_ci) and never inside a pytest test, unless
     PIPELINE_BUDGET=on (force, e.g. a local run) or =off (disable). Without
     pricing (LLM_PRICE_*_PER_1M) no cost is known: nothing is enforced, and the
     log says so once.
@@ -120,7 +120,8 @@ def active() -> bool:
         return False
     if forced in ("on", "1", "true", "yes"):
         return True
-    return os.getenv("GITHUB_ACTIONS") == "true" and "PYTEST_CURRENT_TEST" not in os.environ
+    from core import ci_env
+    return ci_env.in_ci() and "PYTEST_CURRENT_TEST" not in os.environ
 
 
 def _warn_once(key: str, message: str, *args) -> None:
@@ -259,10 +260,9 @@ def record_run() -> bool:
         tracker = _tracker()
         if tracker is None:
             return False
-        from core import llm_client, pipeline_health
+        from core import ci_env, llm_client, pipeline_health
         value = {"usd": round(delta, 6), "calls": llm_client.lifetime_calls(),
-                 "run": os.getenv("GITHUB_RUN_ID", ""), "workflow": os.getenv("GITHUB_WORKFLOW", ""),
-                 "job": os.getenv("GITHUB_JOB", "")}
+                 "run": ci_env.run_id(), "workflow": ci_env.workflow(), "job": ci_env.job()}
         if pipeline_health.record(tracker, SPEND_PREFIX,
                                   [day_of(_now()), int(round(delta * 1_000_000))], value):
             _state["recorded"] = spent

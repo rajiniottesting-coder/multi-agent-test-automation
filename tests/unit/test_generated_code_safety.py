@@ -297,6 +297,7 @@ def test_a_file_that_cannot_be_read_is_a_finding_not_a_traceback(tmp_path, monke
 
 
 def test_the_script_exits_1_on_a_finding_and_2_on_no_input(monkeypatch, capsys):
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")         # the GitHub Actions log format
     import scripts.check_code_safety as script
     monkeypatch.setattr(script, "check", lambda paths, root, allow=(): [
         ("pages/a_page.py", 2, "imports `socket`")])

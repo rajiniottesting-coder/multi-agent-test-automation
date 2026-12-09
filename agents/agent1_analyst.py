@@ -53,7 +53,7 @@ from core.board_status import move_card_for_label
 from core.llm_client import LLMClient
 from core.schemas import TestCaseList
 from config import (
-    REQUIRED_JIRA_ENV_VARS,
+    tracker_env_vars,
     REQUIRED_LLM_ENV_VARS,
     validate_required_env,
 )
@@ -736,7 +736,7 @@ def main():
             parser.error(str(e))
 
     # Fast-fail on missing config
-    validate_required_env(REQUIRED_JIRA_ENV_VARS + REQUIRED_LLM_ENV_VARS)
+    validate_required_env(tracker_env_vars() + REQUIRED_LLM_ENV_VARS)
 
     clean = True
     from core.spend_budget import BudgetExceeded

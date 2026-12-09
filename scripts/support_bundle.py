@@ -44,6 +44,16 @@ from config.paths import CONFIG_YAML
 # Settings worth naming (set or not) - names only.
 SETTING_PREFIXES = ("JIRA_", "OPENAI_", "LLM_", "GH_", "GITHUB_REPO", "APP_USER_",
                     "APP_PASSWORD", "QA_", "BASE_URL", "PIPELINE_BUDGET", "PLAYWRIGHT_")
+
+
+def setting_prefixes() -> tuple:
+    """SETTING_PREFIXES and every variable the configured tracker and
+    repository-host adapters declare - another tool's names are listed too."""
+    try:
+        from config import host_env_vars, tracker_env_vars
+        return SETTING_PREFIXES + tuple(tracker_env_vars()) + tuple(host_env_vars())
+    except Exception:                                              # noqa: BLE001
+        return SETTING_PREFIXES
 PACKAGES = ("playwright", "pytest", "pytest-bdd", "pytest-xdist", "langchain-openai",
             "pydantic", "jira", "PyGithub", "requests")
 _SAFE_NAME = re.compile(r"[^A-Za-z0-9._-]+")
@@ -81,7 +91,7 @@ def version_text() -> str:
 
 
 def environment_text(environ=os.environ) -> str:
-    names = sorted(n for n in environ if n.startswith(SETTING_PREFIXES))
+    names = sorted(n for n in environ if n.startswith(setting_prefixes()))
     body = "\n".join(f"{n}: set" if (environ.get(n) or "").strip() else f"{n}: empty"
                      for n in names)
     return ("Settings in the environment, by name only (no value is ever written):\n"

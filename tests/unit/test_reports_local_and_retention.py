@@ -210,11 +210,18 @@ def test_a_failed_download_leaves_the_folder(tmp_path, monkeypatch, capsys):
 
 
 def test_the_repository_comes_from_the_environment_or_origin(monkeypatch):
+    """Through the host's dependency-free module (integrations/github_rest.py):
+    GITHUB_REPO, else the CI run's repository, else origin."""
+    from integrations import github_rest
     from scripts import pull_reports as pr
     monkeypatch.setenv("GITHUB_REPO", "own/er")
     assert pr.repo_name() == "own/er"
     monkeypatch.delenv("GITHUB_REPO")
-    monkeypatch.setattr(pr.subprocess, "run", lambda *a, **k: SimpleNamespace(
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    monkeypatch.setenv("GITHUB_REPOSITORY", "ci/run")
+    assert pr.repo_name() == "ci/run"
+    monkeypatch.delenv("GITHUB_ACTIONS")
+    monkeypatch.setattr(github_rest.subprocess, "run", lambda *a, **k: SimpleNamespace(
         stdout="git@github.com:team/tests.git\n"))
     assert pr.repo_name() == "team/tests"
 

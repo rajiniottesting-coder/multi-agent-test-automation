@@ -20,23 +20,21 @@ def stamp() -> str:
     it once (announce), the usage ledger keeps it with each cost record, the
     Allure environment shows it, and the support bundle starts with it - so a
     report can always be matched to the code that made it."""
-    import os
-    sha = (os.getenv("GITHUB_SHA") or "")[:7]
+    from core import ci_env
+    sha = ci_env.commit_sha()[:7]
     return f"qa-agents-framework {__version__}" + (f" ({sha})" if sha else "")
 
 
 def announce(what: str) -> str:
-    """Log the stamp for this run and, in GitHub Actions, add it to the job's
-    summary. Never raises; returns the line."""
+    """Log the stamp for this run and, in CI, add it to the job's summary
+    (core.ci_env). Never raises; returns the line."""
     import logging
-    import os
+
+    from core import ci_env
     line = f"{stamp()} - {what}"
     logging.getLogger("qa-agents-framework").info(line)
-    path = os.getenv("GITHUB_STEP_SUMMARY")
-    if path:
-        try:
-            with open(path, "a", encoding="utf-8") as fh:
-                fh.write(f"<sub>{line}</sub>\n\n")
-        except OSError:
-            pass
+    try:
+        ci_env.add_summary(f"<sub>{line}</sub>\n")
+    except Exception:                                              # noqa: BLE001
+        pass
     return line

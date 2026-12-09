@@ -33,6 +33,7 @@ import logging
 import os
 import re
 import sys
+from core import ci_env
 
 # Started with `python -m core.test_run` (Agent 4's workflow), a module that
 # imports core.test_run by name must get this module, not a second copy (see
@@ -171,13 +172,14 @@ def credentials(role: str, config=None) -> tuple:
 
 
 def main(argv=None) -> int:
-    """Print the settings as KEY=VALUE lines (Agent 4's workflow writes them to
-    GITHUB_OUTPUT): workers, browsers (space separated), takes_turns, qa_env."""
+    """Print the settings as KEY=VALUE lines (the pipeline makes them step
+    outputs - GITHUB_OUTPUT on GitHub Actions): workers, browsers (space
+    separated), takes_turns, test_data, qa_env."""
     s = settings()
     try:
         name, _ = environment()
     except ValueError as exc:
-        print(f"::error::{exc}")
+        ci_env.annotate("error", f"{exc}")
         return 2
     print(f"workers={s['workers']}")
     print(f"browsers={' '.join(s['browsers'])}")

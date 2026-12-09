@@ -689,10 +689,12 @@ def defect_fields(tracker, test: str, traced: dict, features_dir: Path, s: dict)
             except Exception:                                      # noqa: BLE001
                 base = ""
         browser = test_browser(test)
-        runner = os.getenv("RUNNER_OS") or os.getenv("OS") or ""
+        from core import ci_env
+        runner = ci_env.runner_os() if ci_env.in_ci() else (os.getenv("OS") or "")
         out["environment"] = "; ".join(x for x in (base, f"browser {browser}",
                                                     f"runner {runner}" if runner else "") if x)
-        out["commit"] = (os.getenv("GITHUB_SHA") or "")[:12] or None
+        from core import ci_env
+        out["commit"] = ci_env.commit_sha()[:12] or None
     return out
 
 

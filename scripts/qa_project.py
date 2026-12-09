@@ -10,7 +10,8 @@ config/config.yaml. A workflow run is for one of them:
   in one project folder; any other pull request is the root project's (a
   framework change, or this repository's own tests).
 
-The answer goes to $GITHUB_ENV for the job's later steps: QA_DIR (the folder
+The answer goes to the job's later steps (core.ci_env.export_env - $GITHUB_ENV
+on GitHub Actions): QA_DIR (the folder
 the agents and the tests run in, "." for the root), and for a folder also
 QA_PROJECT_ROOT, QA_PROJECT_PATH and PYTHONPATH (config/paths.py), and
 `reports/` at the root becomes a link to the project's, so every step that
@@ -19,19 +20,22 @@ nothing changes. Standard library only: it runs before the dependencies are
 installed.
 
     python3 scripts/qa_project.py --project examples/todomvc
-    python3 scripts/qa_project.py --pr 123            # GITHUB_TOKEN, GITHUB_REPOSITORY
+    python3 scripts/qa_project.py --pr 123            # the host's credentials (GITHUB_TOKEN)
 """
 from __future__ import annotations
 
 import argparse
-import json
-import os
 import re
 import sys
-import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+# Run as `python3 scripts/qa_project.py` before the dependencies are installed:
+# only the standard library and the framework's own dependency-free modules.
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from core import ci_env                                          # noqa: E402
 _SAFE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_./-]*$")
 
 
@@ -69,19 +73,15 @@ def folder_of(files: list[str], folders: list[str]) -> str:
     return owners.pop() if len(owners) == 1 else ""
 
 
-def pr_files(pr: str, repo: str, token: str) -> list[str]:
-    files, page = [], 1
-    while True:
-        req = urllib.request.Request(
-            f"https://api.github.com/repos/{repo}/pulls/{pr}/files?per_page=100&page={page}",
-            headers={"Authorization": f"Bearer {token}",
-                     "Accept": "application/vnd.github+json"})
-        with urllib.request.urlopen(req, timeout=30) as resp:
-            batch = json.load(resp)
-        files += [f["filename"] for f in batch]
-        if len(batch) < 100:
-            return files
-        page += 1
+def pr_files(pr: str) -> list[str]:
+    """The pull request's changed files, from the repository host's
+    dependency-free module (integrations.repo_host.light())."""
+    from integrations.repo_host import configured_type, light
+    host = light()
+    if host is None or not hasattr(host, "pr_files"):
+        raise ValueError(f"the repository host {configured_type()!r} cannot list a pull "
+                         "request's files here - name the project instead")
+    return host.pr_files(pr)
 
 
 def environment(folder: str, workspace: Path) -> dict:
@@ -114,30 +114,26 @@ def main(argv=None) -> int:
     ap.add_argument("--project", default="", help="the project folder (blank: the root)")
     ap.add_argument("--pr", default="", help="a pull request: its changed files decide")
     args = ap.parse_args(argv)
-    workspace = Path(os.environ.get("GITHUB_WORKSPACE") or ROOT)
+    workspace = Path(ci_env.workspace() or ROOT)
     try:
         if args.project.strip():
             folder = check_folder(args.project, workspace)
             why = "named by the run's project input"
         elif args.pr.strip():
-            files = pr_files(args.pr, os.environ["GITHUB_REPOSITORY"], os.environ["GITHUB_TOKEN"])
+            files = pr_files(args.pr)
             folder = folder_of(files, project_folders(workspace))
             why = (f"all {len(files)} changed file(s) of #{args.pr} are in it" if folder
                    else f"#{args.pr}'s changes are not all in one project folder")
         else:
             folder, why = "", "no project named"
     except ValueError as e:
-        print(f"::error::{e}")
+        ci_env.annotate("error", f"{e}")
         return 1
     env = environment(folder, workspace)
     link_reports(folder, workspace)
-    for out_var, lines in (("GITHUB_ENV", [f"{k}={v}" for k, v in env.items()]),
-                           ("GITHUB_OUTPUT", [f"dir={env['QA_DIR']}", f"path={folder}"])):
-        target = os.environ.get(out_var)
-        if target:
-            with open(target, "a", encoding="utf-8") as fh:
-                fh.write("\n".join(lines) + "\n")
-    print(f"::notice::project: {folder or 'the root project'} ({why})")
+    ci_env.export_env(env)
+    ci_env.set_outputs({"dir": env["QA_DIR"], "path": folder})
+    ci_env.annotate("notice", f"project: {folder or 'the root project'} ({why})")
     return 0
 
 

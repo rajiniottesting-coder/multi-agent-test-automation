@@ -266,7 +266,7 @@ def run(tracker, llm_factory, story_key: str, marked=(), dry_run: bool = False,
 
 
 def main(argv=None) -> int:
-    from config import REQUIRED_JIRA_ENV_VARS, REQUIRED_LLM_ENV_VARS, validate_required_env
+    from config import REQUIRED_LLM_ENV_VARS, tracker_env_vars, validate_required_env
     from config.paths import FEATURES_DIR
     from core.app_context import AppContext
     from core.llm_client import LLMClient
@@ -293,7 +293,7 @@ def main(argv=None) -> int:
     keys = [k.strip() for item in args.story for k in item.split(",") if k.strip()]
     if not keys and not args.all:
         ap.error("give --story KEY or --all")
-    validate_required_env(REQUIRED_JIRA_ENV_VARS + REQUIRED_LLM_ENV_VARS)
+    validate_required_env(tracker_env_vars() + REQUIRED_LLM_ENV_VARS)
     s = settings()
     tracker = get_tracker()
     ctx = AppContext.load()
