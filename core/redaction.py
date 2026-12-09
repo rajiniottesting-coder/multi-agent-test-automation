@@ -47,8 +47,16 @@ SECRET_ENV = (
 )
 
 _TOKEN = re.compile(r"\b(?:sk|gh[pousr]|github_pat)[-_][A-Za-z0-9_.\-]{8,}")
-_PEM = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|\Z)",
-                  re.S)
+# A private key block, whole or cut off: BEGIN, then only what a key holds -
+# base64, line breaks (also written \\n), the headers' `:`, `,` and `-` - up to
+# its END line. A cut-off key ends at the first character no key holds (a
+# quote, a bracket, a full stop). 9 Dec 2026, Agent 3 on #630: a test's
+# cut-off key in the diff matched "to the end of the text" (`.*?...|\Z`), so
+# the prompt lost everything after it - the review rules and the answer format
+# - and the model continued the code instead of reviewing, three times.
+_PEM = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"
+                  r"(?:(?!-----END )[A-Za-z0-9+/=\s:,\\-])*"
+                  r"(?:-----END [A-Z ]*PRIVATE KEY-----)?")
 # The alias runs to the next space or closing punctuation; a sentence's
 # comma, bracket or full stop after it stays.
 _KEY_ALIAS = re.compile(r"\bKey=[^\s,;)\]'\"]*[^\s,;)\]'\".]")
