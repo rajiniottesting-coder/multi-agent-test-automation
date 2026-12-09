@@ -53,6 +53,25 @@ def test_a_private_key_whole_or_cut_off():
     assert redaction.redact(f"bad key: {pem} (decode)", env={}) == f"bad key: {M} (decode)"
     cut = "-----BEGIN PRIVATE KEY-----\nMIIEvQ" + "Z" * 100
     assert redaction.redact(f"error near {cut}", env={}) == f"error near {M}"
+    # an encrypted key's headers are inside the block
+    enc = ("-----BEGIN RSA PRIVATE KEY-----\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,"
+           "AB12\n\nMIIE" + "k" * 64 + "\n-----END RSA PRIVATE KEY-----")
+    assert redaction.redact(f"[{enc}]", env={}) == f"[{M}]"
+
+
+def test_a_cut_off_key_in_a_prompt_takes_only_itself():
+    """9 Dec 2026, Agent 3 on #630: a test file's cut-off key in the diff was
+    removed with everything after it - the review rules and the answer format
+    - and the model continued the code instead of reviewing (three runs)."""
+    source = ('    cut = "-----BEGIN PRIVATE KEY-----\\nMIIEvQ" + "Z" * 100\n'
+              '    assert redaction.redact(cut) == M\n```\n\n'
+              'REVIEW RULES: answer with the JSON object only.')
+    for clean in (redaction.secrets_removed(source, env={}), redaction.redact(source, env={})):
+        assert "REVIEW RULES: answer with the JSON object only." in clean
+        assert "MIIEvQ" not in clean and '+ "Z" * 100' in clean
+    # two keys: the first one's end is not looked for in the second
+    two = f'a = "{"-----BEGIN PRIVATE KEY-----"}\\nAAAA"\nkeep me\nb = "{"-----END PRIVATE KEY-----"}"'
+    assert "keep me" in redaction.secrets_removed(two, env={})
 
 
 def test_every_configured_secret_value_and_emails():
