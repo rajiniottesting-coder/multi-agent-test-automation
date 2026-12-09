@@ -550,7 +550,10 @@ def test_reports_workflow_publishes_only_new_results():
     steps = {st.get("name"): st for st in yaml.safe_load(wf)["jobs"]["publish"]["steps"]}
     # ...asked quietly (no error, no warning when Pages is a chosen "off")
     assert "repos/$GITHUB_REPOSITORY/pages" in steps["Is GitHub Pages on?"]["run"]
-    assert "Pages is not enabled" not in steps and "::" not in steps["Is GitHub Pages on?"]["run"]
+    check = steps["Is GitHub Pages on?"]["run"]
+    assert "Pages is not enabled" not in steps and "::warning::" not in check
+    # only "Not Found" is off; any other failure is asked again, then fails loudly
+    assert '*"HTTP 404"*)' in check and "::error::Could not ask GitHub" in check
     for name in ("Build the site", "Keep a copy of the pages on the store", "Save the results store"):
         assert "has_pages" not in steps[name]["if"], name
     for name in ("Configure Pages", "Upload the site", "Deploy to GitHub Pages"):
