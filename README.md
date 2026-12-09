@@ -60,7 +60,7 @@ The pipeline never merges its own code. Agents propose; people decide.
 |:-:|---|---|---|---|
 | 0️⃣ | **Impact Analyst** | Change story → the tests it affects, ranked, in an Impact Review; hand-over, context-update PR and reconcile (finish or undo); a notes-addition PR when any story's PR merges; PR code-change and nightly drift checks | `agents/agent0_impact.py` + `core/impact_*.py`, `core/context_update.py` | 2 to analyse (+1 per extra batch past 300 candidates); up to 2 for the context update; 1 for a merged story's notes addition; 0 on PR code-change and drift runs |
 | 1️⃣ | **Test Designer** | Story → Test Case issues carrying the story's Components, every acceptance criterion mapped to the test that verifies it; impact-aware mode revises approved tests | `agents/agent1_analyst.py`, `agents/agent1_impact.py` | 1 (+1 if a rule fails) |
-| 2️⃣ | **Coder** | Test cases → plan → code per file → validated PR; splices change-story scenarios; fixes what a PR's reviewer asks for | `agents/agent2_coder.py`, `agents/agent2_impact.py`, `agents/agent2_coverage.py`, `agents/agent2_reserved_methods.py`, `agents/agent2_review_fix.py` | 1 plan + 1 per file (+ repairs) + 2 audits after the gate (step fidelity, scenario coverage); a change story adds 1 per revised scenario and up to 1 per owner step file; a refusal for a method a reserved page object lacks: 1 light call drafting it; a review fix: 1 to decide + 1 per changed file |
+| 2️⃣ | **Coder** | Test cases → plan → code per file → validated PR; splices change-story scenarios; fixes what a PR's reviewer asks for | `agents/agent2_coder.py` + `agents/agent2/`, `agents/agent2_impact.py`, `agents/agent2_coverage.py`, `agents/agent2_reserved_methods.py`, `agents/agent2_review_fix.py` | 1 plan + 1 per file (+ repairs) + 2 audits after the gate (step fidelity, scenario coverage); a change story adds 1 per revised scenario and up to 1 per owner step file; a refusal for a method a reserved page object lacks: 1 light call drafting it; a review fix: 1 to decide + 1 per changed file |
 | 3️⃣ | **Reviewer** | AI code review of the PR's changed lines | `agents/agent3_reviewer.py` | 1 |
 | 4️⃣ | **Runner** | Unit suite, then pytest-bdd + Playwright on the PR; browser runs take turns across PRs, and a PR changing only prompts, docs or Markdown runs the unit suite only | `.github/workflows/agent4_runner.yml` | 0 |
 | 5️⃣ | **Reporter** | Results and cost to Jira; scores Agent 0 on change stories | `agents/agent5_reporter.py` | 1 |
@@ -237,6 +237,7 @@ multi-agent-test-automation/
 │   ├── agent1_analyst.py            # Test Designer: story → Test Case issues
 │   ├── agent1_impact.py             # Impact-aware mode: revise approved tests, snapshot first
 │   ├── agent2_coder.py              # Coder: plan → per-file generation → validate/repair → PR
+│   ├── agent2/                      # Agent 2's parts: features, feedback, context, scan
 │   ├── agent2_impact.py             # Change-story revise/retire splice in owners' files
 │   ├── agent2_coverage.py           # No approved test case dropped in silence (ai-incomplete)
 │   ├── agent2_review_fix.py         # Fixes what a PR's reviewer asks for (same branch, same gate)
