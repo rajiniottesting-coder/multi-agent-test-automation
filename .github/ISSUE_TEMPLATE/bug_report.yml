@@ -12,7 +12,7 @@ body:
     attributes:
       label: Framework version
       description: "`python -m scripts.qa version`, or the first line of an agent's log or job summary (`qa-agents-framework 1.0.0 (abc1234)`)"
-      placeholder: qa-agents-framework 1.0.0-rc.1 (4e52a16)
+      placeholder: qa-agents-framework 1.2.3 (abc1234)
     validations:
       required: true
   - type: input
