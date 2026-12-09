@@ -157,13 +157,24 @@ jobs:
         if: github.event_name == 'workflow_dispatch' || steps.record.outputs.recorded != '0'
         env:
           GH_TOKEN: ${{ github.token }}
+        # Only GitHub's "Not Found" (HTTP 404) means off. Any other failure - a
+        # rate limit, a 5xx - is asked once more, then fails the step: a
+        # hiccup must not quietly skip publishing (Agent 3 on #644).
         run: |
-          if gh api "repos/$GITHUB_REPOSITORY/pages" --silent 2>/dev/null; then
-            echo "on=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "on=false" >> "$GITHUB_OUTPUT"
-            echo "GitHub Pages is off for this repository: the pages are kept on the store branch (latest/) and not published."
-          fi
+          for attempt in 1 2; do
+            if err=$(gh api "repos/$GITHUB_REPOSITORY/pages" --silent 2>&1); then
+              echo "on=true" >> "$GITHUB_OUTPUT"; exit 0
+            fi
+            case "$err" in
+              *"HTTP 404"*)
+                echo "on=false" >> "$GITHUB_OUTPUT"
+                echo "GitHub Pages is off for this repository: the pages are kept on the store branch (latest/) and not published."
+                exit 0 ;;
+            esac
+            [ "$attempt" = 1 ] && sleep 15
+          done
+          echo "::error::Could not ask GitHub whether Pages is on: $err"
+          exit 1
 
       - name: Configure Pages
         id: pages
