@@ -613,6 +613,39 @@ class TestImportResolution:
         """).strip())
         assert validate_imports_resolvable([new_page, step_def], project_root) == []
 
+    def test_a_project_in_a_folder_imports_the_frameworks_modules(self, tmp_path: Path):
+        """A project in a folder (examples/<app>, 9 Dec 2026): Agent 2's step
+        definitions imported pytest, pytest_bdd and config.paths, which live
+        with the framework - its requirements.txt, its config package - and
+        the validator searched the project alone, failing two stories at the
+        gate (run 48206523367)."""
+        framework, project = tmp_path / "fw", tmp_path / "fw" / "examples" / "app"
+        (framework / "config").mkdir(parents=True)
+        (framework / "config" / "__init__.py").write_text("")
+        (framework / "config" / "paths.py").write_text("")
+        (framework / "requirements.txt").write_text("pytest==8.3.3\npytest-bdd==7.3.0\n")
+        (framework / "pages").mkdir()
+        (framework / "pages" / "__init__.py").write_text("")
+        (framework / "pages" / "ledger_page.py").write_text("")     # the root project's own
+        (project / "config").mkdir(parents=True)                    # no __init__: not a package
+        (project / "pages").mkdir()
+        (project / "pages" / "__init__.py").write_text("")
+        (project / "pages" / "widget_page.py").write_text("")
+        step_def = gf("tests/step_defs/test_x.py", textwrap.dedent("""
+            import pytest
+            from pytest_bdd import given, scenarios
+            from config.paths import feature_path
+            from pages.widget_page import WidgetPage
+            def s1(): pass
+        """).strip())
+        assert validate_imports_resolvable([step_def], project, framework) == []
+        other = gf("tests/step_defs/test_y.py", "from pages.ledger_page import LedgerPage\n")
+        errors = validate_imports_resolvable([other], project, framework)
+        assert any("ledger_page" in e for e in errors), \
+            "the project's pages package shadows the framework's: another project's page object is not importable"
+        assert validate_imports_resolvable([step_def], framework / "x", framework / "x") != [], \
+            "with one root nothing new resolves"
+
 
 # =============================================================================
 # 6. Method resolution (Hotfix v5 — PRJ-23 regression)
