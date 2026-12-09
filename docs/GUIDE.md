@@ -2386,7 +2386,7 @@ Every failure has a defined path; none ends in a story waiting with no word.
 Agent 4's report artifact is kept 3 days and Agent 5 reports one story at a
 time, so nothing used to show how the suite does over weeks. The *Reports*
 workflow (`.github/workflows/reports.yml`) runs after every Agent 4 run on
-`main` (and by hand), calls no model, and publishes one site on GitHub Pages:
+`main` (and by hand), calls no model, and builds one site - kept on the store branch (`latest/`) and published on GitHub Pages when the repository has Pages:
 
 | Page | What it shows | Built from |
 |---|---|---|
@@ -2552,7 +2552,8 @@ reviewer sees the story go from red to green over its review rounds.
 
 **Reports in a folder on your machine (RP9).** Each Reports run also keeps the
 pages, the PDF and `data.json` under `latest/` on the store branch (the Allure
-report stays on Pages: it is several MB a run). `scripts/pull_reports.py`
+report stays on Pages: it is several MB a run; without Pages it is in each Agent 4 run's
+`pytest-report-<run>` artifact, `allure-single/index.html`, for 3 days). `scripts/pull_reports.py`
 downloads the branch as one archive and REPLACES the folder's contents with
 those pages - one copy, no git history, about 120 KB. Run it from the
 repository checkout on a schedule (a public repository needs no credentials;
@@ -2567,7 +2568,7 @@ schtasks /Create /SC DAILY /ST 09:00 /TN "Test reports" /TR "cmd /c cd /d C:\pat
 ```
 
 Open `index.html` (latest run), `history.html`, `traceability.html`, `admin.html` or
-`summary.pdf`; the Allure link opens the published report. The charts load
+`summary.pdf`; the Allure link opens the published report (without Pages: the run's artifact, above). The charts load
 Plotly from its CDN, so they need internet; the tables and the PDF do not. A
 failed download leaves the folder as it was. (Not a git clone of the branch:
 the branch is replaced each run, so `git pull` cannot fast-forward.)
@@ -2607,7 +2608,7 @@ beside the run it retries), and never for a unit-test session.
 `sprint_summary`, `sprint_summary_issue_type`, `sprint_summary_status`,
 `story_trend`, `story_trend_points`, `story_trend_min_points`.
 
-**Set up once:** Settings -> Pages -> Source: *GitHub Actions*. The first run
+**Set up once:** Settings -> Pages -> Source: *GitHub Actions*. Without Pages - a private repository on GitHub's free plan has none - every run still records and builds, and keeps the pages on the store branch under `latest/`; only publishing is skipped, with one line in the run's summary. Read them with `python -m scripts.pull_reports --to <folder>` (Reports in a folder on your machine, below). The first run
 creates the store branch. Without the tracker the site is still built, without
 defects and traceability.
 

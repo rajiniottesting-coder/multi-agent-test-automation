@@ -21,7 +21,8 @@ approvers do.
   problem starts and when it ends; its description is the current picture
   (open alerts, flaky tests, today's spend).
   [The pipeline health issue](./GUIDE.md#the-pipeline-health-issue-f-23).
-- **The admin page** (`admin.html` on the reports site): spend per day against
+- **The admin page** (`admin.html` on the reports site, or on the store branch's
+  `latest/` when the repository has no Pages - `python -m scripts.pull_reports --to <folder>`): spend per day against
   the budget, stories held, open alerts, stories in flight by stage.
   [Reports](./GUIDE.md#reports-history-dashboard-traceability-pdf-rp1-rp4-rp6-rp8).
 - **The nightly run** on `main` raises defects for failures it can trace, and

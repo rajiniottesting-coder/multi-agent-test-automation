@@ -548,12 +548,17 @@ def test_reports_workflow_publishes_only_new_results():
     # Pages switched off costs the publishing only: recorded, built, kept on the store
     import yaml
     steps = {st.get("name"): st for st in yaml.safe_load(wf)["jobs"]["publish"]["steps"]}
-    assert steps["Configure Pages"]["continue-on-error"] is True
+    # ...asked quietly (no error, no warning when Pages is a chosen "off")
+    assert "repos/$GITHUB_REPOSITORY/pages" in steps["Is GitHub Pages on?"]["run"]
+    check = steps["Is GitHub Pages on?"]["run"]
+    assert "Pages is not enabled" not in steps and "::warning::" not in check
+    # only "Not Found" is off; any other failure is asked again, then fails loudly
+    assert '*"HTTP 404"*)' in check and "::error::Could not ask GitHub" in check
     for name in ("Build the site", "Keep a copy of the pages on the store", "Save the results store"):
-        assert "steps.pages.outcome" not in steps[name]["if"], name
-    for name in ("Upload the site", "Deploy to GitHub Pages"):
-        assert "steps.pages.outcome == 'success'" in steps[name]["if"], name
-    assert steps["Pages is not enabled"]["if"] == "steps.pages.outcome == 'failure'"
+        assert "has_pages" not in steps[name]["if"], name
+    for name in ("Configure Pages", "Upload the site", "Deploy to GitHub Pages"):
+        assert steps[name]["if"] == "steps.has_pages.outputs.on == 'true'", name
+    assert "steps.has_pages.outputs.on" in steps["Summary"]["run"]
 
 
 def test_allure_history_survives_the_cache():
