@@ -100,6 +100,11 @@ def test_a_successful_run_is_recorded_for_the_estimates_and_a_failed_one_is_not(
                            jira=jira)
     keys = ph.record_keys(jira, sb.RUNCOST_PREFIX)
     assert [k.split(".")[2:4] for k in keys] == [["840000", "agent2_initial"]]
+    # P2-19: each cost record names the framework version that spent it
+    from core.version import __version__
+    if ul.mode(jira) == "properties":                   # comments mode keeps no record
+        entries = ul.read_properties(jira, STORY, ul.PROP_USAGE).values()
+        assert entries and all(e.get("version") == __version__ for e in entries)
 
 
 def test_nothing_is_recorded_when_the_budget_is_off(monkeypatch, world):

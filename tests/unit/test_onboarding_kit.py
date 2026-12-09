@@ -647,3 +647,76 @@ def test_the_image_leaves_out_what_the_release_archive_leaves_out():
     assert "--require-hashes -r /opt/qa-framework/requirements.lock" in dockerfile
     assert 'ENTRYPOINT ["python", "-m", "scripts.qa"]' in dockerfile
     assert "QA_PROJECT_ROOT=/project" in dockerfile
+
+
+
+# ── P2-19: the version in every run, the problem report, the support bundle ──
+
+import zipfile  # noqa: E402
+
+from scripts import support_bundle  # noqa: E402
+
+_ROOT19 = Path(__file__).resolve().parents[2]
+
+
+def test_the_stamp_names_the_version_and_in_ci_the_commit(monkeypatch, tmp_path):
+    from core import version
+    monkeypatch.delenv("GITHUB_SHA", raising=False)
+    assert version.stamp() == f"qa-agents-framework {version.__version__}"
+    monkeypatch.setenv("GITHUB_SHA", "4e52a16" + "0" * 33)
+    summary = tmp_path / "summary.md"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+    line = version.announce("Agent 9")
+    assert line == f"qa-agents-framework {version.__version__} (4e52a16) - Agent 9"
+    assert line in summary.read_text(encoding="utf-8")
+
+
+def test_every_agent_says_its_version_when_it_starts():
+    """A report or a log can always be matched to the code that made it."""
+    import ast
+    for path in sorted((_ROOT19 / "agents").glob("agent*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        mains = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "main"]
+        if not mains:
+            continue
+        calls = [n for n in ast.walk(mains[0]) if isinstance(n, ast.Call)
+                 and getattr(n.func, "id", None) == "announce"]
+        assert calls, f"{path.name}: main() does not call core.version.announce"
+
+
+def test_the_problem_report_asks_for_the_version_run_and_bundle():
+    import yaml
+    form = yaml.safe_load((_ROOT19 / ".github/ISSUE_TEMPLATE/bug_report.yml").read_text())
+    ids = {b.get("id"): b for b in form["body"] if b.get("id")}
+    assert ids["version"]["validations"]["required"] and ids["run"]["validations"]["required"]
+    assert "scripts.support_bundle" in ids["bundle"]["attributes"]["description"]
+
+
+def test_the_support_bundle_is_redacted_and_names_settings_only(tmp_path, monkeypatch):
+    env = {"JIRA_API_TOKEN": "tok-" + "z" * 20, "APP_USER_MEMBER_W2": "worker2@example.test",
+           "APP_PASSWORD_STAGE": "s3cret-pass", "JIRA_URL": "https://tracker.example",
+           "LLM_MODEL": "", "HOME": "/root"}
+    log = ("login as worker2@example.test with s3cret-pass\n"
+           f"Authorization: Bearer {env['JIRA_API_TOKEN']}\nghs_" + "a" * 40 + "\nline\n")
+
+    def reader(run_id):
+        return {"run": {"id": run_id, "conclusion": "failure"},
+                "jobs": [{"name": "Run Tests / e2e", "conclusion": "failure", "log": log * 3}]}, ""
+    done = support_bundle.build(tmp_path / "b.zip", 7, max_log_lines=4,
+                                environ=env, run_reader=reader)
+    with zipfile.ZipFile(done["path"]) as zf:
+        names = set(zf.namelist())
+        text = "\n".join(zf.read(n).decode() for n in names)
+        environment = zf.read("environment.txt").decode()
+        job = zf.read("logs/01-Run-Tests-e2e.txt").decode()
+    assert {"README.txt", "version.txt", "environment.txt", "config.yaml",
+            "config-check.txt", "run.json", "logs/01-Run-Tests-e2e.txt"} == names
+    for secret in ("worker2@example.test", "s3cret-pass", env["JIRA_API_TOKEN"], "ghs_aaaa"):
+        assert secret not in text
+    assert "APP_PASSWORD_STAGE: set" in environment and "LLM_MODEL: empty" in environment
+    assert "HOME" not in environment and "https://tracker.example" not in environment
+    assert job.startswith("job: Run Tests / e2e (failure)") and "lines left out" in job
+    # the run cannot be read: the bundle is still made, and says why
+    done = support_bundle.build(tmp_path / "c.zip", 8, environ=env,
+                                run_reader=lambda r: (None, "HTTP 404"))
+    assert "could not be read: HTTP 404" in done["logs_note"] and "run.json" not in done["files"]

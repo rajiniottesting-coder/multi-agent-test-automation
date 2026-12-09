@@ -244,6 +244,35 @@ class GitHubClient:
         if ok is False:
             raise RuntimeError(f"GitHub refused to start {workflow_file} on {ref}")
 
+    def run_logs(self, run_id: int, max_jobs: int = 30) -> dict:
+        """Optional capability (scripts/support_bundle.py, P2-19): a workflow
+        run and each job's plain-text log - {"run": {...}, "jobs": [{"name",
+        "conclusion", "log"}]}. GitHub has already masked the secrets it
+        knows; the bundle redacts again. Raises when the run cannot be read."""
+        import requests
+        api = f"https://api.github.com/repos/{self.repo_full_name}/actions"
+        headers = {"Authorization": f"Bearer {self.token}",
+                   "Accept": "application/vnd.github+json"}
+
+        def get(url, **kw):
+            resp = requests.get(url, headers=headers, timeout=60, **kw)
+            if resp.status_code >= 400:
+                raise RuntimeError(f"HTTP {resp.status_code} reading {url.rsplit('/actions/', 1)[-1]}")
+            return resp
+        run = get(f"{api}/runs/{int(run_id)}").json()
+        jobs = get(f"{api}/runs/{int(run_id)}/jobs", params={"per_page": max_jobs}).json()
+        out = []
+        for job in (jobs.get("jobs") or [])[:max_jobs]:
+            try:
+                log = get(f"{api}/jobs/{job['id']}/logs").text
+            except Exception as exc:                                 # noqa: BLE001
+                log = f"(log not readable: {exc})"
+            out.append({"name": job.get("name"), "conclusion": job.get("conclusion"), "log": log})
+        return {"run": {k: run.get(k) for k in ("id", "name", "event", "status", "conclusion",
+                                                 "head_branch", "head_sha", "html_url",
+                                                 "created_at", "run_attempt")},
+                "jobs": out}
+
     def check_access(self) -> dict:
         """Optional capability (the credential check): prove the token can
         read the repository, and say when it expires where GitHub tells us

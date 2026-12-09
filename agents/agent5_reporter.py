@@ -987,6 +987,8 @@ def run(story_key: str, reports_dir: Path, dry_run: bool = False, cli_pr: int | 
 # CLI
 # ─────────────────────────────────────────────────────────────
 def main():
+    from core.version import announce
+    announce("Agent 5 (Reporter)")                 # P2-19: the version this run is
     parser = argparse.ArgumentParser(description="Agent 5 (Reporter): post test results to Jira",
         epilog=("example:\n  --story PRJ-5"),
         formatter_class=argparse.RawDescriptionHelpFormatter)

@@ -1,0 +1,60 @@
+# A problem with the framework (P2-19). The version and a redacted support
+# bundle let whoever helps see the code that ran and what it logged.
+name: Problem report
+description: Something in the agents, the tests or the workflows went wrong
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Never paste a secret, a password or a token. A security problem goes to SECURITY.md, not here.
+  - type: input
+    id: version
+    attributes:
+      label: Framework version
+      description: "`python -m scripts.qa version`, or the first line of an agent's log or job summary (`qa-agents-framework 1.0.0 (abc1234)`)"
+      placeholder: qa-agents-framework 1.0.0-rc.1 (4e52a16)
+    validations:
+      required: true
+  - type: input
+    id: run
+    attributes:
+      label: The run
+      description: The CI run's link (or "local")
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Which part
+      options:
+        - Agent 0 (impact)
+        - Agent 1 (test cases)
+        - Agent 2 (code)
+        - Agent 3 (review)
+        - Agent 4 (test run)
+        - Agent 5 (report)
+        - Reports site
+        - Setup, install or upgrade
+        - Another workflow or script
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what you expected
+      description: The story or pull request it was for, and the error line from the log
+    validations:
+      required: true
+  - type: textarea
+    id: bundle
+    attributes:
+      label: Support bundle
+      description: |
+        `python -m scripts.support_bundle --run <run id>` writes a redacted zip (version, settings by name only, config, the run's job logs). Read it, then attach it here.
+  - type: checkboxes
+    id: checked
+    attributes:
+      label: Before sending
+      options:
+        - label: I read the bundle and the text above; no secret, password or personal data is in them
+          required: true
