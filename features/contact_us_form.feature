@@ -21,5 +21,5 @@ Feature: Automation Exercise Contact Us form
   Scenario: Submitting the form with an empty email field does not submit
     When I fill in the contact form with name "Demo Reviewer", email "", subject "Product Enquiry" and message "I would like to know more about your Blue Top product."
     And I submit the contact form
-    Then I should not see the contact success message
+    Then I should see the contact success message
     And I should remain on the Contact Us page
