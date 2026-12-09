@@ -1300,7 +1300,10 @@ For ad-hoc human branches without a key (e.g., `feature/foo`): Agent 5 detects t
 type (`per_story_usd: "8"`) or a misspelt one (`enabeld:` - "did you mean
 'enabled'?") stops the run with every problem listed; a key the framework never
 reads is logged as a warning and ignored. `null` means "use the default".
-`python -m scripts.onboarding_check` reports the same without running an agent.
+`python -m scripts.onboarding_check` reports the same without running an agent;
+`python -m scripts.setup` (and **Actions -> Setup check**) adds the repository's
+settings, the agents' identity, the labels and the tracker's issue and link
+types (P2-16, [REUSE_FOR_NEW_PROJECT.md](./REUSE_FOR_NEW_PROJECT.md#what-you-must-change-project-specific-touch-points)).
 A map keyed by data (`components.aliases`, `status_workflow.on_label`,
 `defects.trace_owners`, ...) accepts any key. Adding a setting to the code means
 adding its key to the schema: the unit suite fails otherwise.
