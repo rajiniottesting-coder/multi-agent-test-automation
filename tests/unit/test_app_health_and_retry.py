@@ -443,6 +443,8 @@ def test_agent4_runs_the_settings_it_reads(monkeypatch):
     assert '-n $WORKERS' in e2e["run"] and "$PARALLEL" in e2e["run"]
     wf = yaml.safe_load((ROOT / ".github/workflows/agent4_runner.yml").read_text(encoding="utf-8"))
     assert wf["jobs"]["test"]["env"]["QA_ENV"] == "${{ vars.QA_ENV }}"
+    # every browser test_run may list installs there (L70: not on Ubuntu 26.04)
+    assert wf["jobs"]["test"]["runs-on"] == "ubuntu-24.04"
 
 
 def test_the_settings_reach_the_workflow_as_outputs(monkeypatch, capsys):
