@@ -739,7 +739,7 @@ def validate_method_resolution(
                         f"no method for this state at all. Add one (the waiting "
                         f"form of whatever positively PROVES the state, not the "
                         f"absence of its opposite), or if the state cannot be "
-                        f"observed on this page, say so on the Jira issue "
+                        f"observed on this page, say so on the tracker issue "
                         f"rather than renaming the call. "
                     )
                 elif similar:

@@ -397,3 +397,25 @@ def test_agent4s_summary_is_a_command_not_workflow_script():
     runs = [str(s.get("run") or "") for s in wf["jobs"]["test"]["steps"]]
     assert "python3 -m scripts.run_summary" in runs
     assert not any("PYEOF" in r for r in runs)
+
+
+def test_the_pipeline_names_are_settings_that_match_the_workflows():
+    """Agent 3, the sweeper, the health check, the Reports and the defect
+    triage find the pipeline's runs by these names - settings, so another CI's
+    pipeline names its own; here they must be the files and artifact that
+    exist (9 Dec 2026: five copies of these names in code)."""
+    from core.ops_settings import section
+    p = section("pipelines")
+    for name in p["files"].values():
+        assert (ROOT / ".github" / "workflows" / name).is_file(), name
+    agent4 = (ROOT / ".github" / "workflows" / p["files"]["agent4_run"]).read_text(encoding="utf-8")
+    assert f"name: {p['agent4_report']['artifact_prefix']}${{{{ github.run_id }}}}" in agent4
+    import agents.agent3_reviewer as a3
+    import scripts.sweep_stalled_prs as sweep
+    assert a3.RUNNER_WORKFLOW == p["files"]["agent4_run"]
+    assert sweep.REQUIRED_WORKFLOWS == [p["files"]["agent3_review"], p["files"]["agent4_run"]]
+    offenders = [f"{f.relative_to(ROOT)}:{line}" for f in _PY
+                 if f.relative_to(ROOT).as_posix() != "core/ops_settings.py"
+                 for line, value in _strings(f)
+                 if value in p["files"].values() or value == p["agent4_report"]["artifact_prefix"]]
+    assert not offenders, "pipeline names written outside the settings:\n" + "\n".join(offenders)

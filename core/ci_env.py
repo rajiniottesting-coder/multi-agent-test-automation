@@ -85,6 +85,15 @@ def in_ci() -> bool:
     return system() != "local"
 
 
+_NAMES = {"github": "GitHub Actions", "gitlab": "GitLab CI", "azure": "Azure Pipelines",
+          "jenkins": "Jenkins", "local": "local"}
+
+
+def system_name() -> str:
+    """The CI system's name for people (reports, summaries)."""
+    return _NAMES.get(system(), system())
+
+
 def _fact(name: str) -> str:
     var = _VARS[name].get(system())
     return (os.environ.get(var) or "").strip() if var else ""
@@ -199,6 +208,8 @@ def set_outputs(values: dict) -> None:
         return
     elif os.environ.get("QA_OUTPUT_FILE") and _append(os.environ["QA_OUTPUT_FILE"], lines):
         return
+    # Reached also when the system's channel could not be written: the values
+    # then go to the log, where a person can still find them.
     if sys_ != "local":
         print("\n".join(lines))
 
@@ -253,6 +264,8 @@ def annotation(level: str, message: str, file: str | None = None,
         return f"::{level}{' ' + where if where else ''}::{message}"
     if sys_ == "azure":
         kind = "error" if level == "error" else "warning"
+        # Each property carries its own leading ";" - Azure's syntax is
+        # ##vso[task.logissue type=..;sourcepath=..;linenumber=..]message.
         where = "".join(p for p in ((f";sourcepath={file}" if file else ""),
                                     (f";linenumber={line}" if line else "")))
         return (f"##vso[task.logissue type={kind}{where}]{message}" if level != "notice"

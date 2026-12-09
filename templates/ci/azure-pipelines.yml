@@ -1,6 +1,7 @@
 # EXAMPLE (not run in this repository): the agents in Azure Pipelines from the
 # framework's container image (P1-9). Keep the secrets in a variable group
-# (JIRA_*, OPENAI_*, the repository host's token).
+# (JIRA_*, OPENAI_*, the repository host's token). Outputs, summaries and
+# warnings use Azure's logging commands (core/ci_env.py).
 trigger: none
 schedules:
   - cron: "37 4 * * 1-5"

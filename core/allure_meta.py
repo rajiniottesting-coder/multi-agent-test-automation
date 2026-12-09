@@ -195,12 +195,10 @@ def _executor() -> dict:
     from core import ci_env
     run_url = ci_env.run_url()
     if ci_env.in_ci() and run_url:
-        names = {"github": "GitHub Actions", "gitlab": "GitLab CI", "azure": "Azure Pipelines",
-                 "jenkins": "Jenkins"}
         number = ci_env.run_number()
         repo = ci_env.repository()
         return {
-            "name": names[ci_env.system()],
+            "name": ci_env.system_name(),
             "type": ci_env.system(),
             "buildOrder": int(number) if number.isdigit() else 0,
             "buildName": f"{ci_env.workflow() or 'workflow'} #{number}",

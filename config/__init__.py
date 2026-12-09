@@ -147,8 +147,8 @@ def validate_required_env(required_vars: list[str]) -> None:
         raise MissingEnvVarError(
             f"Missing required environment variable(s): {', '.join(missing)}. "
             f"For local dev, set them in .env (see .env.example for the format). "
-            f"For CI, add them as repository secrets in GitHub Settings → "
-            f"Secrets and variables → Actions. "
+            f"For CI, add them as the pipeline's secrets (GitHub: Settings → "
+            f"Secrets and variables → Actions). "
             f"For a full reference, see docs/GUIDE.md (§ Configuration)."
         )
 
@@ -211,7 +211,7 @@ def assert_valid_branch_for_pipeline(branch_name: str | None) -> str:
     key = extract_jira_key(branch_name)
     if not key:
         raise InvalidBranchNameError(
-            f"Branch name {branch_name!r} does not contain a Jira key. "
+            f"Branch name {branch_name!r} does not contain a story key. "
             f"Branches must include a key in the format PREFIX-NUMBER "
             f"(e.g., 'auto/PROJ-123-feature'). "
             f"See docs/GUIDE.md (§ Branch naming) for the full convention."

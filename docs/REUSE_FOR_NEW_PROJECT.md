@@ -14,7 +14,9 @@ Porting to a new tool means adding ONE file under `integrations/` and changing
 one line in `config/config.yaml`. Nothing in `agents/` changes. A tool whose
 issue ids are not `PROJ-123` (GitHub issues `#12`, Azure Boards `12345`) also
 sets `tracker.key_pattern`: every branch name, scenario marker, coverage map,
-report and script reads keys through `integrations.tracker.key_regex()`.
+report and script reads keys through `integrations.tracker.key_regex()`. The
+scenario marker's label (`# JIRA: <KEY> (hash: ...)`) is `tracker.marker_label`;
+markers already written with JIRA are still read after it changes.
 
 ## Where the new application's project lives
 
@@ -520,7 +522,10 @@ bypasses them (`tests/unit/test_tracker_abstraction.py`,
    (hidden JSON values) carry the cost ledger, flaky-test and spend records;
    `create_issue` the defects and the pipeline health issue.
 5. The tracker's own vocabulary is configuration: issue types, link types,
-   status names, labels (`config/config.yaml`).
+   status names, labels, the scenario marker's label (`tracker.marker_label`)
+   (`config/config.yaml`). No message, help text or prompt names a tool
+   (`test_no_tool_is_named_*` fails the build), so nothing tells the model or
+   a person "Jira" on another tracker.
 6. Check it: `python -m scripts.onboarding_check --tracker <name>`, then
    `python -m scripts.setup`.
 
@@ -558,7 +563,10 @@ GitHub Actions, GitLab CI, Azure Pipelines and Jenkins. Nothing else reads a
 CI system's variables or writes its log commands; the build fails when
 something does. On GitLab and Jenkins, which have no channel for step outputs,
 set `QA_OUTPUT_FILE` / `QA_ENV_FILE` to a dotenv file the pipeline reads
-(GitLab: `artifacts: reports: dotenv`).
+(GitLab: `artifacts: reports: dotenv`). The names the agents use to find the
+pipeline's runs - Agent 3's and Agent 4's pipeline files, the health check's
+own, Agent 4's report artifact and file - are `pipelines` in config.yaml
+(`files`, `agent4_report`).
 
 The pipeline files are the CI system's own: `.github/workflows/*.yml` are
 GitHub Actions. `templates/ci/` shows the agents' commands on GitLab CI, Azure

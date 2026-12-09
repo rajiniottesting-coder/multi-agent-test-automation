@@ -6,6 +6,7 @@
 #
 # Trigger: a pipeline schedule, or a tracker rule calling GitLab's pipeline
 # trigger API with variables QA_AGENT=agent1 (and QA_STORY=<key>).
+# Step outputs go to the dotenv file QA_OUTPUT_FILE names (core/ci_env.py).
 qa-agent:
   image:
     name: ghcr.io/<owner>/qa-agents-framework:<version>

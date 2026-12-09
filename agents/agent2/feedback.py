@@ -603,7 +603,7 @@ def _not_converging_hint(persisting: list) -> str:
         f"exact count on state the app keeps between runs, or a flow the "
         f"inventory does not describe. Regenerating will not fix it. Check the "
         f"test case against the inventory, and if it cannot be automated as "
-        f"written, say so on the Jira issue rather than relabelling the step "
+        f"written, say so on the tracker issue rather than relabelling the step "
         f"until the gate stops noticing."
     )
 

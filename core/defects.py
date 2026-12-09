@@ -272,7 +272,8 @@ def render(tracker, state: dict) -> str:
         f"{state['last_seen']}" + (f" - [latest run]({state['last_run']})"
                                    if state.get("last_run") else ""),
         "",
-        "Evidence (screenshot, video, trace) is in the run's `pytest-report-*` artifact, "
+        f"Evidence (screenshot, video, trace) is in the run's "
+        f"`{section('pipelines')['agent4_report']['artifact_prefix']}*` artifact, "
         "under `reports/failure-evidence/`.",
         *(["", hint] if (hint := _close_hint()) else []),
     ]

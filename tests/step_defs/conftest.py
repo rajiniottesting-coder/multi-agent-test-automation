@@ -141,10 +141,10 @@ def credentials():
             names = ", ".join(u for u, _ in candidates)
             raise RuntimeError(
                 f"No credential configured for login role '{role}'. Roles are "
-                f"LOGIN IDENTITIES - not pages, not Jira components. "
+                f"LOGIN IDENTITIES - not pages, not tracker Components. "
                 f"Configured right now: {_configured_roles()}. If '{role}' is a "
-                f"real role, set {names} in .env (local) or GitHub "
-                f"Secrets (CI). If it is not a role, fix the feature file "
+                f"real role, set {names} in .env (local) or the CI's "
+                f"secrets (CI). If it is not a role, fix the feature file "
                 f"instead."
             )
         user_var, password_vars = found

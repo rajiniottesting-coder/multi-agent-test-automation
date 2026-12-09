@@ -34,7 +34,8 @@ load_dotenv(ENV_FILE)
 
 def test_env_vars():
     """Make sure required env vars are present."""
-    required = ["JIRA_URL", "JIRA_EMAIL", "JIRA_API_TOKEN", "JIRA_PROJECT_KEY", "OPENAI_API_KEY"]
+    from config import tracker_env_vars
+    required = tracker_env_vars() + ["OPENAI_API_KEY"]
     missing = [v for v in required if not os.getenv(v)]
     if missing:
         print(f"❌ Missing env vars: {missing}")

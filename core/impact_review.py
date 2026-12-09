@@ -17,7 +17,7 @@ separator) and the separator are not data.
 
 Reading it back must survive the tracker's round trip. A tracker that stores
 rich text may return an issue key it auto-linked as a link - "[KEY|url]",
-"[url|url|smart-link]" or a URL ending "#icft=KEY" - whose own "|" is not a
+"[url|url|smart-link]" or a URL ending in the key - whose own "|" is not a
 cell boundary. Cells are therefore split outside brackets, and the key is
 found anywhere in the first cell. A data row whose key cannot be read is
 reported by unreadable_rows(), so the hand-over refuses instead of treating
@@ -33,10 +33,11 @@ UNDECIDED = "?"
 # The tracker's issue-key shape (tracker.key_pattern), read once at import.
 from integrations.tracker import key_pattern as _key_pattern
 _KEY = _key_pattern()
-# Most specific first: a link's issue-card fragment or browse path names the
-# issue exactly; a bare key is the plain-text form.
-_KEY_IN_CELL = (re.compile(r"#icft=(" + _KEY + r")"), re.compile(r"/browse/(" + _KEY + r")"),
-                re.compile(r"\b(" + _KEY + r")\b"))
+# Most specific first: a key at the end of a link's path segment or fragment
+# value names the issue the link points to (Jira's "/browse/KEY" and
+# "#icft=KEY", another tracker's ".../items/KEY"); a bare key is the
+# plain-text form. No tracker's URL layout is assumed.
+_KEY_IN_CELL = (re.compile(r"[/#=](" + _KEY + r")\b"), re.compile(r"\b(" + _KEY + r")\b"))
 
 
 def render(change: str, rows: Iterable[dict], intro: str = "") -> str:
