@@ -649,6 +649,174 @@ def test_the_image_leaves_out_what_the_release_archive_leaves_out():
     assert "QA_PROJECT_ROOT=/project" in dockerfile
 
 
+# ── P2-16: the setup check (scripts/setup.py, .github/workflows/setup.yml) ──
+# One list of what the agents need, by name only; --apply creates the missing
+# repository labels and nothing else; the tracker's types are only checked.
+
+from scripts import setup as setup_script  # noqa: E402
+
+_ROOT = Path(__file__).resolve().parents[2]
+
+
+def test_every_setting_the_workflows_read_is_judged_by_name_and_tab():
+    refs = {("secrets", "JIRA_API_TOKEN"): ["a.yml"], ("vars", "JIRA_URL"): ["a.yml"],
+            ("vars", "JIRA_BOARD_ID"): ["b.yml"], ("secrets", "OPENAI_API_KEY"): ["a.yml"],
+            ("secrets", "GH_PAT"): ["a.yml"]}
+    env = {"JIRA_API_TOKEN": ("secrets", "JIRA_API_TOKEN"), "JIRA_URL": ("vars", "JIRA_URL"),
+           "OPENAI_API_KEY": ("secrets", "OPENAI_API_KEY")}
+    present = {"secrets": ["JIRA_API_TOKEN", "JIRA_URL"], "variables": []}
+    got = {c.name: c.status for c in setup_script.settings_checks(refs, env, present)}
+    assert got == {"settings: secrets.JIRA_API_TOKEN": onboarding.OK,
+                   "settings: vars.JIRA_URL": onboarding.FAIL,          # on the wrong tab
+                   "settings: secrets.OPENAI_API_KEY": onboarding.FAIL,  # required, missing
+                   "settings: vars.JIRA_BOARD_ID": onboarding.WARN}      # optional; GH_PAT: identity
+    [unlisted] = setup_script.settings_checks(refs, env, None, "HTTP 403")
+    assert unlisted.status == onboarding.WARN and "HTTP 403" in unlisted.detail
+
+
+def test_the_required_settings_are_the_agents_own_as_the_workflows_fill_them():
+    refs, env = setup_script.workflow_references(_ROOT / ".github" / "workflows")
+    required = setup_script.required_settings(env)
+    assert {("secrets", "JIRA_API_TOKEN"), ("vars", "JIRA_URL"), ("vars", "GH_REPO"),
+            ("secrets", "OPENAI_API_KEY")} <= required
+    assert ("secrets", "GITHUB_TOKEN") not in refs
+
+
+@pytest.mark.parametrize("present, status", [
+    ({"secrets": ["GH_APP_PRIVATE_KEY"], "variables": ["GH_APP_CLIENT_ID"]}, onboarding.OK),
+    ({"secrets": ["GH_PAT"], "variables": []}, onboarding.WARN),
+    ({"secrets": [], "variables": []}, onboarding.FAIL),
+])
+def test_the_agents_identity_is_the_app_else_a_token(present, status):
+    assert setup_script.identity_check(present).status == status
+
+
+def test_apply_creates_only_the_missing_labels():
+    wanted = setup_script.wanted_labels({"defects": {"raise_label": "raise-defect"},
+                                         "agents": {"agent4_runner": {"pr_selection": {
+                                             "full_label": "full-suite"}}}})
+    assert [n for n, _ in wanted] == ["raise-defect", "full-suite"]
+    made = []
+    checks = setup_script.label_checks(wanted, ["Raise-Defect"], lambda n, d: made.append(n))
+    assert made == ["full-suite"] and [c.detail for c in checks] == ["exists", "created"]
+    assert setup_script.label_checks(wanted, [], None)[0].status == onboarding.WARN
+
+
+def test_every_issue_and_link_type_the_config_names_is_checked_never_created():
+    from core import yaml_io
+    config = yaml_io.load_file(_ROOT / "config" / "config.yaml")
+    types = setup_script.configured_issue_types(config)
+    links = setup_script.configured_link_types(config)
+    assert {"Story", "Subtask", "Task", "Bug"} <= set(types) and {"Relates", "Impacts"} <= set(links)
+    facts = {"issue_types": types, "link_types": [n for n in links if n != "Impacts"]}
+    failed = [c.name for c in setup_script.tracker_checks(config, facts)
+              if c.status == onboarding.FAIL]
+    assert failed == ["tracker: link type Impacts"]
+
+
+def test_the_setup_workflow_passes_every_setting_the_workflows_read():
+    """A setting a workflow reads but setup.yml does not pass would read as
+    'not set' there: this keeps the two in step."""
+    workflows = _ROOT / ".github" / "workflows"
+    refs, _ = setup_script.workflow_references(workflows)
+    text = (workflows / "setup.yml").read_text(encoding="utf-8")
+    missing = [f"{k}.{n}" for k, n in refs if f"SET_{n}: ${{{{ {k}.{n} != '' }}}}" not in text]
+    assert not missing, f"add to setup.yml's check step: {missing}"
+    present = setup_script.present_in_environment(
+        refs, {"SET_JIRA_URL": "true", "SET_JIRA_API_TOKEN": "false", "JIRA_EMAIL": "x"})
+    assert present == {"secrets": [], "variables": ["JIRA_URL"]}
+    assert "--from-environment" in text and '--apply' in text
+
+
+def test_crawl_drafts_an_inventory_only_when_there_is_none(tmp_path):
+    calls = []
+
+    def fake_run(cmd, cwd):
+        calls.append(cmd)
+        return type("Done", (), {"returncode": 0})()
+    config = {"app_under_test": {"inventory_file": "app_inventory/app.json"}}
+    assert setup_script.inventory_check(config, tmp_path, False, fake_run).status == onboarding.WARN
+    drafted = setup_script.inventory_check(config, tmp_path, True, fake_run)
+    assert "drafted app_inventory/app.draft.json" in drafted.detail
+    assert calls[0][-2:] == ["--output", "app_inventory/app.draft.json"]
+    (tmp_path / "app_inventory").mkdir()
+    (tmp_path / "app_inventory" / "app.json").write_text('{"home": {}}')
+    assert setup_script.inventory_check(config, tmp_path, True, fake_run).status == onboarding.OK
+    assert len(calls) == 1
+
+
+# ── P2-19: the version in every run, the problem report, the support bundle ──
+
+import zipfile  # noqa: E402
+
+from scripts import support_bundle  # noqa: E402
+
+_ROOT19 = Path(__file__).resolve().parents[2]
+
+
+def test_the_stamp_names_the_version_and_in_ci_the_commit(monkeypatch, tmp_path):
+    from core import version
+    monkeypatch.delenv("GITHUB_SHA", raising=False)
+    assert version.stamp() == f"qa-agents-framework {version.__version__}"
+    monkeypatch.setenv("GITHUB_SHA", "4e52a16" + "0" * 33)
+    summary = tmp_path / "summary.md"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+    line = version.announce("Agent 9")
+    assert line == f"qa-agents-framework {version.__version__} (4e52a16) - Agent 9"
+    assert line in summary.read_text(encoding="utf-8")
+
+
+def test_every_agent_says_its_version_when_it_starts():
+    """A report or a log can always be matched to the code that made it."""
+    import ast
+    for path in sorted((_ROOT19 / "agents").glob("agent*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        mains = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "main"]
+        if not mains:
+            continue
+        calls = [n for n in ast.walk(mains[0]) if isinstance(n, ast.Call)
+                 and getattr(n.func, "id", None) == "announce"]
+        assert calls, f"{path.name}: main() does not call core.version.announce"
+
+
+def test_the_problem_report_asks_for_the_version_run_and_bundle():
+    import yaml
+    form = yaml.safe_load((_ROOT19 / ".github/ISSUE_TEMPLATE/bug_report.yml").read_text())
+    ids = {b.get("id"): b for b in form["body"] if b.get("id")}
+    assert ids["version"]["validations"]["required"] and ids["run"]["validations"]["required"]
+    assert "scripts.support_bundle" in ids["bundle"]["attributes"]["description"]
+
+
+def test_the_support_bundle_is_redacted_and_names_settings_only(tmp_path, monkeypatch):
+    login_value = "-".join(("s3cret", "pass"))      # no secret-like literal (detect-secrets)
+    env = dict(JIRA_API_TOKEN="tok-" + "z" * 20, APP_USER_MEMBER_W2="worker2@example.test",
+               APP_PASSWORD_STAGE=login_value, JIRA_URL="https://tracker.example",
+               LLM_MODEL="", HOME="/root")
+    log = (f"login as worker2@example.test with {login_value}\n"
+           f"Authorization: Bearer {env['JIRA_API_TOKEN']}\nghs_" + "a" * 40 + "\nline\n")
+
+    def reader(run_id):
+        return {"run": {"id": run_id, "conclusion": "failure"},
+                "jobs": [{"name": "Run Tests / e2e", "conclusion": "failure", "log": log * 3}]}, ""
+    done = support_bundle.build(tmp_path / "b.zip", 7, max_log_lines=4,
+                                environ=env, run_reader=reader)
+    with zipfile.ZipFile(done["path"]) as zf:
+        names = set(zf.namelist())
+        text = "\n".join(zf.read(n).decode() for n in names)
+        environment = zf.read("environment.txt").decode()
+        job = zf.read("logs/01-Run-Tests-e2e.txt").decode()
+    assert {"README.txt", "version.txt", "environment.txt", "config.yaml",
+            "config-check.txt", "run.json", "logs/01-Run-Tests-e2e.txt"} == names
+    for secret in ("worker2@example.test", login_value, env["JIRA_API_TOKEN"], "ghs_aaaa"):
+        assert secret not in text
+    assert "APP_PASSWORD_STAGE: set" in environment and "LLM_MODEL: empty" in environment
+    assert "HOME" not in environment and "https://tracker.example" not in environment
+    assert job.startswith("job: Run Tests / e2e (failure)") and "lines left out" in job
+    # the run cannot be read: the bundle is still made, and says why
+    done = support_bundle.build(tmp_path / "c.zip", 8, environ=env,
+                                run_reader=lambda r: (None, "HTTP 404"))
+    assert "could not be read: HTTP 404" in done["logs_note"] and "run.json" not in done["files"]
+
 # ── P1-13: the quick start, admin and user guides link into the reference ──
 
 @pytest.mark.parametrize("guide", ["QUICK_START.md", "ADMIN_GUIDE.md", "USER_GUIDE.md"])

@@ -1,0 +1,100 @@
+# Setup check: is this repository set up for the agents? (P2-16)
+#
+# Runs scripts/setup.py where the repository's settings are: for every secret
+# and variable the workflows read it is told only whether it is set (SET_<NAME>
+# is "true" or "false" - no value reaches the step but the tracker's own
+# sign-in, which the agents use too). It checks the project (config, layout,
+# inventory, markers), the settings, the agents' identity, the repository
+# labels people add, and the tracker's credentials, issue types and link types.
+#
+# Manual run: Actions -> Setup check -> Run workflow. "apply" also creates the
+# missing repository labels; nothing else is ever created or changed.
+# tests/unit/test_onboarding_kit.py fails when a workflow reads a secret or
+# variable this workflow does not pass.
+name: Setup check
+
+on:
+  workflow_dispatch:
+    inputs:
+      project:
+        description: "The application project's folder (examples/<app>). Blank: this repository's own project."
+        required: false
+        default: ""
+      apply:
+        description: "Also create the missing repository labels"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  issues: write                      # create a missing label (apply only)
+
+jobs:
+  setup:
+    name: Check the setup
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+        with:
+          ref: main
+
+      - name: Select the project (scripts/qa_project.py)
+        uses: ./.github/actions/qa-project
+        with:
+          project: ${{ inputs.project }}
+
+      - name: Set up Python 3.13
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5
+        with:
+          python-version: "3.13"
+          cache: "pip"
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install --require-hashes -r requirements.lock
+
+      - name: Check the setup (scripts/setup.py)
+        working-directory: ${{ env.QA_DIR || '.' }}
+        env:
+          # The agents' own names for what they read (config.REQUIRED_*_ENV_VARS).
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPO: ${{ github.repository }}
+          IN_APPLY: ${{ inputs.apply }}
+          # The tracker check signs in as the agents do.
+          JIRA_URL: ${{ vars.JIRA_URL }}
+          JIRA_PROJECT_KEY: ${{ vars.JIRA_PROJECT_KEY }}
+          JIRA_EMAIL: ${{ secrets.JIRA_EMAIL }}
+          JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
+          # Whether each secret and variable the workflows read is set:
+          # "true" or "false", never its value (scripts/setup.py --from-environment).
+          SET_APP_PASSWORD: ${{ secrets.APP_PASSWORD != '' }}
+          SET_APP_USER_REGISTERED: ${{ secrets.APP_USER_REGISTERED != '' }}
+          SET_GH_APP_PRIVATE_KEY: ${{ secrets.GH_APP_PRIVATE_KEY != '' }}
+          SET_GH_PAT: ${{ secrets.GH_PAT != '' }}
+          SET_JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN != '' }}
+          SET_JIRA_EMAIL: ${{ secrets.JIRA_EMAIL != '' }}
+          SET_OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY != '' }}
+          SET_GH_APP_CLIENT_ID: ${{ vars.GH_APP_CLIENT_ID != '' }}
+          SET_GH_REPO: ${{ vars.GH_REPO != '' }}
+          SET_JIRA_BOARD_ID: ${{ vars.JIRA_BOARD_ID != '' }}
+          SET_JIRA_PROJECT_KEY: ${{ vars.JIRA_PROJECT_KEY != '' }}
+          SET_JIRA_URL: ${{ vars.JIRA_URL != '' }}
+          SET_LLM_MODEL_FALLBACK: ${{ vars.LLM_MODEL_FALLBACK != '' }}
+          SET_LLM_MODEL_LIGHT: ${{ vars.LLM_MODEL_LIGHT != '' }}
+          SET_LLM_PRICE_INPUT_PER_1M: ${{ vars.LLM_PRICE_INPUT_PER_1M != '' }}
+          SET_LLM_PRICE_OUTPUT_PER_1M: ${{ vars.LLM_PRICE_OUTPUT_PER_1M != '' }}
+          SET_OPENAI_API_BASE: ${{ vars.OPENAI_API_BASE != '' }}
+          SET_QA_ENV: ${{ vars.QA_ENV != '' }}
+        run: |
+          ARGS=(--from-environment)
+          if [ "$IN_APPLY" = "true" ]; then ARGS+=(--apply); fi
+          set +e -o pipefail
+          python -m scripts.setup "${ARGS[@]}" | tee setup.txt
+          code=$?
+          { echo "## Setup check (${QA_PROJECT_PATH:-root project})"; echo ""
+            echo '```'; cat setup.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit $code

@@ -4054,6 +4054,8 @@ def story_mode(story_id: str, jira=None, agent_config=None) -> str:
 
 
 def main():
+    from core.version import announce
+    announce("Agent 2 (Coder)")                 # P2-19: the version this run is
     parser = argparse.ArgumentParser(
         description="Agent 2 (Coder): Generate test code from Jira test cases",
         epilog=("examples:\n  one story        --story PRJ-5\n  preview only     --story PRJ-5 --dry-run\n\nreads ref: main - a framework change only takes effect once MERGED."),
