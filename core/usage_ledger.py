@@ -236,6 +236,8 @@ def post_usage_to_story(story_key: str, agent_name: str, usage: dict, jira=None)
         if mode(jira) == "properties":
             entry = _entry(agent_name, usage)
             entry["at"] = _now().isoformat()
+            from core.version import __version__
+            entry["version"] = __version__            # P2-19: which framework spent it
             _cap(jira, "set_property")(story_key, _new_key(PROP_USAGE), entry)
             logger.info(f"Usage ledger: recorded {agent_name} on {story_key}.")
             refresh_cost_comment(story_key, jira, after=agent_name)
