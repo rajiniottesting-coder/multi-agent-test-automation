@@ -214,6 +214,9 @@ def test_the_repository_comes_from_the_environment_or_origin(monkeypatch):
     GITHUB_REPO, else the CI run's repository, else origin."""
     from integrations import github_rest
     from scripts import pull_reports as pr
+    from core import ci_env
+    for name in ("GITHUB_ACTIONS", *ci_env._GITHUB_RUN_VARS):   # not a CI run, even in CI
+        monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("GITHUB_REPO", "own/er")
     assert pr.repo_name() == "own/er"
     monkeypatch.delenv("GITHUB_REPO")
