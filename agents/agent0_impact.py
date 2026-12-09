@@ -1015,6 +1015,8 @@ def scan(tracker, host, llm, settings: dict | None = None, root: Path | None = N
 # ─────────────────────────────────────────────────────────────
 
 def main(argv=None) -> int:
+    from core.version import announce
+    announce("Agent 0 (Impact Analyst)")                 # P2-19: the version this run is
     from dotenv import load_dotenv
     from config.paths import ENV_FILE       # the project's .env (QA_PROJECT_ROOT)
     load_dotenv(ENV_FILE)

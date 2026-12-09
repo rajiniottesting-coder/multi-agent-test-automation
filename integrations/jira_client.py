@@ -1267,6 +1267,13 @@ class JiraClient:
         if status >= 400 and status != 404:
             raise RuntimeError(f"deleting property {key} on {issue_key}: HTTP {status}")
 
+    def setup_facts(self) -> dict:
+        """Optional capability (scripts/setup.py, P2-16): the issue types this
+        project offers and the link types the site has - names only."""
+        project = self.client.project(self.project_key)
+        return {"issue_types": [t.name for t in getattr(project, "issueTypes", []) or []],
+                "link_types": [t.name for t in self.client.issue_link_types()]}
+
     def check_access(self) -> dict:
         """Prove the credentials work: who they belong to. Raises when refused."""
         me = self.client.myself() or {}

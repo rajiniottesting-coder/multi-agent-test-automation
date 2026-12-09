@@ -1300,7 +1300,10 @@ For ad-hoc human branches without a key (e.g., `feature/foo`): Agent 5 detects t
 type (`per_story_usd: "8"`) or a misspelt one (`enabeld:` - "did you mean
 'enabled'?") stops the run with every problem listed; a key the framework never
 reads is logged as a warning and ignored. `null` means "use the default".
-`python -m scripts.onboarding_check` reports the same without running an agent.
+`python -m scripts.onboarding_check` reports the same without running an agent;
+`python -m scripts.setup` (and **Actions -> Setup check**) adds the repository's
+settings, the agents' identity, the labels and the tracker's issue and link
+types (P2-16, [REUSE_FOR_NEW_PROJECT.md](./REUSE_FOR_NEW_PROJECT.md#what-you-must-change-project-specific-touch-points)).
 A map keyed by data (`components.aliases`, `status_workflow.on_label`,
 `defects.trace_owners`, ...) accepts any key. Adding a setting to the code means
 adding its key to the schema: the unit suite fails otherwise.
@@ -2786,6 +2789,27 @@ in the run's `pytest-report-*` artifact. Open a trace with
 DOM at the moment of failure.
 
 ## Troubleshooting
+
+### Asking for help: the version and a support bundle (P2-19)
+
+Every run says which code it was: each agent's first log line and its job
+summary read `qa-agents-framework <version> (<commit>) - Agent <n>`; the Allure
+report's environment shows `Framework`; each cost record in the usage ledger
+keeps `version`. `python -m scripts.qa version` says the same for a checkout.
+
+To report a problem, open an issue with the **Problem report** form (it asks
+for the version, the run and the part) and attach a support bundle:
+
+```bash
+python -m scripts.support_bundle --run <run id>     # GITHUB_TOKEN, GITHUB_REPO set
+```
+
+It writes one zip: the version and package versions, which settings are set
+(by name only), config.yaml and its schema check, the run's details and each
+job's log - every one redacted (credential values, login values, token- and
+key-shaped strings, email addresses, credential headers, signed URLs). Read it
+before you share it: an application's own data in a log is not a secret.
+Without `--run` it holds this installation only.
 
 ### `MissingEnvVarError: Missing required environment variable(s): ...`
 

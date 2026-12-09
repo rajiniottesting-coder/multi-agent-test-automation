@@ -244,6 +244,35 @@ class GitHubClient:
         if ok is False:
             raise RuntimeError(f"GitHub refused to start {workflow_file} on {ref}")
 
+    def run_logs(self, run_id: int, max_jobs: int = 30) -> dict:
+        """Optional capability (scripts/support_bundle.py, P2-19): a workflow
+        run and each job's plain-text log - {"run": {...}, "jobs": [{"name",
+        "conclusion", "log"}]}. GitHub has already masked the secrets it
+        knows; the bundle redacts again. Raises when the run cannot be read."""
+        import requests
+        api = f"https://api.github.com/repos/{self.repo_full_name}/actions"
+        headers = {"Authorization": f"Bearer {self.token}",
+                   "Accept": "application/vnd.github+json"}
+
+        def get(url, **kw):
+            resp = requests.get(url, headers=headers, timeout=60, **kw)
+            if resp.status_code >= 400:
+                raise RuntimeError(f"HTTP {resp.status_code} reading {url.rsplit('/actions/', 1)[-1]}")
+            return resp
+        run = get(f"{api}/runs/{int(run_id)}").json()
+        jobs = get(f"{api}/runs/{int(run_id)}/jobs", params={"per_page": max_jobs}).json()
+        out = []
+        for job in (jobs.get("jobs") or [])[:max_jobs]:
+            try:
+                log = get(f"{api}/jobs/{job['id']}/logs").text
+            except Exception as exc:                                 # noqa: BLE001
+                log = f"(log not readable: {exc})"
+            out.append({"name": job.get("name"), "conclusion": job.get("conclusion"), "log": log})
+        return {"run": {k: run.get(k) for k in ("id", "name", "event", "status", "conclusion",
+                                                 "head_branch", "head_sha", "html_url",
+                                                 "created_at", "run_attempt")},
+                "jobs": out}
+
     def check_access(self) -> dict:
         """Optional capability (the credential check): prove the token can
         read the repository, and say when it expires where GitHub tells us
@@ -589,6 +618,44 @@ class GitHubClient:
         except Exception as e:                                   # noqa: BLE001
             logger.info(f"Label {label!r} not removed from PR #{pr_number}: {e}")
             return False
+
+    # ── Setup (P2-16, scripts/setup.py): optional capabilities ──
+
+    def actions_setting_names(self) -> dict:
+        """The NAMES of the repository's Actions secrets and variables:
+        {"secrets": [...], "variables": [...]}. GitHub never returns a secret's
+        value. Raises when the token may not read them."""
+        import requests
+        out = {}
+        for kind in ("secrets", "variables"):
+            names, page = [], 1
+            while True:
+                resp = requests.get(
+                    f"https://api.github.com/repos/{self.repo_full_name}/actions/{kind}",
+                    params={"per_page": 100, "page": page}, timeout=30,
+                    headers={"Authorization": f"Bearer {self.token}",
+                             "Accept": "application/vnd.github+json"})
+                if resp.status_code >= 400:
+                    try:
+                        message = resp.json().get("message", "")
+                    except ValueError:
+                        message = resp.text[:200]
+                    raise RuntimeError(f"HTTP {resp.status_code} listing Actions {kind}: {message}")
+                batch = [item.get("name", "") for item in resp.json().get(kind, [])]
+                names += batch
+                if len(batch) < 100:
+                    break
+                page += 1
+            out[kind] = names
+        return out
+
+    def label_names(self) -> list:
+        """Every label the repository has."""
+        return [label.name for label in self.repo.get_labels()]
+
+    def create_label(self, name: str, description: str = "") -> None:
+        """Create a repository label (people pick labels from the existing ones)."""
+        self.repo.create_label(name=name, color="ededed", description=description[:100])
 
     def post_pr_comment(self, pr_number: int, body: str) -> str:
         """Post a comment on the PR conversation. Returns the comment URL.

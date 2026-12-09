@@ -288,6 +288,8 @@ def main(argv=None) -> int:
     logging.basicConfig(level=logging.INFO,
                         format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
                         datefmt="%H:%M:%S")
+    from core.version import announce
+    announce("Agent 1 (coverage map)")               # P2-19: the version this run is
     keys = [k.strip() for item in args.story for k in item.split(",") if k.strip()]
     if not keys and not args.all:
         ap.error("give --story KEY or --all")
