@@ -20,9 +20,10 @@ import sys
 
 
 def keys_of(text: str) -> list[str]:
-    """'PRJ-1, PRJ-2' or '["PRJ-1","PRJ-2"]' -> ['PRJ-1', 'PRJ-2']."""
-    import re
-    return re.findall(r"[A-Z][A-Z0-9_]*-\d+", text or "")
+    """'PRJ-1, PRJ-2' or '["PRJ-1","PRJ-2"]' -> ['PRJ-1', 'PRJ-2'] (the tracker's
+    key shape, tracker.key_pattern)."""
+    from integrations.tracker import key_regex
+    return key_regex().findall(text or "")
 
 
 def main(argv=None) -> int:

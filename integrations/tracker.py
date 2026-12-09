@@ -2,7 +2,7 @@
 
 WHY THIS EXISTS
 ---------------
-The agents need twenty-one operations from a tracker: read a story, find work,
+The agents need twenty-three operations from a tracker: read a story, find work,
 create and update a test case, read the test cases a story owns and the ones
 it impacts (and the reverse), list every test case, link and unlink issues, create a story,
 create and read review sub-tasks, render and rewrite test case text, and move state
@@ -31,14 +31,17 @@ ADDING A TRACKER
    structural Protocol, so a class matching the shape simply *is* a Tracker).
 2. Register it in `_ADAPTERS` below.
 3. Set `tracker.type` in config.yaml.
-4. Replace the credential env vars in the five workflows that talk to the
-   tracker: agent1_analyst, agent2_coder, agent3-reviewer, agent4_runner and
-   story_done_on_merge. Each passes the adapter's variables through an `env:`
-   block, so a new adapter reading different names needs them supplied.
-   (sweeper.yml is the one workflow that never touches the tracker.)
+4. Replace the credential env vars in the workflows that talk to the tracker
+   (every workflow passing JIRA_* variables - `grep -l JIRA_
+   .github/workflows/*.yml` lists them). Each passes the adapter's variables
+   through an `env:` block, so a new adapter reading different names needs
+   them supplied.
+5. If the tracker's issue ids are not PROJ-123, set `tracker.key_pattern` in
+   config.yaml (key_pattern() below): branch names, scenario markers, coverage
+   maps, reports and scripts all read keys through key_regex().
 
-Nothing in agents/ changes. Steps 1-3 are the Python contract; step 4 is the
-credential plumbing, which the Protocol deliberately does not cover.
+Nothing in agents/ changes. Steps 1-3 and 5 are the Python contract; step 4 is
+the credential plumbing, which the Protocol deliberately does not cover.
 
 A NOTE ON LABELS
 ----------------
@@ -117,6 +120,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 from typing import Any, Optional, Protocol, runtime_checkable
 
 logger = logging.getLogger(__name__)
@@ -437,6 +441,75 @@ _DEFAULT_RETIRED_LABEL = "ai-retired"
 # retries, with backoff, try it again). Without it a hung connection held the
 # job until the workflow's own timeout.
 _DEFAULT_REQUEST_TIMEOUT_S = 60.0
+
+
+# The shape of an issue key in the tracker (P1-8). Branch names (auto/<KEY>-...),
+# the `# JIRA: <KEY>` scenario markers, coverage maps, Impact Reviews, reports
+# and the maintenance scripts all find keys with key_regex(), never with a
+# regex of their own, so a tracker whose ids look different (`#12`, `12345`,
+# `ENG-7`) is one setting: tracker.key_pattern in config.yaml.
+DEFAULT_KEY_PATTERN = r"[A-Z][A-Z0-9_]*-\d+"
+_KEY_EDGE = r"A-Za-z0-9_"
+
+
+def key_pattern() -> str:
+    """The configured issue-key pattern (tracker.key_pattern), else the
+    default PROJ-123 shape. A pattern that does not compile, has a capturing
+    group or matches an empty string falls back to the default, with one
+    warning - a broken setting must not stop every agent."""
+    raw = None
+    try:
+        from core import yaml_io
+        from config.paths import CONFIG_YAML
+        raw = (((yaml_io.load_file(CONFIG_YAML) or {}).get("tracker") or {})
+               .get("key_pattern"))
+    except Exception:                                              # noqa: BLE001
+        raw = None
+    if not raw:
+        return DEFAULT_KEY_PATTERN
+    try:
+        compiled = re.compile(str(raw))
+        if compiled.groups or compiled.fullmatch(""):
+            raise ValueError("it must have no capturing group and match no empty text")
+    except (re.error, ValueError) as e:
+        _warn_key_pattern(str(raw), str(e))
+        return DEFAULT_KEY_PATTERN
+    return str(raw)
+
+
+_WARNED_KEY_PATTERNS: set = set()
+
+
+def _warn_key_pattern(raw: str, why: str) -> None:
+    if raw not in _WARNED_KEY_PATTERNS:
+        _WARNED_KEY_PATTERNS.add(raw)
+        logging.getLogger(__name__).warning(
+            "tracker.key_pattern %r is not usable (%s); using %s", raw, why, DEFAULT_KEY_PATTERN)
+
+
+def key_regex(whole: bool = False) -> "re.Pattern":
+    """A compiled regex for one issue key, its text in group 1.
+
+    whole=False finds a key inside text, not glued to letters or digits
+    (`auto/PROJ-5-login` -> PROJ-5); whole=True matches a value that IS a
+    key and nothing else."""
+    pattern = key_pattern()
+    if whole:
+        return re.compile(rf"^({pattern})$")
+    return re.compile(rf"(?<![{_KEY_EDGE}])({pattern})(?![{_KEY_EDGE}])")
+
+
+def require_key(value: str, what: str = "--story") -> str:
+    """`value` as an issue key of the tracker's shape (as typed, else in
+    upper case); ValueError otherwise. A story picked by hand reaches branch
+    names, tracker queries and comments, so it must be a key and nothing more."""
+    text = (value or "").strip()
+    whole = key_regex(whole=True)
+    for candidate in (text, text.upper()):
+        if whole.match(candidate):
+            return candidate
+    raise ValueError(f"{what} {value!r} is not an issue key of this tracker "
+                     f"(tracker.key_pattern: {key_pattern()})")
 
 
 def tracker_settings() -> dict:

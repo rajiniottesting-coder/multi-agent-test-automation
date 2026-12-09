@@ -417,7 +417,9 @@ def evidence_steps(tc, tier: str) -> list[str]:
 # ─────────────────────────────────────────────────────────────
 # Citing test cases
 # ─────────────────────────────────────────────────────────────
-_KEY = re.compile(r"\b[A-Z][A-Z0-9]+-\d+\b")
+# The tracker's issue-key shape (tracker.key_pattern), read once at import.
+from integrations.tracker import key_regex as _key_regex
+_KEY = _key_regex()
 EXISTING = "existing scenario"
 
 

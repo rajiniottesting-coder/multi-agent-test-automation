@@ -24,7 +24,9 @@ import argparse
 import re
 import sys
 
-KEY = re.compile(r"^[A-Z][A-Z0-9_]+-\d+$")
+# A value that is one issue key, in the tracker's shape (tracker.key_pattern).
+from integrations.tracker import key_regex
+KEY = key_regex(whole=True)
 
 
 def parse_keys(text: str) -> list[str]:

@@ -29,6 +29,7 @@ tracker:
       inverse_query: str
       from_field: str
   retired_label: str
+  key_pattern: str
   scope:
     labels: list
     excluded_labels: list
