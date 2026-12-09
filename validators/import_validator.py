@@ -50,7 +50,7 @@ import logging
 import re
 import sys
 from pathlib import Path
-from typing import Iterable
+from typing import Iterable, Optional
 
 logger = logging.getLogger(__name__)
 
@@ -201,9 +201,23 @@ def _extract_imports_from_source(source: str) -> list[tuple[str, int]]:
     return out
 
 
+def _roots_for(top_module: str, roots: list) -> list:
+    """The roots `top_module` can come from, as Python finds it at run time:
+    the tests run in the project with the framework after it on the path, so
+    a REGULAR package or module the project holds (pages/, tests/ with their
+    __init__.py) shadows the framework's of the same name - a project's test
+    can never import a page object that only the framework's own project
+    has. Anything else (config.paths, core, ...) may come from either."""
+    project = Path(roots[0])
+    if (project / top_module / "__init__.py").exists() or (project / f"{top_module}.py").exists():
+        return roots[:1]
+    return roots
+
+
 def validate_imports_resolvable(
     generated_files: Iterable,
     project_root: Path,
+    framework_root: Optional[Path] = None,
 ) -> list[str]:
     """Verify every import in generated .py files resolves to something real.
 
@@ -218,6 +232,11 @@ def validate_imports_resolvable(
                         `file_path` and `content` attributes (same shape
                         used by other Agent 2 validators)
         project_root: absolute path to the repo root, for filesystem checks
+        framework_root: where the framework's own modules (config.paths,
+                        core, ...) and its requirements.txt live; default
+                        config.paths.FRAMEWORK_ROOT. A project in a folder or
+                        its own repository imports them from there, so a
+                        module or package found in EITHER root resolves.
 
     Returns:
         List of human-readable error strings, one per unresolvable import.
@@ -231,7 +250,11 @@ def validate_imports_resolvable(
     if not files_list:
         return errors
 
-    requirements = _read_requirements(project_root)
+    if framework_root is None:
+        from config.paths import FRAMEWORK_ROOT
+        framework_root = FRAMEWORK_ROOT
+    roots = [project_root] + ([framework_root] if Path(framework_root) != Path(project_root) else [])
+    requirements = set().union(*(_read_requirements(Path(r)) for r in roots))
 
     # Set of paths being created in this batch — for cross-file imports
     # within the same generation
@@ -262,7 +285,8 @@ def validate_imports_resolvable(
                 continue
 
             # 3. Repo-internal: existing file or planned file
-            if _module_exists_in_repo(module_path, project_root, planned_paths):
+            if any(_module_exists_in_repo(module_path, Path(r), planned_paths)
+                   for r in _roots_for(top_module, roots)):
                 continue
 
             # Couldn't resolve. Build a helpful error in a format the
