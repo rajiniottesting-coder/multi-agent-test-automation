@@ -48,6 +48,46 @@ class TodoPage(BasePage):
         """Delete the todo that reads `text` (its button shows on hover)."""
         self.click_in_row(self.sel("todo_items"), text, self.sel("todo_delete_buttons"))
 
+    def edit_todo_and_save(self, text: str, new_text: str) -> None:
+        """Open the todo that reads `text` for editing, replace its text and
+        press Enter to save.
+
+        The edit field opens pre-filled; `fill` clears it before typing the
+        replacement, which is what selecting-all then typing does for a user.
+        An empty or whitespace-only replacement deletes the todo on save.
+        """
+        self._open_edit_for(text)
+        self.fill(self.sel("todo_edit_input"), new_text)
+        self.press_key(self.sel("todo_edit_input"), "Enter")
+
+    def edit_todo_and_cancel(self, text: str, new_text: str) -> None:
+        """Open the todo that reads `text` for editing, type `new_text`, then
+        press Escape to discard the edit and restore the original text.
+        """
+        self._open_edit_for(text)
+        self.fill(self.sel("todo_edit_input"), new_text)
+        self.press_key(self.sel("todo_edit_input"), "Escape")
+
+    def _open_edit_for(self, text: str) -> None:
+        """Double-click the todo that reads `text` to open its edit field.
+
+        Double-clicking the row's label switches that row into edit mode.
+        click_in_row scopes to the single row holding `text`, so the family
+        selector never resolves to more than one element; it dispatches a
+        double-click there. Then wait for the edit field to appear.
+        """
+        self.click_in_row(
+            self.sel("todo_items"),
+            text,
+            self.sel("todo_titles"),
+        )
+        # click_in_row single-clicks; a todo opens for editing on double-click,
+        # so re-dispatch as a double-click scoped to that one row's label.
+        self.row_containing(self.sel("todo_items"), text).get_by_test_id(
+            "todo-title"
+        ).dblclick()
+        self.wait_visible(self.sel("todo_edit_input"))
+
     def show_active_todos(self) -> None:
         """Switch the list to the Active filter (not-done todos only)."""
         self.click(self.sel("filter_active"))
