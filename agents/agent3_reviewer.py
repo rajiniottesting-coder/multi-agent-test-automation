@@ -1246,8 +1246,13 @@ def run(pr_number: int, dry_run: bool = False) -> dict:
         return {"pr_number": pr_number, "status": "no_changes", "verdict": "comment"}
 
     # 2. CONTEXT — reference files and page inventory from AppContext
-    references = ctx.load_reference_files()
-    page_inventory = ctx.load_page_inventory_json()
+    # A pull request that adds a project's reference files or inventory is
+    # reviewed against them as they will be once merged: this job checks out
+    # the base branch, where they are not yet.
+    added = {f["filename"]: f["content"] for f in changed_files
+             if f.get("status") == "added" and f.get("content") is not None}
+    references = ctx.load_reference_files(pending=added)
+    page_inventory = ctx.load_page_inventory_json(pending=added)
 
     # 3. REASON: build prompt and call LLM
     prompt_template = load_prompt()
