@@ -27,3 +27,5 @@ needs. Exact counts ("2 items left", "the list is empty") are safe to assert.
 - A todo is edited by double-clicking its label; Enter saves, Escape cancels,
   and saving an empty text deletes the todo.
 - The delete button of a todo appears on hover.
+- Clicking "Clear completed" removes every done todo in one action and leaves every active one in place; the counter then reads the number of remaining active todos. If every todo was done, the list becomes empty and the whole footer disappears.
+- Unmarking the last done todo hides the "Clear completed" button again.
