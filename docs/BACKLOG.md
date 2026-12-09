@@ -49,7 +49,6 @@ before a real project; P2 and P3 before a wider rollout.
 
 | ID | Item | Today (gap) | Priority | Cost | Was | Status |
 |---|---|---|---|---|---|---|
-| X2 | Per-run test data (accounts and fixtures seeded per run or worker), then parallel execution; browser turn-taking becomes optional | Shared accounts, one test at a time | P3 | C | N7, F-27 | Done (#629) |
 | X3 | Environment profiles in config (base URL and credentials per environment) and an optional browser matrix in Agent 4 | One base URL, Chromium only | P3 | C | N8, F-28 | Done (#629) |
 
 ### Operations
@@ -131,6 +130,11 @@ close, run-cost samples bounded) waits for E284.
 D7 and D10 are proven live (#481, removed above). On 14 Nov 2026 RP6, RP8,
 RP11, RP12, RP13, D9 and X8 were proven live too (#490, removed above); D8
 waits for its tracker-component check (the project has no components).
+X2 and X3 built on 9 Dec 2026 (#629, P1-11 and P1-12). X2 is proven live the same day
+(#641, removed above): TodoMVC's 12 tests ran in two workers in Chromium, Firefox and
+WebKit - 36 passed - without waiting its turn (#639, run 48256076264), and this
+repository's own project ran as before. X3's browser matrix is proven with it; its
+environment profiles wait for E336 (the repository variable QA_ENV).
 
 At the pipeline's configured price ($5 per million input tokens, $25 per
 million output; scale if the model's real price differs). Calibrated on 3-12
