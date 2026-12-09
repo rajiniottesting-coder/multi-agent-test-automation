@@ -91,6 +91,12 @@ tracker:
   # retries it with backoff. A hung connection no longer holds the job.
   request_timeout_s: 60
 
+  # The shape of an issue key (P1-8): branch names, scenario markers,
+  # coverage maps, reports and scripts find keys with this pattern (a regex
+  # with no capturing group). Unset: PROJ-123. A tracker whose ids look
+  # different sets it, e.g. "#\\d+" for GitHub issues or "\\d+" for Azure Boards.
+  # key_pattern: "[A-Z][A-Z0-9_]*-\\d+"
+
   # This project's slice of the tracker (P0-4). Several application projects
   # can share one tracker project: each owns the issues carrying its labels.
   # Every search the agents make is narrowed to the scope, and every issue they

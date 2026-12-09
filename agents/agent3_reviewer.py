@@ -1305,7 +1305,8 @@ def run(pr_number: int, dry_run: bool = False) -> dict:
     # F-24: a story's PR is reviewed within the story's budget (and every
     # review within the day's). Over a limit the call is not made and the
     # stop is reported on the PR by main().
-    _story = re.match(r"auto/([A-Z][A-Z0-9_]*-\d+)-", pr_metadata.get("head_branch", "") or "")
+    from integrations.tracker import key_pattern
+    _story = re.match(rf"auto/({key_pattern()})-", pr_metadata.get("head_branch", "") or "")
     if _story and not dry_run:
         from core.spend_budget import begin_story
         begin_story(_story.group(1))
@@ -1374,7 +1375,8 @@ def run(pr_number: int, dry_run: bool = False) -> dict:
     usage = log_usage_summary(f"PR #{pr_number} (reviewer)")
     reset_usage()
     import re as _re
-    _m = _re.match(r"auto/([A-Z][A-Z0-9_]*-\d+)-", pr_metadata.get("head_branch", "") or "")
+    from integrations.tracker import key_pattern
+    _m = _re.match(rf"auto/({key_pattern()})-", pr_metadata.get("head_branch", "") or "")
     if _m:
         from core.usage_ledger import post_usage_to_story
         post_usage_to_story(_m.group(1), "Agent 3 (Reviewer)", usage)
