@@ -33,7 +33,10 @@ def _argv(script: str, inputs: dict, tmp_path: Path) -> list:
     script = script.replace("${{ github.event_name }}", "workflow_dispatch")
     out = tmp_path / "argv.txt"
     stub = f'python() {{ printf "%s\\n" "$@" > "{out}"; }}\n'
-    subprocess.run(["bash", "-e", "-c", stub + script], check=True, capture_output=True)
+    # The inputs reach the script as IN_<NAME> variables (never spliced into it)
+    import os
+    env = {**os.environ, **{f"IN_{name.upper()}": value for name, value in inputs.items()}}
+    subprocess.run(["bash", "-e", "-c", stub + script], check=True, capture_output=True, env=env)
     return out.read_text(encoding="utf-8").splitlines()
 
 

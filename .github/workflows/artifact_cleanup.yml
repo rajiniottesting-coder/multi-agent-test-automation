@@ -43,10 +43,11 @@ jobs:
       - run: pip install "requests>=2.32" --quiet
       - name: Delete old artifacts
         env:
+          IN_OLDER_THAN_DAYS: ${{ github.event.inputs.older_than_days }}   # a variable, never spliced into the script
           GITHUB_TOKEN: ${{ github.token }}
           GITHUB_REPO: ${{ github.repository }}
         run: |
           YES=(--yes)
           if [ "${{ github.event.inputs.dry_run }}" = "true" ]; then YES=(); fi
           python -m scripts.cleanup_artifacts \
-            --older-than-days "${{ github.event.inputs.older_than_days || '2' }}" "${YES[@]}"
+            --older-than-days "${IN_OLDER_THAN_DAYS:-2}" "${YES[@]}"

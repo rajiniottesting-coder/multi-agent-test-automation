@@ -152,6 +152,10 @@ jobs:
       - name: Run Agent 1
         working-directory: ${{ env.QA_DIR || '.' }}
         env:
+          # Inputs reach the script as variables, never as text spliced into it.
+          IN_STORY_KEY: ${{ github.event.inputs.story_key }}
+          IN_SPRINT: ${{ github.event.inputs.sprint }}
+          IN_DRY_RUN: ${{ github.event.inputs.dry_run }}
           # LLM credentials (any OpenAI-compatible endpoint)
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           OPENAI_API_BASE: ${{ vars.OPENAI_API_BASE }}
@@ -185,7 +189,7 @@ jobs:
           # Optional flags as arrays: an empty one passes nothing, and a flag
           # with a value stays one argument each (shellcheck SC2086).
           DRY_RUN_FLAG=()
-          if [ "${{ github.event.inputs.dry_run }}" = "true" ]; then
+          if [ "$IN_DRY_RUN" = "true" ]; then
             DRY_RUN_FLAG=(--dry-run)
           fi
 
@@ -194,13 +198,13 @@ jobs:
           # One argument however many words the sprint's name has ("SCRUM
           # Sprint 1" was split into three before).
           SPRINT_FLAG=()
-          if [ -n "${{ github.event.inputs.sprint }}" ]; then
-            SPRINT_FLAG=(--sprint "${{ github.event.inputs.sprint }}")
+          if [ -n "$IN_SPRINT" ]; then
+            SPRINT_FLAG=(--sprint "$IN_SPRINT")
           fi
 
-          if [ -n "${{ github.event.inputs.story_key }}" ]; then
-            echo "Mode: single story (${{ github.event.inputs.story_key }}) — manual trigger"
-            python -m agents.agent1_analyst --story "${{ github.event.inputs.story_key }}" "${DRY_RUN_FLAG[@]}"
+          if [ -n "$IN_STORY_KEY" ]; then
+            echo "Mode: single story ($IN_STORY_KEY) — manual trigger"
+            python -m agents.agent1_analyst --story "$IN_STORY_KEY" "${DRY_RUN_FLAG[@]}"
           else
             echo "Mode: scan (process up to max_stories_per_run from config.yaml)"
             echo "Trigger: ${{ github.event_name }}"
