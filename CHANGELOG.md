@@ -12,6 +12,57 @@ project must do, or "Nothing to change".
 
 ## [Unreleased]
 
+## [1.0.0-rc.2] - 2026-12-09
+
+The P1 and P2 work: how a run is told apart, where it runs, what it costs, and
+how a project is set up and supported.
+
+### Added
+- The issue-key shape comes from the tracker (`tracker.key_pattern`); a
+  hand-picked `--story` that is not a key is refused; workflow inputs reach
+  scripts as variables, never spliced into them (P1-8, P0-7).
+- Each model call is priced at the model that answered it (`pricing.models`);
+  docs/TESTED_MODELS.md records which models the prompt replays hold on (P1-14).
+- One command for every agent and tool (`python -m scripts.qa <command>`), the
+  framework as a container image (Dockerfile, `ghcr.io/<owner>/qa-agents-framework`),
+  the client workflow that runs it, and examples for other CI systems
+  (templates/ci/) (P1-9).
+- Parallel runs for tests that own their data (`test_run.test_data`,
+  `test_run.workers`), a browser matrix (`test_run.browsers`) and environment
+  profiles selected by `QA_ENV` (`environments`) (P1-11, P1-12); TodoMVC runs in
+  Chromium, Firefox and WebKit on two workers.
+- The setup check: `python -m scripts.setup` and Actions -> Setup check (P2-16).
+- The admin page on the reports site: spend, held stories, alerts, stories in
+  flight (P2-17).
+- The version in every run (agent logs and job summaries, the Allure
+  environment, each usage-ledger record), a Problem report issue form and a
+  redacted support bundle (`python -m scripts.support_bundle`) (P2-19).
+- docs/QUICK_START.md, docs/ADMIN_GUIDE.md, docs/USER_GUIDE.md (P1-13).
+
+### Changed
+- Agent 2 is split into agents/agent2/ (features, feedback, context, scan);
+  agents.agent2_coder keeps every name it had (P1-10).
+- Agent 4's browser job runs on ubuntu-24.04, the image the locked Playwright
+  supports for every browser (KNOWN_LIMITATIONS L70).
+
+### Fixed
+- A model's structured answer is found among the objects its reply quotes, and
+  a choice that differs only by case is accepted (core/llm_client.py).
+- A cut-off private key takes only itself out of a prompt or a message
+  (core/redaction.py).
+- Reports records the runs and keeps the pages on the store when GitHub Pages
+  is off; only publishing waits for it.
+
+### Upgrade notes
+- A project in its own repository: check out the tag at `.qa-framework/`, run
+  `python -m scripts.client_sync --root .` and commit the synced runtime files
+  (tests/conftest.py, tests/step_defs/conftest.py) with `.framework-version`.
+- Every new setting has a default that keeps today's behaviour: no
+  `test_run` is shared data, one worker, Chromium; no `environments` and no
+  `QA_ENV` is `app_under_test.base_url`; no `pricing.models` is the run's
+  price pair; no `tracker.key_pattern` is `PROJ-123`.
+- Run `python -m scripts.setup` (or Actions -> Setup check) after upgrading.
+
 ## [1.0.0-rc.1] - 2026-12-09
 
 The first versioned release: the framework as it runs this repository's own
