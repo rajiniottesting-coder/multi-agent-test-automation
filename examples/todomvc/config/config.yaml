@@ -98,6 +98,11 @@ tracker:
   # with no capturing group). Unset: PROJ-123. A tracker whose ids look
   # different sets it, e.g. "#\\d+" for GitHub issues or "\\d+" for Azure Boards.
   # key_pattern: "[A-Z][A-Z0-9_]*-\\d+"
+  # The label of the scenario marker that ties a scenario to its test case:
+  # `# <label>: <KEY> (hash: ...)`. New markers are written with it; markers
+  # with either it or the default JIRA are always read, so changing it keeps
+  # a suite's existing markers. Unset: JIRA.
+  # marker_label: "JIRA"
 
   # This project's slice of the tracker (P0-4). Several application projects
   # can share one tracker project: each owns the issues carrying its labels.

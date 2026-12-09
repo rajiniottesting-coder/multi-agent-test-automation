@@ -130,6 +130,18 @@ DEFAULTS: dict = {
         "workflows": {"agent1_analyst": "agent1_analyst.yml",
                       "agent2_coder": "agent2_coder.yml"},
     },
+    # The pipeline's own names, as the agents find its runs on the repository
+    # host: Agent 3 waits for Agent 4's result, the sweeper re-runs a stalled
+    # review or test run, the health check leaves itself out, the Reports and
+    # the defect triage read Agent 4's report. These are this repository's
+    # workflow files; another CI's pipeline sets its own (REUSE_FOR_NEW_PROJECT,
+    # "Another CI system").
+    "pipelines": {
+        "files": {"agent3_review": "agent3-reviewer.yml",
+                  "agent4_run": "agent4_runner.yml",
+                  "pipeline_health": "pipeline_health.yml"},
+        "agent4_report": {"artifact_prefix": "pytest-report-", "file": "junit.xml"},
+    },
     # Where a story's model-cost ledger is kept (F-31, core/usage_ledger.py):
     # "auto" - hidden issue properties and one cost comment per attempt, edited
     # in place, when the tracker can; "comments" - one [LLM-USAGE] comment per

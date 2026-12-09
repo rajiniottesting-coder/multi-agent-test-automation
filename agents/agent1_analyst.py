@@ -315,7 +315,7 @@ def run(story_id: str, dry_run: bool = False, replay: bool = False) -> dict:
                 f"{story_id} has {existing} linked Test Case(s) but NO "
                 f"'{completion_label}' label - a previous run was INTERRUPTED "
                 f"part-way through creating them, so that set is INCOMPLETE.\n"
-                f"  Delete those {existing} partial Test Case(s) in Jira and "
+                f"  Delete those {existing} partial Test Case(s) in the tracker and "
                 f"re-run to get a clean, complete set.\n"
                 f"  (Refusing to add more: appending to a partial set would mix "
                 f"two drafts and leave duplicates.)"
@@ -478,7 +478,7 @@ def run(story_id: str, dry_run: bool = False, replay: bool = False) -> dict:
     # 3. ACT: create Jira tickets (unless dry-run)
     created_keys = []
     if dry_run:
-        logger.warning("DRY RUN — skipping Jira ticket creation")
+        logger.warning("DRY RUN — skipping tracker issue creation")
     else:
         # The story's components travel to its test cases (traceability);
         # passed only when there are some.
@@ -686,7 +686,7 @@ def print_summary(results: list[dict]) -> bool:
             print("   Nothing to do: this story's test cases were already created.")
         print(f"   Test cases generated: {r.get('test_cases_generated', 0)}")
         if r.get("test_case_keys"):
-            print(f"   Created Jira issues: {', '.join(r['test_case_keys'])}")
+            print(f"   Created tracker issues: {', '.join(r['test_case_keys'])}")
     print("=" * 60)
     return clean
 
@@ -695,8 +695,8 @@ def main():
     from core.version import announce
     announce("Agent 1 (Test Designer)")                 # P2-19: the version this run is
     parser = argparse.ArgumentParser(
-        description="Agent 1 (Test Designer): Generate manual test cases from Jira stories",
-        epilog=("examples:\n  one story          --story PRJ-5\n  scan for ai-ready  (no flags - uses config.yaml selection rules)\n  preview only       --story PRJ-5 --dry-run\n\nNOTE: --story has no re-processing guard. Running it twice on the same\nstory creates DUPLICATE test cases in Jira."),
+        description="Agent 1 (Test Designer): Generate manual test cases from tracker stories",
+        epilog=("examples:\n  one story          --story PRJ-5\n  scan for ai-ready  (no flags - uses config.yaml selection rules)\n  preview only       --story PRJ-5 --dry-run\n\nNOTE: --story has no re-processing guard. Running it twice on the same\nstory creates DUPLICATE test cases in the tracker."),
         formatter_class=argparse.RawDescriptionHelpFormatter)
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument(
@@ -711,7 +711,7 @@ def main():
     parser.add_argument(
         "--dry-run",
         action="store_true",
-        help="Don't create Jira tickets — just print what would happen",
+        help="Don't create tracker issues — just print what would happen",
     )
     parser.add_argument(
         "--sprint",

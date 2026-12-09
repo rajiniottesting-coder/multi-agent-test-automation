@@ -515,6 +515,36 @@ def _warn_key_pattern(raw: str, why: str) -> None:
             "tracker.key_pattern %r is not usable (%s); using %s", raw, why, DEFAULT_KEY_PATTERN)
 
 
+# The label of the scenario marker (`# <LABEL>: <KEY> (hash: ...)`) that ties
+# a scenario to its test case. JIRA is the default and what every marker
+# written so far carries; another tracker sets tracker.marker_label (letters,
+# digits, _ or -). Markers are always READ with either label, so a suite
+# keeps its existing markers when the label changes.
+DEFAULT_MARKER_LABEL = "JIRA"
+_LABEL_SHAPE = re.compile(r"^[A-Za-z][A-Za-z0-9_-]{0,19}$")
+
+
+def marker_label() -> str:
+    """The label new scenario markers are written with (tracker.marker_label)."""
+    raw = None
+    try:
+        from core import yaml_io
+        from config.paths import CONFIG_YAML
+        raw = (((yaml_io.load_file(CONFIG_YAML) or {}).get("tracker") or {})
+               .get("marker_label"))
+    except Exception:                                              # noqa: BLE001
+        raw = None
+    raw = str(raw or "").strip()
+    return raw if _LABEL_SHAPE.match(raw) else DEFAULT_MARKER_LABEL
+
+
+def marker_label_pattern() -> str:
+    """A regex alternation (no capturing group) that matches the configured
+    label and the default one."""
+    labels = dict.fromkeys([marker_label(), DEFAULT_MARKER_LABEL])
+    return "(?:" + "|".join(re.escape(x) for x in labels) + ")"
+
+
 def key_regex(whole: bool = False) -> "re.Pattern":
     """A compiled regex for one issue key, its text in group 1.
 

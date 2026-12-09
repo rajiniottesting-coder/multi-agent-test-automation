@@ -13,6 +13,14 @@
 # default holds a key this file does not.
 repo_host:
   type: str
+pipelines:
+  files:
+    agent3_review: str
+    agent4_run: str
+    pipeline_health: str
+  agent4_report:
+    artifact_prefix: str
+    file: str
 status_workflow:
   enabled: bool
   on_label:
@@ -30,6 +38,7 @@ tracker:
       from_field: str
   retired_label: str
   key_pattern: str
+  marker_label: str
   scope:
     labels: list
     excluded_labels: list

@@ -156,6 +156,12 @@ def present_in_environment(refs: dict, environ=os.environ) -> dict:
 
 
 def identity_check(present: dict | None) -> Check:
+    from integrations.repo_host import configured_type
+    host = configured_type()
+    if host != "github":
+        return Check("identity", WARN,
+                     f"not checked - the agents' identity on {host!r} is its adapter's",
+                     "See REUSE_FOR_NEW_PROJECT.md 'Another repository host'.")
     if present is None:
         return Check("identity", WARN, "not checked - the settings could not be listed")
     secrets, variables = set(present.get("secrets", [])), set(present.get("variables", []))

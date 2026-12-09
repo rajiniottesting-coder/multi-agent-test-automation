@@ -121,11 +121,11 @@ def main() -> int:
     ap.add_argument("--username",
                     default=crawl_credentials()[0],
                     help="Login username for the crawl. Defaults to INVENTORY_USER, else the "
-                         "single APP_USER_<ROLE> in .env / GitHub Secrets.")
+                         "single APP_USER_<ROLE> in .env / the CI's secrets.")
     ap.add_argument("--password",
                     default=crawl_credentials()[1],
                     help="Login password. Defaults to INVENTORY_PASS, else "
-                         "APP_PASSWORD, from .env / GitHub Secrets.")
+                         "APP_PASSWORD, from .env / the CI's secrets.")
     ap.add_argument("--login-url", help="Login page URL/path (default: app root).")
     ap.add_argument("--username-selector", default=None,
                     help="Override auto-detection of the username field (SSO, multi-step forms).")
@@ -225,7 +225,7 @@ def main() -> int:
                 "what it can measure; everything here is what it cannot know.",
             "review_checklist": {
                 "1_WRITE": {
-                    "components": "Jira Component name(s) this page serves, e.g. "
+                    "components": "Component name(s) (the tracker's) this page serves, e.g. "
                                   "['Reports']. Left EMPTY by the crawler. Without "
                                   "it Agent 2 receives the whole inventory for every "
                                   "story instead of just this page.",

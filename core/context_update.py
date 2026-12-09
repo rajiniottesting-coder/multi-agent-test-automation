@@ -1278,6 +1278,8 @@ def components_from_tests(root: Path, keys, inventory: dict) -> tuple[list, list
     The page reading is core.app_context's (page_fixtures, step_file_fixtures),
     shared with the scope of each feature file (X11)."""
     from core.app_context import page_fixtures, step_file_fixtures
+    from integrations.tracker import marker_label_pattern
+    label = marker_label_pattern()
     root = Path(root)
     keys = {k.upper() for k in keys or [] if k}
     stems = []
@@ -1286,7 +1288,7 @@ def components_from_tests(root: Path, keys, inventory: dict) -> tuple[list, list
             text = path.read_text(encoding="utf-8")
         except OSError:
             continue
-        if any(re.search(rf"#\s*JIRA:\s*{re.escape(k)}\b", text, re.I) for k in keys):
+        if any(re.search(rf"#\s*{label}:\s*{re.escape(k)}\b", text, re.I) for k in keys):
             stems.append(path.stem)
     fixtures: set = set()
     for stem in stems:

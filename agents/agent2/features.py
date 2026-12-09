@@ -22,10 +22,14 @@ logger = logging.getLogger("agent2_coder")   # the same log name as before
 
 
 _KEY = _key_pattern()
+# The marker's label: tracker.marker_label, read with the default JIRA too.
+from integrations.tracker import marker_label as _marker_label                  # noqa: E402
+from integrations.tracker import marker_label_pattern as _marker_label_pattern  # noqa: E402
+_LABEL = _marker_label_pattern()
 
 
 _JIRA_MARKER_RE = re.compile(
-    rf"^\s*#\s*JIRA:\s*({_KEY})\s*\(hash:\s*([0-9a-f]{{8}})\s*\)"
+    rf"^\s*#\s*{_LABEL}:\s*({_KEY})\s*\(hash:\s*([0-9a-f]{{8}})\s*\)"
     rf"(?:\s+owner:\s*({_KEY}))?"
     rf"(?:\s+impacted-by:\s*({_KEY}(?:\s*,\s*{_KEY})*))?\s*$",
     re.IGNORECASE,
@@ -64,7 +68,7 @@ def format_marker(jira_key: str, description: str, owner: Optional[str] = None,
     test case with no owner information is exactly the format it always was.
     """
     h = compute_description_hash(description)
-    marker = f"# JIRA: {jira_key} (hash: {h})"
+    marker = f"# {_marker_label()}: {jira_key} (hash: {h})"
     if owner:
         marker += f" owner: {owner.upper()}"
     seen: list = []
@@ -683,7 +687,7 @@ def greedy_title_pairing(titles: dict, test_cases: list[dict]) -> tuple[dict, se
 def _bare_key_comment_above(lines: list, scenario_idx: int, key: str):
     """Index of a hash-less "# JIRA: <key>" comment in the scenario's preamble
     (tags, comments, blank lines above it), else None."""
-    bare = re.compile(rf"^\s*#\s*JIRA:\s*{re.escape(key)}\s*$", re.IGNORECASE)
+    bare = re.compile(rf"^\s*#\s*{_LABEL}:\s*{re.escape(key)}\s*$", re.IGNORECASE)
     keyword_indent = _indent_of(lines[scenario_idx])
     j = scenario_idx - 1
     while j >= 0 and (lines[j].strip() == "" or _is_preamble_line(lines[j], keyword_indent)):

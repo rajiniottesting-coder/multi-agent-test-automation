@@ -53,7 +53,7 @@ from core import junit_marks
 from integrations.repo_host import get_repo_host
 from integrations.tracker import get_tracker
 from core.llm_client import LLMClient
-from core.schemas import RunReport, TestResult, JiraCommentDraft
+from core.schemas import RunReport, StoryCommentDraft, TestResult
 from config import (
     tracker_env_vars,
     REQUIRED_LLM_ENV_VARS,
@@ -448,7 +448,7 @@ def _outage_section(outages: list) -> list:
     return lines
 
 
-def fallback_draft(report: "RunReport", reason) -> JiraCommentDraft:
+def fallback_draft(report: "RunReport", reason) -> StoryCommentDraft:
     """The prose the model would write, written by code: used when the model
     cannot be called (the spend budget, F-24) or its call fails (`reason`: the
     error, or a sentence saying it). Same shape as the prompt asks."""
@@ -469,7 +469,7 @@ def fallback_draft(report: "RunReport", reason) -> JiraCommentDraft:
             lines.append(f"- `{module}::{r.name}` — "
                          + ("**ERRORED**" if r.status == "error" else (msg[0][:160] if msg else "failed")))
     lines += ["", f"_Summary written without the model: {reason}_"]
-    return JiraCommentDraft(title=title, body_markdown="\n".join(lines))
+    return StoryCommentDraft(title=title, body_markdown="\n".join(lines))
 
 
 def _flaky_section(flaky: list) -> list:
@@ -635,11 +635,11 @@ def _scope_to_story(report: "RunReport", cli_pr: int | None = None) -> "RunRepor
 # Story key resolution — figure out which Jira story to comment on
 # ─────────────────────────────────────────────────────────────
 def resolve_story_key(cli_arg: str | None, pr_branch: str | None = None) -> str:
-    """Determine which Jira story to comment on.
+    """Determine which story to comment on.
 
     Priority:
       1. --story CLI argument (explicit, always wins)
-      2. JIRA_STORY_KEY env var
+      2. STORY_KEY env var (JIRA_STORY_KEY, its former name, is still read)
       3. Parsed from PR branch name (any branch containing a Jira key
          like PROJ-123, e.g., 'auto/PROJ-123-feature' or 'feature/PROJ-99-foo')
       4. Raise — we can't guess
@@ -654,7 +654,7 @@ def resolve_story_key(cli_arg: str | None, pr_branch: str | None = None) -> str:
     if cli_arg:
         return cli_arg.upper()
 
-    env_key = os.getenv("JIRA_STORY_KEY")
+    env_key = os.getenv("STORY_KEY") or os.getenv("JIRA_STORY_KEY")
     if env_key:
         return env_key.upper()
 
@@ -678,9 +678,9 @@ def resolve_story_key(cli_arg: str | None, pr_branch: str | None = None) -> str:
             return key
 
     raise ValueError(
-        "Could not determine Jira story key. Provide one of: "
-        "--story <KEY> CLI arg, JIRA_STORY_KEY env var, or run on a "
-        "PR branch with a Jira key (e.g., 'auto/PROJ-123-feature'). "
+        "Could not determine the story key. Provide one of: "
+        "--story <KEY> CLI arg, STORY_KEY env var, or run on a "
+        "PR branch with a story key (e.g., 'auto/PROJ-123-feature'). "
         "See docs/GUIDE.md (§ Branch naming)."
     )
 
@@ -783,16 +783,16 @@ def run(story_key: str, reports_dir: Path, dry_run: bool = False, cli_pr: int | 
         if outages and report.total == 0:
             # F-7: none of the story's tests could be judged. Nothing for the
             # model to summarise - code says so (the outage section follows).
-            draft = JiraCommentDraft(
+            draft = StoryCommentDraft(
                 title="Not judged: the application was unavailable",
                 body_markdown="⚠ **None of this story's tests could be judged** - the "
                               "application was unavailable during the run.")
         else:
             draft = llm.invoke_structured(
                 system_prompt="You are a QA Lead summarizing automated test results for a "
-                              "Jira story.",
+                              "story in the team's issue tracker.",
                 user_prompt=user_prompt,
-                output_schema=JiraCommentDraft,
+                output_schema=StoryCommentDraft,
             )
     except spend_budget.BudgetExceeded as stop:
         # The results are still reported - the model only writes the prose,
@@ -879,7 +879,7 @@ def run(story_key: str, reports_dir: Path, dry_run: bool = False, cli_pr: int | 
 
     # 4. ACT: post to Jira (or preview)
     if dry_run:
-        logger.warning("DRY RUN — not posting to Jira")
+        logger.warning("DRY RUN — not posting to the tracker")
         print("\n" + "=" * 60)
         print(f"DRY RUN — would post to {story_key}")
         print("=" * 60)
@@ -977,14 +977,14 @@ def run(story_key: str, reports_dir: Path, dry_run: bool = False, cli_pr: int | 
 def main():
     from core.version import announce
     announce("Agent 5 (Reporter)")                 # P2-19: the version this run is
-    parser = argparse.ArgumentParser(description="Agent 5 (Reporter): post test results to Jira",
+    parser = argparse.ArgumentParser(description="Agent 5 (Reporter): post test results to the story",
         epilog=("example:\n  --story PRJ-5"),
         formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument(
         "--story",
         default=None,
-        help="Jira story key to comment on (e.g., PROJ-123). "
-             "If omitted, will try to detect from JIRA_STORY_KEY or PR branch name.",
+        help="Story key to comment on (e.g., PROJ-123). "
+             "If omitted, will try to detect from STORY_KEY or the PR branch name.",
     )
     parser.add_argument(
         "--reports-dir",
@@ -1018,7 +1018,7 @@ def main():
         # correct behavior here — exit 0 so the workflow doesn't fail.
         logger.warning(
             f"Skipping Agent 5: {e} "
-            f"(this is expected for non-AI PRs without a Jira key in the branch name)"
+            f"(this is expected for non-AI PRs without a story key in the branch name)"
         )
         sys.exit(0)
 

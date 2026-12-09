@@ -149,6 +149,8 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           AGENTS: ${{ steps.plan.outputs.agents }}
           OUTCOMES: ${{ steps.agent1.outcome }} ${{ steps.agent2.outcome }} ${{ steps.agent3.outcome }}
+          # A replay the model provider (or another service) refused: not a verdict on the prompts.
+          REFUSED: ${{ steps.agent1.outputs.refused }}${{ steps.agent2.outputs.refused }}${{ steps.agent3.outputs.refused }}
         run: |
           if [ -z "$AGENTS" ]; then
             body="## Prompt regression (C3)"$'\n\n'"No Agent 1-3 prompt changed - nothing replayed."
@@ -169,5 +171,11 @@ jobs:
             fi
           fi
           case " $OUTCOMES " in
-            *" failure "*) echo "::error::A replay did not hold - the prompts changed what the agents do."; exit 1 ;;
+            *" failure "*)
+              if [ -n "$REFUSED" ] && ! grep -q "❌" reports/prompt_regression_agent*.md 2>/dev/null; then
+                echo "::error::Not replayed - the model provider or a service refused (see the report). Re-run when it answers."
+              else
+                echo "::error::A replay did not hold - the prompts changed what the agents do."
+              fi
+              exit 1 ;;
           esac

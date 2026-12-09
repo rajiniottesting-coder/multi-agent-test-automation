@@ -161,7 +161,7 @@ def test_every_correction_and_every_unguessed_name_is_reported():
         ["Invoices", "invoce", "Invoice", "Gadget C", "Warehouse"],
         NOTES + ["gadget_a", "gadget_b"], (), SETTINGS))
     assert len(lines) == 4, "an exact name is not reported"
-    assert "`invoce` read as `Invoices` (closest match)" in lines[0] and "rename it in Jira" in lines[0]
+    assert "`invoce` read as `Invoices` (closest match)" in lines[0] and "rename it in the tracker" in lines[0]
     assert "(singular/plural)" in lines[1]
     assert "`Gadget C`" in lines[2] and "nothing was guessed" in lines[2]
     assert "`Warehouse` matches no notes module" in lines[3]
