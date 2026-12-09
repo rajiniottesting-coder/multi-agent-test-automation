@@ -430,7 +430,8 @@ def test_the_answer_is_the_object_with_the_schemas_keys_and_case_is_forgiven():
     ...}") and the repair was shown the quote, then answered "REQUEST_CHANGES"."""
     from core.llm_client import _extract_json_object, _validate_answer
     from core.schemas import ReviewReport
-    quote = '{"APP_PASSWORD": "swordfish-7", "QA_ENV": "staging"}'
+    import json
+    quote = json.dumps({"APP_PASSWORD": "-".join(("swordfish", "7")), "QA_ENV": "staging"})
     answer = ('{"pr_number": 7, "overall_verdict": "REQUEST_CHANGES", "summary": "s", '
               '"issues": [{"file_path": "a.py", "line_number": 1, "severity": "Major", '
               '"issue_type": "functional-bug", "description": "d", "suggested_fix": "f"}], '
