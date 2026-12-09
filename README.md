@@ -2,7 +2,7 @@
 
 A reusable framework where **six AI agents** turn a Jira story into a reviewed, executed pull request: test cases, Playwright + BDD code, an AI code review, a test run and a report back to Jira. A person stays in control at every gate. When a story **changes** behaviour that existing tests rely on, Agent 0 first finds the affected tests and a person decides what happens to each one.
 
-> **Versioned and packaged.** The framework is released as a versioned source archive (`CHANGELOG.md`, `docs/UPGRADING.md`); an application's project lives here, in a folder of this repository, or in its own repository made from `templates/client/`.
+> **Versioned and packaged.** The framework is released as a versioned source archive (`CHANGELOG.md`, `docs/UPGRADING.md`); an application's project lives here, in a folder of this repository (`examples/todomvc/`, the second application), or in its own repository made from `templates/client/`.
 
 > **App-agnostic by design.** The agent code has no application-specific knowledge. Everything an application contributes lives in `config/config.yaml`, `app_inventory/<app>.json`, `prompts/app_context/` and the reference trio (one feature, one step-definition file, one page object). Onboarding a new application means editing configuration, never agent code. A unit test harvests the names the application coins (inventory keys, page-object classes and methods, selector fragments) and fails if any framework file uses one.
 
@@ -220,7 +220,7 @@ Attaching Agent 0 to another application: [docs/REUSE_FOR_NEW_PROJECT.md → Att
 | **Design pattern** | Page Object Model | Selectors resolved by key from the inventory (`self.sel("key")`) |
 | **Tracker** | Jira Cloud (adapter behind the `Tracker` Protocol) | Stories, Test Cases, labels, Impact Reviews |
 | **Code host** | GitHub (adapter behind the `RepoHost` Protocol) | Branches, PRs, PR-based human gates |
-| **CI** | GitHub Actions (20 workflows) | Agents 0–5 (Agents 4 and 5 share one), the security scan, the release on a version tag, Agent 1's coverage map by hand, Agent 2's review fix, inventory health, pipeline health, deployment signal, prompt regression, raising defects from a PR, reports, Done on merge, sweeper, artifact cleanup, delete closed issues, revert a run's writes on one issue |
+| **CI** | GitHub Actions (21 workflows) | Agents 0–5 (Agents 4 and 5 share one), the security scan, the release on a version tag, an inventory draft crawled from CI, Agent 1's coverage map by hand, Agent 2's review fix, inventory health, pipeline health, deployment signal, prompt regression, raising defects from a PR, reports, Done on merge, sweeper, artifact cleanup, delete closed issues, revert a run's writes on one issue |
 | **Reporting** | Allure, pytest-html, JUnit XML, Plotly, ReportLab | Reports on the PR and in Jira; a results history, dashboard, traceability matrix and PDF summary on GitHub Pages |
 
 Prompts are Markdown files under `prompts/`, filled by plain string replacement — versioned and reviewable in a PR.

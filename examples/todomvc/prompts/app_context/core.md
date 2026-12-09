@@ -1,0 +1,29 @@
+# Application under test - TodoMVC (Playwright demo)
+
+A single-page to-do list (the TodoMVC reference app, React build) hosted by
+Playwright for demos: add a todo, mark it done, edit it, delete it, filter the
+list, clear the completed ones.
+
+- URL: https://demo.playwright.dev/todomvc (the list lives at `#/`; the
+  filters change the hash to `#/active` and `#/completed` - same page, no
+  reload).
+- There is NO login and no account: every test starts as an anonymous user.
+
+## Test data
+
+The list is stored in the browser's local storage, and every test gets a fresh
+browser context, so **every test starts with an empty list** and nothing it
+does survives it. A test owns its whole starting state: it adds the todos it
+needs. Exact counts ("2 items left", "the list is empty") are safe to assert.
+
+## Behaviour the tests must respect
+
+- A todo is added by typing into the "What needs to be done?" input and
+  pressing Enter; an empty or whitespace-only entry adds nothing, and the text
+  is trimmed.
+- The footer (item count, filters, "Clear completed") is shown only while the
+  list holds at least one todo; "Clear completed" only while one is done.
+- The counter reads "1 item left" / "N items left" and counts active todos.
+- A todo is edited by double-clicking its label; Enter saves, Escape cancels,
+  and saving an empty text deletes the todo.
+- The delete button of a todo appears on hover.
