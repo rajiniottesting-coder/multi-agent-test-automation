@@ -22,8 +22,10 @@ tests/step_defs/              step definitions; conftest.py is the framework's (
    `v<version>`), as a checkout or its release archive, at `.qa-framework/`
    (ignored by git).
 2. Install its locked dependencies:
-   `pip install --require-hashes -r .qa-framework/requirements.lock` and
-   `python -m playwright install chromium`.
+   `pip install --require-hashes -r .qa-framework/requirements.lock` (Python
+   3.13), then the browsers `test_run.browsers` lists:
+   `bash .qa-framework/scripts/install_browser.sh chromium firefox` (the names
+   it lists).
 3. Point Python at the framework and the framework at this project, from this
    folder:
 
@@ -42,10 +44,33 @@ tests/step_defs/              step definitions; conftest.py is the framework's (
 
 ## Run
 
-- Browser tests: `pytest tests/step_defs`
+- Browser tests: `pytest tests/step_defs`. How they run comes from
+  `test_run` in `config/config.yaml`: `test_data` (`shared` accounts,
+  `test_owned` data, or an account set `per_worker`), `workers` and
+  `browsers`. `python -m core.test_run` prints what it resolves to.
+- Another environment: `QA_ENV=<profile>` picks a profile from
+  `environments` in `config/config.yaml` (its base URL and its own
+  credentials); unset, the top-level settings apply.
 - The CI workflow `.github/workflows/qa-tests.yml` does the same on every pull
-  request against the pinned release, and fails when a synced file was edited
-  or the config does not match the release's schema.
+  request against the pinned release - the workers and browsers `test_run`
+  lists, and `QA_ENV` from the repository variable - and fails when a synced
+  file was edited or the config does not match the release's schema.
+
+## Repository settings
+
+| Setting | Tab | Read by |
+|---|---|---|
+| `QA_FRAMEWORK_REPO` | variable | qa-tests: the framework repository (`owner/name`) |
+| `QA_FRAMEWORK_IMAGE` | variable | qa-agents: `ghcr.io/<owner>/qa-agents-framework:<version>` |
+| `QA_FRAMEWORK_TOKEN` | secret | both: reads the framework repository and its image (private) |
+| `QA_ENV` | variable, optional | qa-tests: the `environments` profile to test |
+| `APP_USER_<ROLE>`, `APP_PASSWORD` | secret | qa-tests: one per login role (`_W<n>` per worker with `per_worker`) |
+| `QA_AGENT_TOKEN` | secret | qa-agents: writes branches and pull requests (a GitHub App token or a PAT) |
+| `JIRA_URL`, `JIRA_PROJECT_KEY`, `JIRA_BOARD_ID`, `OPENAI_API_BASE`, `LLM_MODEL`, `LLM_MODEL_LIGHT` | variable | qa-agents |
+| `JIRA_EMAIL`, `JIRA_API_TOKEN`, `OPENAI_API_KEY` | secret | qa-agents |
+
+A repository of its own gets the browser tests and Agents 1-3, not the whole
+pipeline (the framework's `docs/KNOWN_LIMITATIONS.md`, L64).
 
 ## The agents
 

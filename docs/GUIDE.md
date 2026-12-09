@@ -1912,7 +1912,7 @@ Three distinct test layers exist; they have different triggers and purposes:
 
 | Suite | Trigger | Touches network? | Purpose |
 |---|---|---|---|
-| `tests/unit/` (~5,200 tests, a minute or two on all CPUs) | Every PR and every framework push to `main` — Agent 4's "Framework self-test" step runs `pytest tests/unit/ -n auto` (one worker per CPU; the 15 slowest tests are listed in its log) before the E2E. Also run manually (`python -m pytest tests/unit/ -n auto -q`) before committing any framework change. | No — fully offline (no Jira/GitHub/LLM) | Framework correctness: validators, markers, orphan cleanup, usage tracking, ledger, component filtering, repair routing, step-def splicing, splice grounding, inventory tooling, sweeper, Agent 0 (graph, ranking, review, hand-over, context update, reconcile), and the whole pipeline against a fake tracker and repo host |
+| `tests/unit/` (~5,300 tests, a minute or two on all CPUs) | Every PR and every framework push to `main` — Agent 4's "Framework self-test" step runs `pytest tests/unit/ -n auto` (one worker per CPU; the 15 slowest tests are listed in its log) before the E2E. Also run manually (`python -m pytest tests/unit/ -n auto -q`) before committing any framework change. | No — fully offline (no Jira/GitHub/LLM) | Framework correctness: validators, markers, orphan cleanup, usage tracking, ledger, component filtering, repair routing, step-def splicing, splice grounding, inventory tooling, sweeper, Agent 0 (graph, ranking, review, hand-over, context update, reconcile), and the whole pipeline against a fake tracker and repo host |
 | `tests/step_defs/` (generated E2E) | Every PR that changes more than prompts, docs or Markdown, a push to `main` touching a runtime file, and every night on `main` — same Agent 4 workflow | Yes — drives a real browser against the app under test | Does the application work |
 | `scripts/smoke_test.py` | **Manual only** — run on first setup, after credential/`.env` changes, on a new machine, or when onboarding a new app | Yes — live Jira login, one real LLM call, one browser hit on the app's `base_url` (config-driven) | Is the *environment* wired correctly |
 
@@ -3132,7 +3132,9 @@ propose`), and a scenario no test case could be paired with.
 
 Another pull request's browser run, the nightly run, or a full run started by
 hand started earlier and has not finished; the runs take turns because they
-share the live application and its accounts. The wait is capped at 15
+share the live application and its accounts. Only projects whose tests share
+accounts wait (`test_run.test_data: shared`, the default); with `test_owned`
+or `per_worker` the runs go ahead in parallel. The wait is capped at 15
 minutes, after which the tests run anyway. A full run (nightly or by hand) has
 its own concurrency group, so a merge to `main` while it runs does not cancel
 it.

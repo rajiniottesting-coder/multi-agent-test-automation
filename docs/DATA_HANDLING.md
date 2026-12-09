@@ -57,6 +57,15 @@ send nothing for caching.
   Screenshots and videos show whatever the application showed: run the
   pipeline against a test environment with test data, never production data.
 
+## A support bundle
+
+`python -m scripts.support_bundle` writes a zip on the machine that runs it
+and sends nothing anywhere: the version, which settings are set (names only),
+the redacted config and, with `--run <id>`, the redacted job logs of one CI
+run. It leaves only when a person shares it - read it first: an
+application's own data in a log (a name, an order number) is not a secret and
+stays in.
+
 ## What an adopting organisation decides
 
 1. Which gateway and model provider may receive the prompts above, under
