@@ -545,6 +545,15 @@ def test_reports_workflow_publishes_only_new_results():
     assert "steps.record.outputs.recorded != '0'" in wf
     assert "actions/deploy-pages" in wf and "cancel-in-progress: false" in wf
     assert "secrets.GH_APP_PRIVATE_KEY" in wf and "add-mask" in wf
+    # Pages switched off costs the publishing only: recorded, built, kept on the store
+    import yaml
+    steps = {st.get("name"): st for st in yaml.safe_load(wf)["jobs"]["publish"]["steps"]}
+    assert steps["Configure Pages"]["continue-on-error"] is True
+    for name in ("Build the site", "Keep a copy of the pages on the store", "Save the results store"):
+        assert "steps.pages.outcome" not in steps[name]["if"], name
+    for name in ("Upload the site", "Deploy to GitHub Pages"):
+        assert "steps.pages.outcome == 'success'" in steps[name]["if"], name
+    assert steps["Pages is not enabled"]["if"] == "steps.pages.outcome == 'failure'"
 
 
 def test_allure_history_survives_the_cache():
