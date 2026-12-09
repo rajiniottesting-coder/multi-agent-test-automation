@@ -37,8 +37,25 @@ project, packaged so another application's project can run on it.
   (templates/client/), the runtime-file sync (scripts/client_sync.py), the
   release archive and its smoke test (scripts/release.py), this changelog and
   docs/UPGRADING.md.
+- A second application: the TodoMVC project in examples/todomvc (no login,
+  one page), onboarded and run end to end (SCRUM-472, SCRUM-473, SCRUM-475).
+  Several projects share one tracker project through `tracker.scope`; the
+  workflows run for a project folder (`.github/actions/qa-project`,
+  scripts/qa_project.py) - Agents 1 and 2 by their `project` input, the hand-off
+  or a tracker rule's `client_payload.project`, Agents 3, 4, 5 and Story Done by
+  the pull request's files; Inventory draft crawls an application from CI.
+
+### Fixed
+- A file quoted whole in a prompt can no longer close the prompt's code fence
+  (core/fences.py); a model reply's answer is its longest whole JSON object.
+- click_in_row hovers the row first when its control shows only on hover.
+- Agent 3 reviews a pull request that adds a project's reference files and
+  inventory against them, instead of failing on the base branch.
+- Agent 2's import gate resolves a project's imports against the framework's
+  modules and requirements as well as the project's own.
 
 ### Upgrade notes
-- First release: start a project from templates/client/ (its README.md).
+- First release: start a project from templates/client/ (its README.md), or a
+  folder of this repository (docs/REUSE_FOR_NEW_PROJECT.md).
 - No licence has been granted yet (LICENSE, docs/LEGAL.md): this is a
   pre-release for internal use until that decision is made.
