@@ -619,6 +619,44 @@ class GitHubClient:
             logger.info(f"Label {label!r} not removed from PR #{pr_number}: {e}")
             return False
 
+    # ── Setup (P2-16, scripts/setup.py): optional capabilities ──
+
+    def actions_setting_names(self) -> dict:
+        """The NAMES of the repository's Actions secrets and variables:
+        {"secrets": [...], "variables": [...]}. GitHub never returns a secret's
+        value. Raises when the token may not read them."""
+        import requests
+        out = {}
+        for kind in ("secrets", "variables"):
+            names, page = [], 1
+            while True:
+                resp = requests.get(
+                    f"https://api.github.com/repos/{self.repo_full_name}/actions/{kind}",
+                    params={"per_page": 100, "page": page}, timeout=30,
+                    headers={"Authorization": f"Bearer {self.token}",
+                             "Accept": "application/vnd.github+json"})
+                if resp.status_code >= 400:
+                    try:
+                        message = resp.json().get("message", "")
+                    except ValueError:
+                        message = resp.text[:200]
+                    raise RuntimeError(f"HTTP {resp.status_code} listing Actions {kind}: {message}")
+                batch = [item.get("name", "") for item in resp.json().get(kind, [])]
+                names += batch
+                if len(batch) < 100:
+                    break
+                page += 1
+            out[kind] = names
+        return out
+
+    def label_names(self) -> list:
+        """Every label the repository has."""
+        return [label.name for label in self.repo.get_labels()]
+
+    def create_label(self, name: str, description: str = "") -> None:
+        """Create a repository label (people pick labels from the existing ones)."""
+        self.repo.create_label(name=name, color="ededed", description=description[:100])
+
     def post_pr_comment(self, pr_number: int, body: str) -> str:
         """Post a comment on the PR conversation. Returns the comment URL.
 

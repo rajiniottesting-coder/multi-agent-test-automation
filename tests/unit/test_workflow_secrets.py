@@ -62,7 +62,7 @@ def test_credentials_are_still_secrets(workflow):
     leaked = [
         m.group(1)
         for m in re.finditer(r"([A-Z_]*(?:TOKEN|PASSWORD|KEY|SECRET)[A-Z_]*):\s*"
-                             r"\$\{\{\s*vars\.", body)
+                             r"\$\{\{\s*vars\.(?!\w+ != '' \}\})", body)   # not: is it set
         if m.group(1) != "JIRA_PROJECT_KEY"      # a key by name only
     ]
     assert not leaked, (

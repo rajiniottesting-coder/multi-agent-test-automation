@@ -85,6 +85,11 @@ OPTIONAL CAPABILITY: `run_logs(run_id) -> {"run": {...}, "jobs": [{"name",
 "conclusion", "log"}]}` - a CI run and its jobs' logs, for the support bundle
 (scripts/support_bundle.py, P2-19). Without it the bundle holds no run logs.
 
+OPTIONAL CAPABILITIES (scripts/setup.py, P2-16): `actions_setting_names() ->
+{"secrets": [name], "variables": [name]}` (names only), `label_names() ->
+[name]` and `create_label(name, description)`. A host without them: setup says
+those checks were not run.
+
 OPTIONAL CAPABILITY: `remove_pr_label(pr_number, label) -> bool` takes a label
 off a pull request (scripts/raise_pr_defects.py, D6: the one-shot
 `raise-defect` label). Without it the label stays and a person removes it.

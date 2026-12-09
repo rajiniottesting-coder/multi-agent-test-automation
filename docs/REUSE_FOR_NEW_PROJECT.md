@@ -105,6 +105,20 @@ These files contain zero project-specific knowledge. Reuse as-is:
 
 There are **6 changes** for a new project, plus an optional seventh (Agent 0) and an eighth for operations (health issue, defects, budgets). They are ranked by criticality.
 
+**Check them in one command (P2-16).** `python -m scripts.setup` (or `python -m scripts.qa setup`)
+lists everything the agents need, each line OK, WARN or FAIL with what to do:
+the project (the onboarding check below), every secret and variable the
+workflows read - set, and on the right tab -, the agents' identity (GitHub App,
+else `GH_PAT`), the repository labels people add (`raise-defect`,
+`full-suite`), the tracker's credentials and every issue type and link type
+config.yaml names, and the inventory. It changes nothing unless asked:
+`--apply` creates the missing repository labels; `--crawl` drafts an inventory
+when there is none (a draft beside it, for review). It never sets a secret and
+never creates a tracker issue type or link type - those are an admin's.
+A token can rarely list a repository's secrets, so on GitHub run **Actions ->
+Setup check** (`.github/workflows/setup.yml`): the step is told only whether
+each setting is set, never its value.
+
 ### Change 1 — `config/config.yaml` (MANDATORY)
 
 Edit the `app_under_test` block. Example for a banking app:

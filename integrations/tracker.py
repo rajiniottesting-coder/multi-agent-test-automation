@@ -103,6 +103,9 @@ an adapter written before them stays valid.
                                               delete one CLOSED issue for good,
                                               only with `required_label` when
                                               given (scripts/delete_issues.py)
+    setup_facts() -> {"issue_types": [name], "link_types": [name]}
+                                              what the project offers, checked
+                                              against the config (scripts/setup.py)
     delete_comment(issue_key, comment_id) -> bool
                                               delete one comment of THIS issue;
                                               False when it has no such comment
