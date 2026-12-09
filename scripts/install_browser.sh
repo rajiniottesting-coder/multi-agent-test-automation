@@ -31,7 +31,7 @@ for attempt in 1 2; do
     sleep 30
   fi
 done
-echo "::warning::The OS packages for $browser could not be installed (package mirrors unreachable) - installing the browser alone and checking that it starts"
+echo "::warning::The OS packages for $browser could not be installed (see the package manager's errors above: unreachable mirrors, or packages this OS release does not have) - installing the browser alone and checking that it starts"
 if playwright install "$browser" && python - "$browser" <<'PY'
 import sys
 from playwright.sync_api import sync_playwright
