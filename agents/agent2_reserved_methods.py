@@ -32,7 +32,6 @@ import ast
 import logging
 import re
 import textwrap
-import uuid
 from pathlib import Path
 from core.fences import fenced
 
@@ -453,20 +452,21 @@ def render(results: list, not_drafted=(), limit: int = 0) -> str:
 
 def _log(results: list, raw: dict, out=_print) -> None:
     """Each draft in the run log, folded; commands off while untrusted text prints."""
+    from core import ci_env
     for r in results:
-        token = uuid.uuid4().hex
         status = "shown on the story" if r.get("code") else "not shown"
-        out(f"::group::Suggested method (not committed, {status}): {r['class']}.{r['method']}")
-        out(f"::stop-commands::{token}")
+        body = []
         if r.get("problem"):
-            out(f"Not shown: {r['problem']}")
+            body.append(f"Not shown: {r['problem']}")
         if r.get("missing_elements"):
-            out("Needs element(s) the inventory lacks: " + "; ".join(r["missing_elements"]))
+            body.append("Needs element(s) the inventory lacks: " + "; ".join(r["missing_elements"]))
         if r.get("note"):
-            out(f"Note: {r['note']}")
-        out(r.get("code") or raw.get(f"{r['class']}.{r['method']}") or "(no code)")
-        out(f"::{token}::")
-        out("::endgroup::")
+            body.append(f"Note: {r['note']}")
+        body.append(r.get("code") or raw.get(f"{r['class']}.{r['method']}") or "(no code)")
+        for line in ci_env.untrusted_block(
+                f"Suggested method (not committed, {status}): {r['class']}.{r['method']}",
+                "\n".join(body)):
+            out(line)
 
 
 def suggest(errors, files, *, sites=None, project_root, inventory, prompt: str, helpers: str,

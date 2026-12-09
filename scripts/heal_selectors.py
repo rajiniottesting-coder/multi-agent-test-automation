@@ -6,8 +6,8 @@
 
 Run by Agent 4's triage job after a run on main, on the junit.xml Agent 4
 finalised. `--plan` only reads the report - no browser, no model - and says
-whether any failure is worth checking live (`needed=true|false` to
-$GITHUB_OUTPUT), so the job installs a browser only then. Without it: read the
+whether any failure is worth checking live (the step output
+`needed=true|false`, core.ci_env), so the job installs a browser only then. Without it: read the
 pages live, heal what can be healed in one pull request, and write
 <reports-dir>/heal.json for scripts.triage_failures. What is healed and what is
 left alone: core/selector_heal.py.
@@ -45,10 +45,8 @@ logger = logging.getLogger("heal_selectors")
 
 
 def _output(name: str, value: str) -> None:
-    out = os.getenv("GITHUB_OUTPUT")
-    if out:
-        with open(out, "a", encoding="utf-8") as f:
-            f.write(f"{name}={value}\n")
+    from core import ci_env
+    ci_env.set_outputs({name: value})
 
 
 def read_page(page: str) -> dict | None:

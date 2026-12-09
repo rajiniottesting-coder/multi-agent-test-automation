@@ -265,7 +265,8 @@ def test_a_method_a_reserved_page_lacks_is_a_person_s_step():
     assert "cannot show" in plain and "reserved page object" not in plain
 
 
-def test_refused_files_are_printed_with_workflow_commands_off(capsys):
+def test_refused_files_are_printed_with_workflow_commands_off(capsys, monkeypatch):
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")         # the GitHub Actions log format
     from types import SimpleNamespace as NS
     from agents.agent2_coder import show_refused_files
     show_refused_files([NS(file_path="pages/x_page.py", content="::add-mask::boom\nclass X: pass")])

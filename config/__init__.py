@@ -34,9 +34,26 @@ JIRA_KEY_PATTERN = re.compile(r"\b([A-Z][A-Z0-9_]*-\d+)\b")
 
 # Required environment variables for the full pipeline (every agent).
 # Centralized here so individual agents don't drift on what they require.
+# The tracker's and the repository host's variables are the configured
+# ADAPTER's (integrations.tracker.required_env, integrations.repo_host.required_env):
+# another tool reads other names. The two lists below are the built-in Jira and
+# GitHub adapters', kept for older imports; agents call tracker_env_vars() and
+# host_env_vars().
 REQUIRED_JIRA_ENV_VARS = ["JIRA_URL", "JIRA_EMAIL", "JIRA_API_TOKEN", "JIRA_PROJECT_KEY"]
 REQUIRED_LLM_ENV_VARS = ["OPENAI_API_KEY", "OPENAI_API_BASE"]
 REQUIRED_GITHUB_ENV_VARS = ["GITHUB_TOKEN", "GITHUB_REPO"]
+
+
+def tracker_env_vars() -> list:
+    """The variables the configured tracker adapter needs."""
+    from integrations.tracker import required_env
+    return required_env()
+
+
+def host_env_vars() -> list:
+    """The variables the configured repository-host adapter needs."""
+    from integrations.repo_host import required_env
+    return required_env()
 
 
 # ─────────────────────────────────────────────────────────────

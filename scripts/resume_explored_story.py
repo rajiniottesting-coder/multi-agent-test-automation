@@ -55,10 +55,16 @@ def resume(tracker_factory, host, pr_number: int, workflow: str, dry_run: bool =
         say(f"Page `{page}` is in the inventory now (pull request #{pr_number} merged). "
             "Run Agent 2 with this story's key (handoff.workflows.agent2_coder is not set).")
         return {"status": "no_workflow", "story": story}
+    from integrations.tracker import capability
+    dispatch = capability(host, "dispatch_workflow")
+    if dispatch is None:
+        say(f"Page `{page}` is in the inventory now (pull request #{pr_number} merged). "
+            "Run Agent 2 with this story's key (the repository host cannot start a pipeline).")
+        return {"status": "no_dispatch", "story": story}
     try:
         if not dry_run:
             from core.handoff import project_inputs
-            host.dispatch_workflow(workflow, "main", {"story_key": story, **project_inputs()})
+            dispatch(workflow, "main", {"story_key": story, **project_inputs()})
     except Exception as e:                                         # noqa: BLE001
         say(f"Page `{page}` is in the inventory now (pull request #{pr_number} merged), but "
             f"Agent 2 could not be started ({type(e).__name__}). Run Agent 2 with this "

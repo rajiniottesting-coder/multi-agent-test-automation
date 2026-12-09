@@ -124,8 +124,8 @@ from validators.gherkin_analyzer import (
     _phrase_matches,
 )
 from config import (
-    REQUIRED_GITHUB_ENV_VARS,
-    REQUIRED_JIRA_ENV_VARS,
+    host_env_vars,
+    tracker_env_vars,
     REQUIRED_LLM_ENV_VARS,
     assert_valid_branch_for_pipeline,
     validate_required_env,
@@ -4094,7 +4094,7 @@ def main():
 
     # Fast-fail on missing config — much clearer than a 401 deep in a tool call
     validate_required_env(
-        REQUIRED_JIRA_ENV_VARS + REQUIRED_LLM_ENV_VARS + REQUIRED_GITHUB_ENV_VARS
+        tracker_env_vars() + REQUIRED_LLM_ENV_VARS + host_env_vars()
     )
 
     from core.spend_budget import BudgetExceeded

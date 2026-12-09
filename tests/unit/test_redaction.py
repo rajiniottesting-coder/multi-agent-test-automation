@@ -209,3 +209,17 @@ def test_a_moved_finding_is_not_a_new_secret():
     planted = {"results": {"docs/a.md": [{"hashed_secret": "h2", "line_number": 3,
                                           "type": "Secret Keyword"}]}}
     assert new_findings(planted, baseline) == ["docs/a.md:3 Secret Keyword"]
+
+
+def test_another_tools_credentials_are_removed_by_their_names():
+    """A new adapter's token needs no change here: a variable NAMED like a
+    credential is removed too (9 Dec 2026, tool neutrality)."""
+    from core.redaction import redact, secrets_removed
+    part = "q7Zr" * 4
+    env = {"GITLAB_TOKEN": "glx-" + part, "AZURE_DEVOPS_PAT": "az" + part,
+           "SYSTEM_ACCESSTOKEN": "sys" + part, "CLASSPATH": "/opt/lib/classes" + part,
+           "SHORT_TOKEN": "abc"}
+    text = " ".join(env.values())
+    for out in (redact(text, env), secrets_removed(text, env)):
+        assert "glx-" + part not in out and "az" + part not in out and "sys" + part not in out
+        assert "/opt/lib/classes" + part in out and " abc" in out

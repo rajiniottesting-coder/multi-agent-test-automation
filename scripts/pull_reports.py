@@ -8,8 +8,10 @@ and replaces the folder's contents with its `latest/` pages - Latest run
 no git history, so the folder never grows: run it on a schedule (GUIDE ->
 Reports in a folder on your machine).
 
-The repository is read from GITHUB_REPO, else from this checkout's `origin`.
-A public repository needs no credentials; for a private one set GITHUB_TOKEN
+The repository host is reached through its dependency-free module
+(integrations.repo_host.light(); GitHub: integrations/github_rest.py). For
+GitHub the repository is --repo, else GITHUB_REPO, else this checkout's
+`origin`; a public repository needs no credentials, a private one GITHUB_TOKEN
 (read access). Exit 1 when nothing could be downloaded - the folder is then
 left as it was.
 """
@@ -17,40 +19,32 @@ from __future__ import annotations
 
 import argparse
 import io
-import os
-import re
 import shutil
-import subprocess
 import sys
 import tempfile
-import urllib.request
 import zipfile
 from pathlib import Path
 
 PAGES = "latest/"
 
 
+def _host():
+    """The repository host's dependency-free module (integrations/github_rest.py
+    for GitHub): this runs on a person's machine with nothing else installed."""
+    from integrations.repo_host import configured_type, light
+    host = light()
+    if host is None or not hasattr(host, "branch_archive"):
+        raise ValueError(f"the repository host {configured_type()!r} offers no branch archive")
+    return host
+
+
 def repo_name() -> str:
-    name = (os.getenv("GITHUB_REPO") or "").strip()
-    if name:
-        return name
-    url = subprocess.run(["git", "remote", "get-url", "origin"], capture_output=True,
-                         text=True, timeout=10).stdout.strip()
-    m = re.search(r"github\.com[:/]([^/]+/[^/]+?)(?:\.git)?$", url)
-    if not m:
-        raise ValueError("set GITHUB_REPO (owner/name): origin is not a GitHub repository")
-    return m.group(1)
+    return _host().repository()
 
 
 def download(repo: str, branch: str) -> bytes:
-    req = urllib.request.Request(f"https://api.github.com/repos/{repo}/zipball/{branch}",
-                                 headers={"Accept": "application/vnd.github+json",
-                                          "User-Agent": "pull-reports"})
-    token = (os.getenv("GITHUB_TOKEN") or "").strip()
-    if token:
-        req.add_header("Authorization", f"Bearer {token}")
-    with urllib.request.urlopen(req, timeout=120) as resp:
-        return resp.read()
+    """`branch` of `repo` as a zip archive."""
+    return _host().branch_archive(branch, repo=repo)
 
 
 def extract_pages(archive: bytes, target: Path) -> int:

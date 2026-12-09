@@ -32,6 +32,7 @@ from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from validators.code_safety import _norm, is_framework_file, settings, trusted_paths, unsafe_calls
+from core import ci_env
 
 __all__ = ["trusted_paths", "to_check", "check", "main"]
 
@@ -96,7 +97,7 @@ def main(argv=None) -> int:
     found = check(files, root, s["allow"])
     print(f"code safety: {len(files)} test-code file(s) checked")
     for p, line, what in found:
-        print(f"::error file={p},line={line}::Unsafe code: {what}")
+        ci_env.annotate("error", f"Unsafe code: {what}", file=p, line=line)
         print(f"  UNSAFE {p}:{line} {what}")
     if found:
         print(f"\n{len(found)} unsafe use(s): generated test code reaches the application only "

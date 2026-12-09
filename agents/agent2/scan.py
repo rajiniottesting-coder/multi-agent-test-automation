@@ -302,22 +302,15 @@ def _print_scan_summary(results: list[dict]) -> None:
     # Also into the CI job summary, where a multi-story run is actually read.
     # Without this the only record is the log, and the log of a five-story
     # scan is long enough that nobody reaches the end of it.
-    import os
+    from core import ci_env
 
-    summary_path = os.getenv("GITHUB_STEP_SUMMARY")
-    if not summary_path:
-        return
+    summary = ["", "## Agent 2 (Coder)", "", lines[0], ""]
+    summary += [f"- `{line}`" if line.startswith("[") else f"  - {line.strip()}"
+                for line in lines[1:]]
     try:
-        with open(summary_path, "a", encoding="utf-8") as handle:
-            handle.write("\n## Agent 2 (Coder)\n\n")
-            handle.write(f"{lines[0]}\n\n")
-            for line in lines[1:]:
-                if line.startswith("["):
-                    handle.write(f"- `{line}`\n")
-                else:
-                    handle.write(f"  - {line.strip()}\n")
+        ci_env.add_summary("\n".join(summary))
     except Exception:                                     # noqa: BLE001
-        logger.debug("could not write the scan summary to GITHUB_STEP_SUMMARY")
+        logger.debug("could not write the scan summary to the job summary")
 
 
 def plan_scan(passes, max_stories: int) -> tuple:

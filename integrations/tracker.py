@@ -580,12 +580,32 @@ def tracker_settings() -> dict:
     }
 
 
-def register_adapter(name: str, factory) -> None:
+# The variables each built-in adapter reads; a registered one names its own.
+_REQUIRED_ENV: dict[str, list] = {
+    "jira": ["JIRA_URL", "JIRA_EMAIL", "JIRA_API_TOKEN", "JIRA_PROJECT_KEY"]}
+
+
+def required_env(tracker_type: Optional[str] = None) -> list:
+    """The variables the configured tracker adapter needs (empty when it
+    declared none)."""
+    return list(_REQUIRED_ENV.get((tracker_type or _configured_type()).strip().lower(), []))
+
+
+def register_adapter(name: str, factory, required_env: Optional[list] = None,
+                     issue_url: Optional[tuple] = None) -> None:
     """Register a tracker adapter at runtime.
 
     For a client shipping their own adapter without editing this file.
+    `required_env`: the variables the adapter reads, checked by every agent
+    before it starts. `issue_url`: (base-URL variable, link template with
+    {base} and {key}) for issue_url().
     """
-    _ADAPTERS[name.strip().lower()] = factory
+    key = name.strip().lower()
+    _ADAPTERS[key] = factory
+    if required_env is not None:
+        _REQUIRED_ENV[key] = list(required_env)
+    if issue_url is not None:
+        _ISSUE_URLS[key] = tuple(issue_url)
 
 def registered_types() -> list[str]:
     """Names of the tracker adapters that can be constructed by name (E2)."""

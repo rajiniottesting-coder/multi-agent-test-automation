@@ -187,23 +187,25 @@ def _to_java_regex(pattern: str) -> str:
 def _executor() -> dict:
     """Who ran this, and where the run can be found.
 
-    GitHub Actions exports enough to link the report back to the run that
-    produced it. Locally there is no build to link to, and saying so is more
-    useful than an empty panel that looks like something failed.
+    The CI system exports enough to link the report back to the run that
+    produced it (core.ci_env). Locally there is no build to link to, and
+    saying so is more useful than an empty panel that looks like something
+    failed.
     """
-    server = os.getenv("GITHUB_SERVER_URL", "https://github.com")
-    repo = os.getenv("GITHUB_REPOSITORY")
-    run_id = os.getenv("GITHUB_RUN_ID")
-
-    if repo and run_id:
+    from core import ci_env
+    run_url = ci_env.run_url()
+    if ci_env.in_ci() and run_url:
+        names = {"github": "GitHub Actions", "gitlab": "GitLab CI", "azure": "Azure Pipelines",
+                 "jenkins": "Jenkins"}
+        number = ci_env.run_number()
+        repo = ci_env.repository()
         return {
-            "name": "GitHub Actions",
-            "type": "github",
-            "buildOrder": int(os.getenv("GITHUB_RUN_NUMBER", "0") or 0),
-            "buildName": f"{os.getenv('GITHUB_WORKFLOW', 'workflow')} #"
-                         f"{os.getenv('GITHUB_RUN_NUMBER', '')}",
-            "buildUrl": f"{server}/{repo}/actions/runs/{run_id}",
-            "reportName": f"{repo} — {os.getenv('GITHUB_REF_NAME', '')}".strip(" —"),
+            "name": names[ci_env.system()],
+            "type": ci_env.system(),
+            "buildOrder": int(number) if number.isdigit() else 0,
+            "buildName": f"{ci_env.workflow() or 'workflow'} #{number}",
+            "buildUrl": run_url,
+            "reportName": f"{repo} — {ci_env.branch()}".strip(" —"),
         }
 
     return {

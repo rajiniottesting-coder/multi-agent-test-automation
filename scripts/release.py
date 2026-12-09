@@ -29,6 +29,7 @@ import sys
 import tarfile
 import tempfile
 from pathlib import Path
+from core import ci_env
 
 ROOT = Path(__file__).resolve().parent.parent
 CHANGELOG = ROOT / "CHANGELOG.md"
@@ -178,7 +179,7 @@ def main(argv=None) -> int:
     if args.check:
         problems = tag_problems(args.check, __version__, changelog)
         for p in problems:
-            print(f"::error::{p}")
+            ci_env.annotate("error", f"{p}")
         if not problems:
             print(f"{args.check}: releasable "
                   f"({'pre-release' if is_prerelease(__version__) else 'release'})")
@@ -197,7 +198,7 @@ def main(argv=None) -> int:
     if args.smoke:
         problems = smoke(args.smoke)
         for p in problems:
-            print(f"::error::{p}")
+            ci_env.annotate("error", f"{p}")
         if not problems:
             print(f"{args.smoke.name}: a client project made from its template runs on it")
         return 1 if problems else 0

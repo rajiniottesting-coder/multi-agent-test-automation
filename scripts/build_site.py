@@ -38,6 +38,7 @@ import logging
 import shutil
 import sys
 from pathlib import Path
+from core import ci_env
 
 logger = logging.getLogger("build_site")
 
@@ -1338,7 +1339,7 @@ def main(argv=None) -> int:
     try:
         data = collect(args.store, args.features, now, with_tracker=not args.no_tracker)
     except Exception as e:                                         # noqa: BLE001
-        print(f"::error::Reports not built - the results store could not be read: {e}")
+        ci_env.annotate("error", f"Reports not built - the results store could not be read: {e}")
         return 1
     data["site_url"] = args.site_url
     data["source"] = args.source

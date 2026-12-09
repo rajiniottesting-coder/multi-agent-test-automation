@@ -532,11 +532,38 @@ an in-memory tracker with no query language, no issue types and no
 
 1. Write a `RepoHost` adapter (`integrations/repo_host.py`) the same way:
    branches, files, pull requests, comments, reviews, workflow runs and their
-   artifacts.
-2. The agents' identity on that host: see above.
-3. The CI wiring - `.github/workflows/*.yml` - is GitHub Actions, outside the
-   Protocol. `templates/ci/` shows the agents' commands on GitLab CI, Azure
-   Pipelines and Jenkins (`python -m scripts.qa <command>` in the image).
+   artifacts. Optional capabilities (`dispatch_workflow`, `list_closed_prs`,
+   `check_access`, ... - listed in the module) turn their feature off when
+   absent, and say so.
+2. Register it with what the framework reads without a connection:
+   `register_adapter("<name>", factory, required_env=[...], pr_url=(variable,
+   template), light_module="<module>")` - the variables every agent checks
+   before it starts, how to link a pull request, and a dependency-free module
+   with `pr_files`, `branch_archive` (and, if its CI keeps artifacts,
+   `list_artifacts`, `active_run_ids`, `delete_artifact`) for the steps that
+   run before the dependencies are installed. `integrations/github_rest.py`
+   is GitHub's. A tracker adapter registers the same way
+   (`required_env`, `issue_url`).
+3. Credentials named like one (`*_TOKEN`, `*_PAT`, `*_SECRET`, `*_PASSWORD`,
+   `*_API_KEY`, `*_PRIVATE_KEY`) are redacted from every comment, log excerpt
+   and support bundle with no change (`core/redaction.py`).
+4. The agents' identity on that host: see above.
+
+### Another CI system (GitLab CI, Azure Pipelines, Jenkins)
+
+The framework's code reads its run - id, link, commit, pull request, branch -
+and hands values to later steps (outputs, environment, the job summary,
+annotations, folded log groups) through `core/ci_env.py`, which maps each to
+GitHub Actions, GitLab CI, Azure Pipelines and Jenkins. Nothing else reads a
+CI system's variables or writes its log commands; the build fails when
+something does. On GitLab and Jenkins, which have no channel for step outputs,
+set `QA_OUTPUT_FILE` / `QA_ENV_FILE` to a dotenv file the pipeline reads
+(GitLab: `artifacts: reports: dotenv`).
+
+The pipeline files are the CI system's own: `.github/workflows/*.yml` are
+GitHub Actions. `templates/ci/` shows the agents' commands on GitLab CI, Azure
+Pipelines and Jenkins (`python -m scripts.qa <command>` in the image). Only
+GitHub Actions has run so far (KNOWN_LIMITATIONS L73).
 
 ---
 
