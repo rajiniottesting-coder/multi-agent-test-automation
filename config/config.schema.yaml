@@ -182,6 +182,14 @@ defects:
   record_environment: bool
 usage_ledger:
   store: str
+test_run:
+  test_data: str
+  workers: number
+  browsers: list
+environments:
+  '*':
+    base_url: str
+    credentials_suffix: str
 pricing:
   models:
     '*':

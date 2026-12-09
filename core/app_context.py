@@ -836,9 +836,12 @@ class AppContext:
             f"{len(extendable)} extendable path(s)."
         )
 
+        # The QA_ENV profile's base URL when one is selected (P1-12).
+        from core.test_run import environment
+        profile_url = environment()[1].get("base_url")
         return cls(
             name=aut["name"],
-            base_url=aut["base_url"],
+            base_url=profile_url or aut["base_url"],
             inventory_file=aut["inventory_file"],
             reference_feature=ref_files["feature"],
             reference_step_def=ref_files["step_def"],

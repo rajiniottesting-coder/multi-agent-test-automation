@@ -57,7 +57,11 @@ def _environment_lines(config: dict, project_root: Path) -> list:
             return "unknown"
 
     # BASE_URL overrides config at run time, so report what was actually used.
-    base_url = os.getenv("BASE_URL") or app.get("base_url", "")
+    from core.test_run import base_url as _base_url
+    try:
+        base_url = _base_url()                    # BASE_URL, the QA_ENV profile, the config
+    except ValueError:
+        base_url = os.getenv("BASE_URL") or app.get("base_url", "")
 
     headless = os.getenv("PLAYWRIGHT_HEADLESS")
     if headless is None:

@@ -14,13 +14,17 @@
 # unreachable, the browser alone is installed and STARTED once; the step
 # passes, with a warning, only when the browser really launches. A browser
 # that cannot start still fails the step, saying why.
-# Usage: scripts/install_browser.sh [browser]   (default: chromium)
+#
+# Usage: scripts/install_browser.sh [browser ...]   (default: chromium)
+# Several browsers (test_run.browsers, P1-12) are installed one after another,
+# each with the same retry; the step fails if any of them cannot start.
 set -u
-browser="${1:-chromium}"
 limit="${INSTALL_TIMEOUT:-180}"
+install_one() {
+browser="$1"
 for attempt in 1 2; do
   if timeout "$limit" playwright install --with-deps "$browser"; then
-    exit 0
+    return 0
   fi
   if [ "$attempt" -lt 2 ]; then
     echo "::warning::Installing $browser with its OS packages failed or took over ${limit}s (attempt $attempt of 2) - trying again in 30s"
@@ -36,7 +40,14 @@ with sync_playwright() as p:
 PY
 then
   echo "::warning::$browser starts without the freshly installed OS packages - the run continues"
-  exit 0
+  return 0
 fi
 echo "::error::$browser could not be installed with its OS packages, and does not start without them"
-exit 1
+return 1
+}
+status=0
+[ "$#" -gt 0 ] || set -- chromium
+for b in "$@"; do
+  install_one "$b" || status=1
+done
+exit "$status"
