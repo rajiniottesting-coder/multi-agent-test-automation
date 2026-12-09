@@ -56,12 +56,14 @@ def test_the_agents_jobs_are_all_found():
 @pytest.mark.parametrize("wf", WORKFLOWS, ids=lambda p: p.name)
 def test_no_step_writes_with_gh_pat_directly(wf):
     """GH_PAT is only the identity step's fallback: a step reading it directly
-    would write as a person even with the App configured."""
+    would write as a person even with the App configured. Asking only whether
+    it is set (`${{ secrets.GH_PAT != '' }}`, the setup check) reads no token."""
     for name, job in (_load(wf).get("jobs") or {}).items():
         for step in job.get("steps") or []:
-            env = step.get("env") or {}
+            env = {k: v for k, v in (step.get("env") or {}).items()
+                   if v != "${{ secrets.GH_PAT != '' }}"}
             assert "secrets.GH_PAT" not in str(env), (wf.name, name, step.get("name"))
-            if "secrets.GH_PAT" in str(step):
+            if "secrets.GH_PAT" in str({**step, "env": env}):
                 assert step.get("id") == "identity" and \
                     step["with"]["fallback-token"] == "${{ secrets.GH_PAT }}", (wf.name, name)
 

@@ -81,6 +81,11 @@ OPTIONAL CAPABILITY: `pr_sync_state(pr_number) -> {"base", "conflict",
 "behind_by", "overlap", "conflict_files"}` is how a PR stands against its
 base (core/tracker_watch.py, X5). A host without it is not checked.
 
+OPTIONAL CAPABILITIES (scripts/setup.py, P2-16): `actions_setting_names() ->
+{"secrets": [name], "variables": [name]}` (names only), `label_names() ->
+[name]` and `create_label(name, description)`. A host without them: setup says
+those checks were not run.
+
 OPTIONAL CAPABILITY: `remove_pr_label(pr_number, label) -> bool` takes a label
 off a pull request (scripts/raise_pr_defects.py, D6: the one-shot
 `raise-defect` label). Without it the label stays and a person removes it.

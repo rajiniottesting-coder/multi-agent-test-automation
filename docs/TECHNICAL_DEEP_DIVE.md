@@ -180,7 +180,7 @@ CHANGELOG.md, core/version.py                    — the semantic version and ev
 examples/todomvc/                                — the second application's project (TodoMVC demo, no login, scope label app-todomvc)
 scripts/qa_project.py, .github/actions/qa-project — which project a run is for: the `project` input or the PR's one folder
 scripts/qa.py, Dockerfile, templates/ci/          — one command for every agent and tool; the container image; other CI systems' examples
-.github/workflows/                               — 22 workflows: agents 0–5 (Agent 4 + 5 share one, with the nightly run and the defect triage), security (dependency audit and secret scan), release (on a version tag), container image, inventory draft (crawl from CI), Agent 1's coverage map by hand, Agent 2's review fix, artifact cleanup, delete closed issues, revert issue writes, deployment signal, inventory health, pipeline health, prompt regression, raise PR defects, reports, story-done-on-merge, sweeper
+.github/workflows/                               — 23 workflows: agents 0–5 (Agent 4 + 5 share one, with the nightly run and the defect triage), security (dependency audit and secret scan), release (on a version tag), container image, inventory draft (crawl from CI), Agent 1's coverage map by hand, Agent 2's review fix, artifact cleanup, delete closed issues, revert issue writes, deployment signal, inventory health, pipeline health, prompt regression, raise PR defects, reports, story-done-on-merge, sweeper, setup check
 ```
 
 File sizes change with almost every pull request, so they are not listed here; `wc -l` gives current figures.
@@ -1505,7 +1505,7 @@ Agent prompts (`prompts/agent2_coder_plan.md`, `prompts/agent2_coder_generate.md
 | `prompts/agent*.md` (10 files) | NO |
 | `pages/base_page.py` | NO (universal helpers) |
 | `tests/unit/*.py` | NO |
-| `.github/workflows/*.yml` (22 workflows) | NO |
+| `.github/workflows/*.yml` (23 workflows) | NO |
 
 This isolation is enforced by code, not just convention:
 - Path policy validator rejects plans touching reserved files

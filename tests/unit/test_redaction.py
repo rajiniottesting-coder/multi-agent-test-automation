@@ -98,6 +98,8 @@ def test_every_secret_a_workflow_passes_is_on_the_list():
             envs = [job.get("env") or {}] + [s.get("env") or {} for s in job.get("steps") or []]
             for env in envs:
                 for name, value in env.items():
+                    if re.fullmatch(r"\$\{\{ (secrets|vars)\.\w+ != '' \}\}", str(value)):
+                        continue        # whether it is set (the setup check): no value
                     if re.search(r"secrets\.|steps\.identity\.outputs\.token", str(value)):
                         if name not in redaction.SECRET_ENV:
                             missing.add(f"{wf.name}: {name}")
