@@ -565,6 +565,31 @@ GitHub Actions. `templates/ci/` shows the agents' commands on GitLab CI, Azure
 Pipelines and Jenkins (`python -m scripts.qa <command>` in the image). Only
 GitHub Actions has run so far (KNOWN_LIMITATIONS L73).
 
+#### The pipeline map: what each workflow does, for another CI
+
+Every workflow's logic is a Python command; what a port rebuilds is the
+trigger, the order of the commands, and the parts that are GitHub's own (last
+column). Changed files and labels come from `python -m scripts.pr_files`;
+outputs, summaries and annotations from `core/ci_env.py`.
+
+| Workflow | Starts on | Runs | GitHub's own, to map |
+|---|---|---|---|
+| `agent0_impact` | by hand, schedule, pull request | `agents.agent0_impact`, `scripts.impact_reconcile`, `scripts.propose_inventory_update`, `scripts.start_agent` | the nightly drift report taken from another run's artifact (`gh api .../artifacts`) |
+| `agent1_analyst`, `agent2_coder` | by hand, schedule, a tracker rule (`repository_dispatch`) | `agents.agent1_analyst` / `agents.agent2_coder`, `scripts.start_agent`; `scripts.explore_missing_pages` | the tracker rule's webhook; `.github/actions/qa-project` and `agent-identity` |
+| `agent1_coverage_map`, `inventory_draft`, `setup`, `delete_issues`, `revert_issue_writes` | by hand | `agents.agent1_coverage`, `scripts.generate_inventory`, `scripts.setup`, `scripts.delete_issues`, `scripts.revert_issue_writes` | the `setup` check reads `.github/workflows/` for the settings they need |
+| `agent2_review_fix` | a review asking for changes, a `/fix` comment | `agents.agent2_review_fix` | the review and comment events (other hosts: a webhook, see the identity table above) |
+| `agent3-reviewer` | pull request | `agents.agent3_reviewer` | - |
+| `agent4_runner` | pull request, push, schedule, by hand | `core.test_run`, `scripts.pr_files`, `scripts.check_code_safety`, `scripts.select_tests`, `scripts.app_probe`, pytest, `scripts.finalise_junit`, `scripts.collapse_junit_reruns`, `scripts.heal_selectors`, `scripts.triage_failures`, `scripts.run_summary`, `agents.agent5_reporter` | the turn-taking between pull requests (`scripts/e2e_turn.py` over the Actions runs list; GitLab: `resource_group`, Azure: an exclusive lock); the Allure history cache; the report artifact Agent 5 and Agent 3 read |
+| `raise_pr_defects` | a pull request label | `scripts.raise_pr_defects` | the label event |
+| `story_done_on_merge` | pull request merged | `scripts.close_merged_story`, `scripts.propose_context_addition`, `scripts.resume_explored_story` | the merge event |
+| `deployment_signal` | a deployment (`repository_dispatch`), by hand | `scripts.deployment_signal` | the deployment's webhook |
+| `inventory_health` | schedule | `scripts.app_probe`, `scripts.verify_locators`, `scripts.inventory_health_report`, `scripts.check_inventory_staleness` | - |
+| `pipeline_health`, `sweeper` | schedule | `scripts.pipeline_health_check`, `scripts.watch_tracker`; `scripts.sweep_stalled_prs` | - |
+| `reports` | after Agent 4, by hand | `scripts.record_results`, `scripts.build_site` | GitHub Pages (any static host serves the site), the results store branch |
+| `prompt_regression` | pull request changing prompts | `scripts.pr_files`, `scripts.prompt_regression` | the pull request comment it updates (`gh api`) |
+| `artifact_cleanup` | schedule | `scripts.cleanup_artifacts` | Actions artifacts (GitLab expires them itself: `expire_in`) |
+| `security`, `release`, `container` | pull request, push, tag | `scripts.check_secrets`, `scripts.release`, `docker build` | GitHub releases, GHCR |
+
 ---
 
 ## Changing the test stack (e.g. Playwright + Python to Playwright + JS)
