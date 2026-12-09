@@ -472,7 +472,8 @@ def test_each_scenario_runs_once_per_listed_browser_and_ids_stay_for_one(tmp_pat
     text = cfg.read_text(encoding="utf-8")
 
     def collect(browsers):
-        cfg.write_text(text.replace("browsers: [chromium]", f"browsers: [{browsers}]"),
+        import re
+        cfg.write_text(re.sub(r"browsers: \[[^\]]*\]", f"browsers: [{browsers}]", text, count=1),
                        encoding="utf-8")
         env = dict(os.environ, QA_PROJECT_ROOT=str(project), PYTHONPATH=str(ROOT))
         env.pop("QA_PROJECT_PATH", None)
