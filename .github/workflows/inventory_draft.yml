@@ -4,7 +4,7 @@
 # (scripts/generate_inventory.py, docs/INVENTORY.md). Run locally it needs a
 # machine that can reach the application; this runs it on a GitHub runner,
 # for this repository's own project or a project folder (examples/<app>), and
-# keeps the draft as the run's artifact. Nothing is committed: a person
+# keeps the draft as the run's artifact and in its summary. Nothing is committed: a person
 # curates the draft (keys, components, notes) and commits the result.
 #
 # Credentials: the run passes the APP_USER_REGISTERED / APP_PASSWORD secrets;
@@ -80,6 +80,17 @@ jobs:
           if [ "$NO_LOGIN" = "true" ]; then ARGS+=(--no-login); fi
           mkdir -p reports
           python -m scripts.generate_inventory "${ARGS[@]}"
+
+      - name: Show the draft in the run's summary
+        # Readable where the artifact cannot be downloaded (a proxy, a phone).
+        if: always()
+        working-directory: ${{ env.QA_DIR || '.' }}
+        run: |
+          if [ -f reports/inventory.draft.json ]; then
+            { echo "## Inventory draft (${QA_PROJECT_PATH:-root project})"; echo ""
+              echo '````json'; cat reports/inventory.draft.json; echo ""; echo '````'; } >> "$GITHUB_STEP_SUMMARY"
+            cat reports/inventory.draft.json
+          fi
 
       - name: Keep the draft
         if: always()

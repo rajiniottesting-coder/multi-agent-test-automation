@@ -2,7 +2,7 @@
   "framework_version": "1.0.0-rc.1",
   "files": {
     "pages/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-    "pages/base_page.py": "10871e58aded07c645b18636fe8285c79284daa9ae96b1db1357e61dd01a8d0b",
+    "pages/base_page.py": "b1f92a10cd8fda69384cf2a43ee7cd97a1d56ae653dff441e74764e062820b91",
     "tests/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "tests/conftest.py": "b6e3e399f3b7ffd7e75b54e6232084534e8894fd120a80d9b1ee2ed1b621ed59",
     "tests/step_defs/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",

@@ -1097,6 +1097,9 @@ class BasePage:
         `row_locator` must match the repeating container - a table row, a card -
         not the text element within it.
 
+        A control the row reveals only on hover is reached by hovering the row
+        first, as a user does.
+
         A control can be rendered more than once INSIDE one row - the same
         listing draws a card's Add to cart in the card and again in a hover
         overlay. Playwright is strict, so clicking that pair raised "resolved
@@ -1127,6 +1130,12 @@ class BasePage:
         target = row.first.locator(target_locator)
         target = self._visible_member(target)
         self._wait_for_page_scripts()
+        if target.count() and not target.is_visible():
+            # A control the row shows only while it is hovered (a list item's
+            # delete button): a user moves the pointer onto the row first, and
+            # so does this - otherwise the click waits for a control that
+            # never appears and times out.
+            row.first.hover(timeout=self._default_timeout_ms())
         target.click(timeout=self._default_timeout_ms())
 
     @staticmethod

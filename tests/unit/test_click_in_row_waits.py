@@ -17,6 +17,9 @@ class _Target:
     def count(self):
         return 1
 
+    def is_visible(self):
+        return True
+
     def click(self, timeout=None):
         self.sink.append("clicked")
 
