@@ -20,7 +20,7 @@ ARG VERSION=dev
 LABEL org.opencontainers.image.title="qa-agents-framework" \
       org.opencontainers.image.description="Multi-agent test automation framework: agents, validators, the test browser" \
       org.opencontainers.image.version="${VERSION}" \
-      org.opencontainers.image.licenses="NOASSERTION"
+      org.opencontainers.image.licenses="MIT"
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -31,13 +31,16 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     QA_PROJECT_ROOT=/project
 
 # git: the agents read a project's history; the browser and its OS packages:
-# the project's tests and the inventory tools.
-COPY requirements.lock /opt/qa-framework/requirements.lock
+# the project's tests and the inventory tools. The runtime lock is
+# requirements.lock without its @dev-only section (the framework's own lint
+# tools - ShellCheck's binary is GPL-3.0): scripts/runtime_lock.py, hashes kept.
+COPY requirements.txt requirements.lock scripts/runtime_lock.py /tmp/deps/
 RUN apt-get update \
  && apt-get install -y --no-install-recommends git \
- && pip install --require-hashes -r /opt/qa-framework/requirements.lock \
+ && python /tmp/deps/runtime_lock.py /tmp/deps/requirements.txt /tmp/deps/requirements.lock > /tmp/deps/runtime.lock \
+ && pip install --require-hashes -r /tmp/deps/runtime.lock \
  && playwright install --with-deps chromium \
- && rm -rf /var/lib/apt/lists/*
+ && rm -rf /var/lib/apt/lists/* /tmp/deps
 
 COPY . /opt/qa-framework
 RUN python -c "import sys; sys.path.insert(0, '/opt/qa-framework'); from core.version import __version__; print('framework', __version__)" \

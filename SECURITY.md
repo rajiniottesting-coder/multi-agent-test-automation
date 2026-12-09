@@ -122,3 +122,28 @@ Credentials live only in the repository's Actions secrets and a local `.env`
 (never committed: `.gitignore`). A secret found in the tracked files turns the
 Security workflow red: remove it, rotate it, and only then mark a false
 finding as audited in `.secrets.baseline`.
+
+- **Login accounts:** `APP_USER_<ROLE>` / `APP_PASSWORD`, an environment's own
+  (`APP_USER_<ROLE>_<SUFFIX>`, `environments` in config.yaml, chosen by
+  `QA_ENV`) and, with `test_run.test_data: per_worker`, one account per worker
+  (`APP_USER_<ROLE>_W<n>`). All are secrets; redaction removes their values
+  from every comment, log excerpt and support bundle.
+- **The setup check** (`python -m scripts.setup`, the *Setup* workflow) names
+  settings, never values: in CI the workflow passes `SET_<NAME>=true|false`,
+  not the secrets themselves.
+- **The support bundle** (`python -m scripts.support_bundle`) lists settings by
+  name only and redacts the config and the job logs it collects; read it
+  before you share it - redaction removes what it can recognise.
+
+## The container image
+
+`ghcr.io/<owner>/qa-agents-framework:<version>` is built by the *Container*
+workflow and published only for a release tag. It holds the runtime packages
+of `requirements.lock`, installed with their hashes, and none of the
+`@dev-only` lint tools; the image check fails if one is present. It carries
+no secrets: every credential is passed at run time. The package is private
+while the repository is: pulling it needs a token with `packages: read`.
+
+## Licence
+
+MIT (`LICENSE`); `docs/LEGAL.md` records the open questions.
