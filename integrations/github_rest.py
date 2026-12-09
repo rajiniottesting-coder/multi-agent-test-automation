@@ -10,13 +10,15 @@ github`; another host provides its own module with the same functions, or
 leaves out those it has no equivalent for (the caller says so).
 
     repository(repo=None) -> name               the repository the others use
-    pr_files(pr, repo=None) -> [path]           a pull request's changed files
+    pr_files(pr, repo=None, include_removed=True) -> [path]
+                                                a pull request's changed files
+    pr_labels(pr, repo=None) -> [name]          its labels, read now
     branch_archive(branch, repo=None) -> bytes  a branch as a zip archive
     list_artifacts() -> [dict]                  the CI run artifacts kept
     active_run_ids() -> {run id}                runs still queued or running
     delete_artifact(artifact_id) -> None
 
-Credentials: GITHUB_TOKEN; the repository: `repo` when a function takes one,
+Credentials: GITHUB_TOKEN (or GH_TOKEN, as a workflow gives the gh CLI); the repository: `repo` when a function takes one,
 else GITHUB_REPO, else the CI run's own (core.ci_env), else this checkout's
 `origin` remote.
 """
@@ -57,7 +59,7 @@ def _request(path: str, method: str = "GET", params: dict | None = None,
     req = urllib.request.Request(url, method=method,
                                  headers={"Accept": accept, "User-Agent": "qa-agents-framework",
                                           "X-GitHub-Api-Version": "2022-11-28"})
-    token = (os.getenv("GITHUB_TOKEN") or "").strip()
+    token = (os.getenv("GITHUB_TOKEN") or os.getenv("GH_TOKEN") or "").strip()
     if token:
         req.add_header("Authorization", f"Bearer {token}")
     return urllib.request.urlopen(req, timeout=timeout)
@@ -68,15 +70,24 @@ def _json(path: str, params: dict | None = None):
         return json.load(resp)
 
 
-def pr_files(pr, repo: str | None = None) -> list[str]:
-    """The paths a pull request changes."""
+def pr_files(pr, repo: str | None = None, include_removed: bool = True) -> list[str]:
+    """The paths a pull request changes (without the ones it deletes when
+    `include_removed` is False)."""
     repo, files, page = repository(repo), [], 1
     while True:
         batch = _json(f"/repos/{repo}/pulls/{int(pr)}/files", {"per_page": 100, "page": page})
-        files += [f["filename"] for f in batch]
+        files += [f["filename"] for f in batch
+                  if include_removed or f.get("status") != "removed"]
         if len(batch) < 100:
             return files
         page += 1
+
+
+def pr_labels(pr, repo: str | None = None) -> list[str]:
+    """The labels on a pull request, read now (not from the event)."""
+    repo = repository(repo)
+    return [label["name"] for label in _json(f"/repos/{repo}/issues/{int(pr)}/labels",
+                                             {"per_page": 100})]
 
 
 def branch_archive(branch: str, repo: str | None = None) -> bytes:

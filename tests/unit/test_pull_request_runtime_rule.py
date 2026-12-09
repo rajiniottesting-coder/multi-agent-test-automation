@@ -41,15 +41,22 @@ def _detector_script():
 
 
 def _run_detector(tmp_path, gh_body: str) -> str:
-    """Execute the workflow's own step with a fake `gh` on PATH."""
+    """Execute the workflow's own step with the pull request's files faked:
+    `python3 -m scripts.pr_files` (what the step calls for them) answers with
+    `gh_body`; every other python3 call is the real one."""
     import os
     import subprocess
+    import sys
 
     from config.paths import PROJECT_ROOT
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
-    (bin_dir / "gh").write_text("#!/bin/sh\n" + gh_body)
-    (bin_dir / "gh").chmod(0o755)
+    (bin_dir / "python3").write_text(
+        "#!/bin/sh\n"
+        'if [ "$1" = "-m" ] && [ "$2" = "scripts.pr_files" ]; then\n'
+        + gh_body + "exit $?\nfi\n"
+        f'exec "{sys.executable}" "$@"\n')
+    (bin_dir / "python3").chmod(0o755)
     out = tmp_path / "out"
     env = dict(os.environ, PATH=f"{bin_dir}:{os.environ['PATH']}", GITHUB_OUTPUT=str(out),
                GH_TOKEN="x", PR_NUMBER="1", REPO="o/r")
