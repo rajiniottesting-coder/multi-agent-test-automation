@@ -881,19 +881,32 @@ class AppContext:
     # Content loaders (used by Agent 2 / Agent 3 prompts)
     # ─────────────────────────────────────────────────────────────
 
-    def load_reference_files(self) -> dict[str, str]:
+    def load_reference_files(self, pending: Optional[dict] = None) -> dict[str, str]:
         """Read the reference files' contents (feature, step_def, page_object).
 
         Returns a dict matching the prompt template placeholders:
             {"feature": ..., "step_def": ..., "page_object": ...}
 
+        `pending`: project-relative path -> content of files a pull request
+        adds, read only for a reference file that is not on disk yet. A
+        reviewer checks out the base branch, and the pull request that brings
+        a project's reference files is reviewed against them as they will be
+        once merged.
+
         Raises:
-            FileNotFoundError: if any reference file is missing on disk.
-                The error message includes the config-relative path so the
-                user knows which config entry to fix.
+            FileNotFoundError: if any reference file is missing on disk and
+                not in `pending`. The error message includes the
+                config-relative path so the user knows which config entry to fix.
         """
         out = {}
+        rel = {"feature": self.reference_feature, "step_def": self.reference_step_def,
+               "page_object": self.reference_page_object}
         for key, path in self.reference_file_paths().items():
+            added = (pending.get(_normalize_path(rel[key]))
+                     if pending and not path.exists() else None)
+            if not path.exists() and added is not None:
+                out[key] = added
+                continue
             if not path.exists():
                 raise FileNotFoundError(
                     f"Reference file '{key}' not found at {path}. "
@@ -903,7 +916,8 @@ class AppContext:
             out[key] = path.read_text(encoding="utf-8")
         return out
 
-    def load_page_inventory_json(self, components: Optional[list[str]] = None) -> str:
+    def load_page_inventory_json(self, components: Optional[list[str]] = None,
+                                 pending: Optional[dict] = None) -> str:
         """Read the page inventory JSON as a raw string (for prompt templates
         that interpolate it directly).
 
@@ -932,20 +946,26 @@ class AppContext:
 
         A file that is not valid JSON falls back to the raw text unchanged
         (identical to pre-2.6 behaviour) so a malformed inventory can never make
-        this method start failing. A *missing* file still raises FileNotFoundError.
+        this method start failing. A *missing* file still raises FileNotFoundError,
+        unless `pending` holds it (a pull request adding it, as for
+        load_reference_files).
 
         Raises:
             FileNotFoundError: if the inventory file doesn't exist.
         """
         path = self.inventory_path()
-        if not path.exists():
+        added = (pending.get(_normalize_path(self.inventory_file))
+                 if pending and not path.exists() else None)
+        if not path.exists() and added is None:
             raise FileNotFoundError(
                 f"Page inventory file not found at {path}. "
                 f"Configured under app_under_test.inventory_file in "
                 f"config.yaml. See docs/INVENTORY.md for the "
                 f"required JSON shape."
             )
-        raw = path.read_text(encoding="utf-8")
+        # `pending`: the inventory a pull request adds, when it is not on disk
+        # yet (see load_reference_files).
+        raw = path.read_text(encoding="utf-8") if path.exists() else added
 
         import json
 

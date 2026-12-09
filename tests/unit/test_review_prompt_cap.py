@@ -99,9 +99,9 @@ def world(monkeypatch):
 
     ctx = SimpleNamespace(name="App", reference_feature="f", reference_step_def="s",
                           reference_page_object="p",
-                          load_reference_files=lambda: {"feature": "F", "step_def": "S",
+                          load_reference_files=lambda **kw: {"feature": "F", "step_def": "S",
                                                         "page_object": "P"},
-                          load_page_inventory_json=lambda: "{}")
+                          load_page_inventory_json=lambda **kw: "{}")
     monkeypatch.setattr(a3.AppContext, "load", staticmethod(lambda: ctx))
     monkeypatch.setattr(a3, "get_repo_host", lambda: Host())
     monkeypatch.setattr(a3, "load_prompt", lambda: "RULES {changed_files_section} END")
