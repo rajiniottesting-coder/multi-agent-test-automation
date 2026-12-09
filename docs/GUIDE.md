@@ -1315,6 +1315,7 @@ adding its key to the schema: the unit suite fails otherwise.
 | `JIRA_BOARD_ID` | no* | Agents 1, 2 (scan) | Numeric board ID. *Required only when config.yaml uses `sprint: "auto"`. Find it in the board URL: `.../boards/<ID>` |
 | `LLM_PRICE_INPUT_PER_1M` | no | All LLM agents | USD per 1M **input** tokens (repo **Variable**, not secret — e.g. `3.00`). Enables real cost numbers in logs and the story cost ledger. Unset → tokens still logged, cost shows "n/a". |
 | `LLM_PRICE_OUTPUT_PER_1M` | no | All LLM agents | USD per 1M **output** tokens (e.g. `15.00`). Set both or neither. |
+| `pricing.models` (config.yaml, not an env var) | no | All LLM agents | Price per model, USD per 1M tokens: `{<model>: {input_per_1m, output_per_1m}}`. Each call is priced at the model that answered it (exact name, else the longest listed name it starts with); a model not listed uses the two variables above. List the light and fallback models so their calls are priced right (P1-14). Which models are proven: [TESTED_MODELS.md](./TESTED_MODELS.md) |
 | `OPENAI_API_KEY` | yes | All agents (LLM) | Your LLM provider's API key |
 | `OPENAI_API_BASE` | yes | Same | Base URL of your OpenAI-compatible API endpoint |
 | `LLM_MODEL` | no | Same | Model name sent to the endpoint. Set it explicitly; the code's fallback is only a placeholder |
