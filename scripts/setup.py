@@ -213,14 +213,19 @@ def label_checks(wanted: list, existing: list | None, create=None, why_not: str 
     return out
 
 
+# Keys that name a tracker issue type, besides `issue_type` and `*_issue_type`
+# (watch.story_type, watch.test_case_type, bug_flow.bug_type).
+ISSUE_TYPE_KEYS = frozenset({"issue_type", "story_type", "test_case_type", "bug_type"})
+
+
 def configured_issue_types(config) -> list[str]:
-    """Every issue type the config names (`issue_type`, `*_issue_type`)."""
+    """Every issue type the config names (ISSUE_TYPE_KEYS, `*_issue_type`)."""
     found: set = set()
 
     def walk(node):
         if isinstance(node, dict):
             for key, value in node.items():
-                if (key == "issue_type" or key.endswith("_issue_type")) and isinstance(value, str):
+                if (key in ISSUE_TYPE_KEYS or key.endswith("_issue_type")) and isinstance(value, str):
                     found.add(value)
                 else:
                     walk(value)

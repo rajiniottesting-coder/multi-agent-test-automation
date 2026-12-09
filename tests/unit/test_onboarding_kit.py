@@ -707,7 +707,8 @@ def test_every_issue_and_link_type_the_config_names_is_checked_never_created():
     config = yaml_io.load_file(_ROOT / "config" / "config.yaml")
     types = setup_script.configured_issue_types(config)
     links = setup_script.configured_link_types(config)
-    assert {"Story", "Subtask", "Task", "Bug"} <= set(types) and {"Relates", "Impacts"} <= set(links)
+    assert {"Story", "Subtask", "Task", "Bug", "Test Case"} <= set(types)   # watch.test_case_type
+    assert {"Relates", "Impacts"} <= set(links)
     facts = {"issue_types": types, "link_types": [n for n in links if n != "Impacts"]}
     failed = [c.name for c in setup_script.tracker_checks(config, facts)
               if c.status == onboarding.FAIL]
