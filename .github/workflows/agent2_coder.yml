@@ -122,7 +122,9 @@ jobs:
       - name: Select the project (scripts/qa_project.py)
         uses: ./.github/actions/qa-project
         with:
-          project: ${{ github.event.inputs.project }}
+          # by hand or the hand-off: the input; a tracker rule's
+          # repository_dispatch: client_payload.project
+          project: ${{ github.event.inputs.project || github.event.client_payload.project }}
 
       - name: Agent identity (the GitHub App's token, else GH_PAT)
         id: identity
