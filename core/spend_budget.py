@@ -195,6 +195,27 @@ def day_spent(tracker, day: str, issue: str | None = None) -> float | None:
     return sum(_micro(k, SPEND_PREFIX + ".") for k in keys if k.startswith(prefix)) / 1_000_000
 
 
+def spend_by_day(tracker, now: _dt.datetime, days: int = 7) -> list | None:
+    """[{"day": "YYYY-MM-DD", "spent": USD}] for the last `days` days, oldest
+    first, from ONE listing of the health issue's spend records (the admin
+    page, P2-17). None when the records cannot be read."""
+    from core import pipeline_health
+    from integrations.tracker import capability
+    if capability(tracker, "property_keys") is None:
+        return None
+    issue = pipeline_health.issue_key(tracker, create=False)
+    keys = pipeline_health.record_keys(tracker, SPEND_PREFIX, issue) if issue else []
+    totals: dict = {}
+    for k in keys:
+        part = k[len(SPEND_PREFIX) + 1:].split(".")[0]
+        totals[part] = totals.get(part, 0) + _micro(k, SPEND_PREFIX + ".")
+    out = []
+    for back in range(days - 1, -1, -1):
+        day = day_of(now - _dt.timedelta(days=back))
+        out.append({"day": f"{day[:4]}-{day[4:6]}-{day[6:]}", "spent": totals.get(day, 0) / 1_000_000})
+    return out
+
+
 def day_summary(tracker, issue: str, now: _dt.datetime) -> dict | None:
     """{"day", "spent", "limit"} for the health issue's description."""
     s = settings()
