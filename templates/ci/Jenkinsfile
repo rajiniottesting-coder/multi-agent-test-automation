@@ -1,0 +1,25 @@
+// EXAMPLE (not run in this repository): the agents in Jenkins from the
+// framework's container image (P1-9). Credentials come from the Jenkins
+// credentials store; the tracker and model settings as environment.
+pipeline {
+  agent {
+    docker {
+      image 'ghcr.io/<owner>/qa-agents-framework:<version>'
+      args '--entrypoint=""'
+      registryUrl 'https://ghcr.io'
+      registryCredentialsId 'ghcr'
+    }
+  }
+  triggers { cron('H 4 * * 1-5') }
+  parameters { string(name: 'AGENT', defaultValue: 'agent1') }
+  environment {
+    QA_PROJECT_ROOT = "${WORKSPACE}"
+    JIRA_API_TOKEN = credentials('jira-api-token')
+    OPENAI_API_KEY = credentials('openai-api-key')
+  }
+  stages {
+    stage('agent') {
+      steps { sh "python -m scripts.qa ${params.AGENT} --scan" }
+    }
+  }
+}

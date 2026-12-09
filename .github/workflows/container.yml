@@ -1,0 +1,127 @@
+# Container image: build the framework image, check it as a client project
+# uses it, and publish it for a release (P1-9, Dockerfile).
+#
+#   pull request touching the image  -> build and check (nothing published)
+#   tag v*                          -> build, check, push to GHCR as
+#                                      ghcr.io/<owner>/qa-agents-framework:<version>
+#   by hand                         -> build and check; with a story key, also
+#                                      run Agent 1 from the image as a dry run
+#                                      on that story (real tracker and model,
+#                                      nothing written)
+#
+# The checks: the image reports its version; a project made from
+# templates/client/ syncs its runtime files, passes the onboarding check (the
+# inventory a new project has not built is its one failure) and collects its
+# suite - all with the image's framework only.
+name: Container image
+
+on:
+  pull_request:
+    paths:
+      - "Dockerfile"
+      - ".dockerignore"
+      - "requirements.lock"
+      - "scripts/qa.py"
+      - ".github/workflows/container.yml"
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      story_key:
+        description: "Optional: run Agent 1 from the image as a dry run on this story"
+        required: false
+        default: ""
+      project:
+        description: "The project folder mounted at /project for that dry run (examples/<app>; blank: this repository)"
+        required: false
+        default: "examples/todomvc"
+
+permissions:
+  contents: read
+  packages: write        # push the image to GHCR - used only for a tag
+
+concurrency:
+  group: container-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  image:
+    name: Build, check and publish the image
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+
+      - name: Build the image
+        run: |
+          VERSION=$(python3 -c "import sys; sys.path.insert(0, '.'); from core.version import __version__; print(__version__)")
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          docker build --build-arg VERSION="$VERSION" -t qa-agents-framework:check .
+
+      - name: The image reports its version and holds no project of this repository
+        run: |
+          docker run --rm qa-agents-framework:check version | tee "$RUNNER_TEMP/version.txt"
+          grep -q "qa-agents-framework $VERSION" "$RUNNER_TEMP/version.txt"
+          docker run --rm --entrypoint sh qa-agents-framework:check -c \
+            'cd /opt/qa-framework && for p in features app_inventory examples tests/unit config/config.yaml prompts/app_context .github; do if [ -e "$p" ]; then echo "::error::the image holds $p"; exit 1; fi; done; ls pages tests/step_defs'
+
+      - name: A project made from the template runs on the image
+        run: |
+          PROJECT="$RUNNER_TEMP/client-project"
+          cp -r templates/client "$PROJECT"
+          chmod -R a+rwX "$PROJECT"
+          run() { docker run --rm -v "$PROJECT:/project" qa-agents-framework:check "$@"; }
+          run sync --root .
+          run sync --root . --check
+          set +e
+          run onboard --root . | tee "$RUNNER_TEMP/onboard.txt"
+          set -e
+          grep -q "\[OK  \] config: schema" "$RUNNER_TEMP/onboard.txt"
+          if grep "\[FAIL\]" "$RUNNER_TEMP/onboard.txt" | grep -v "\[FAIL\] inventory:"; then
+            echo "::error::the template project fails a check other than its inventory"; exit 1
+          fi
+          set +e
+          run test --collect-only -q -p no:cacheprovider
+          code=$?
+          set -e
+          [ "$code" = 0 ] || [ "$code" = 5 ] || { echo "::error::collection failed ($code)"; exit 1; }
+
+      - name: Agent 1 from the image, dry run (by hand, with a story key)
+        if: github.event_name == 'workflow_dispatch' && github.event.inputs.story_key != ''
+        env:
+          IN_STORY_KEY: ${{ github.event.inputs.story_key }}
+          IN_PROJECT: ${{ github.event.inputs.project }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          OPENAI_API_BASE: ${{ vars.OPENAI_API_BASE }}
+          LLM_MODEL: ${{ vars.LLM_MODEL_LIGHT || vars.LLM_MODEL }}
+          LLM_PRICE_INPUT_PER_1M: ${{ vars.LLM_PRICE_INPUT_PER_1M }}
+          LLM_PRICE_OUTPUT_PER_1M: ${{ vars.LLM_PRICE_OUTPUT_PER_1M }}
+          JIRA_URL: ${{ vars.JIRA_URL }}
+          JIRA_EMAIL: ${{ secrets.JIRA_EMAIL }}
+          JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
+          JIRA_PROJECT_KEY: ${{ vars.JIRA_PROJECT_KEY }}
+          JIRA_BOARD_ID: ${{ vars.JIRA_BOARD_ID }}
+        run: |
+          python3 scripts/qa_project.py --project "$IN_PROJECT" >/dev/null   # a project folder, or refused
+          SRC="$GITHUB_WORKSPACE/${IN_PROJECT:-.}"
+          chmod -R a+rwX "$SRC"
+          docker run --rm -v "$SRC:/project" \
+            -e OPENAI_API_KEY -e OPENAI_API_BASE -e LLM_MODEL -e LLM_PRICE_INPUT_PER_1M \
+            -e LLM_PRICE_OUTPUT_PER_1M -e JIRA_URL -e JIRA_EMAIL -e JIRA_API_TOKEN \
+            -e JIRA_PROJECT_KEY -e JIRA_BOARD_ID -e CI=true \
+            qa-agents-framework:check agent1 --story "$IN_STORY_KEY" --dry-run
+
+      - name: Publish the image (a release tag)
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OWNER: ${{ github.repository_owner }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          [ "${TAG#v}" = "$VERSION" ] || { echo "::error::tag $TAG is not the code's version $VERSION"; exit 1; }
+          IMAGE="ghcr.io/$(echo "$OWNER" | tr '[:upper:]' '[:lower:]')/qa-agents-framework:$VERSION"
+          echo "$GH_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker tag qa-agents-framework:check "$IMAGE"
+          docker push "$IMAGE"
+          echo "## Published $IMAGE" >> "$GITHUB_STEP_SUMMARY"

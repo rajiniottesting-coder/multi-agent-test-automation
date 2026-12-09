@@ -11,6 +11,7 @@ project takes a new one.
 | Where the project lives | How it runs the framework |
 |---|---|
 | Its own repository, made from `templates/client/` | A checkout of a framework tag at `.qa-framework/`, on `PYTHONPATH`, with `QA_PROJECT_ROOT` at the project (templates/client/README.md) |
+| Its own repository, agents included | The framework's container image (`ghcr.io/<owner>/qa-agents-framework:<version>`) with the project mounted at `/project`: `templates/client/.github/workflows/qa-agents.yml`, or `templates/ci/` for other CI systems |
 | A folder of the framework's repository (`examples/<app>/`) | The repository's own code; the workflows set `QA_PROJECT_ROOT` and `QA_PROJECT_PATH` to the folder (`.github/actions/qa-project`); its runtime files are re-synced in the same pull request as a framework change to them (a unit test fails otherwise) |
 | The framework repository's root (this repository's own project) | Nothing to set: both roots are the repository |
 

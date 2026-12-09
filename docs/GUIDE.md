@@ -2320,6 +2320,20 @@ reads. `--stage` names the step; otherwise the story's labels choose it.
   project, which has no label, lists the folders' labels in
   `excluded_labels`. A unit test fails when a folder's label is not excluded
   at the root.
+- **One command, any CI system (P1-9).** `python -m scripts.qa <command>`
+  runs the module a workflow runs - `agent0` ... `agent5`, `agent2-fix`,
+  `handoff`, `done`, `onboard`, `sync`, `inventory`, `verify-inventory`,
+  `health`, `safety`, `select-tests`, `test`, `version` - with its own
+  arguments and exit code. The **container image** (`Dockerfile`, built and
+  checked by *Container image*, `container.yml`, and pushed to
+  `ghcr.io/<owner>/qa-agents-framework:<version>` for each release tag)
+  holds the framework, the locked dependencies and the browser; a project is
+  mounted at `/project`. A client repository runs its agents with
+  `templates/client/.github/workflows/qa-agents.yml`; `templates/ci/` has
+  GitLab CI, Azure Pipelines and Jenkins examples (not run here: those need
+  their own repository-host adapter or CI wiring). Instead of cron, a tracker
+  rule starts an agent: `repository_dispatch` on GitHub (event type = the
+  agent), a pipeline trigger elsewhere.
 - **Onboarding from CI.** *Inventory draft* (`inventory_draft.yml`, by hand)
   crawls a project's application from a runner and keeps the draft inventory
   as the run's artifact, for a person to curate and commit.
