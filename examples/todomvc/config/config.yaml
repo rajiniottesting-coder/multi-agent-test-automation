@@ -467,7 +467,7 @@ budget:
 
 app_under_test:
   name: "TodoMVC (Playwright demo)"
-  base_url: "https://demo.playwright.dev/todomvc"
+  base_url: "https://demo.playwright.dev"     # the app is at /todomvc/ (app_inventory/todomvc.json)
 
   # Page inventory: pages, element keys and selectors (docs/INVENTORY.md).
   # Build it with the inventory tools, then curate it by hand.
