@@ -502,7 +502,6 @@ def rank(candidates: list, judgements: dict, weights: dict, thresholds: dict,
 # The report, as stored and compared (D4)
 # ─────────────────────────────────────────────────────────────
 
-REPORT_OPEN, REPORT_CLOSE = "{code:json}", "{code}"
 
 
 UNOWNED = "(no owner)"
@@ -547,16 +546,21 @@ DATA_NOTE = ("Agent 0 data - read back by the agents (repeat check, change delta
 
 def embed(report: dict) -> str:
     """The machine copy of the report, under a note telling people to leave it
-    alone. The note sits outside the code block, so extract() is unaffected."""
-    return (DATA_NOTE + "\n" + REPORT_OPEN + "\n" + json.dumps(report, indent=1)
-            + "\n" + REPORT_CLOSE)
+    alone - Markdown, rendered in the tracker's markup by whoever stores it
+    (integrations.tracker.tracker_text). The note sits outside the code block,
+    so extract() is unaffected."""
+    from core.json_block import json_block
+    return DATA_NOTE + "\n" + json_block(report)
+
+
+def _is_report(value) -> bool:
+    return isinstance(value, dict) and "content_hash" in value
 
 
 def extract(text: str) -> Optional[dict]:
     """The report stored by embed(), also after a person edited the issue."""
     from core.json_block import read_json_block
-    data = read_json_block(text)
-    return data if isinstance(data, dict) and "content_hash" in data else None
+    return read_json_block(text, accept=_is_report)
 
 
 def delta(previous: dict, current: dict) -> dict:

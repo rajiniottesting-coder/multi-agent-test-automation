@@ -64,7 +64,7 @@ if __name__ == "__main__":
 from core import impact_analysis as ia
 from core import impact_review
 from core.impact_settings import impact_settings
-from integrations.tracker import get_tracker
+from integrations.tracker import get_tracker, tracker_text
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
                     datefmt="%H:%M:%S")
@@ -472,7 +472,8 @@ def _render_report(report: dict, title: str, data_in: str | None = None) -> str:
     if report["seeds"]["dropped"]:
         lines.append("Dropped invented element keys: " + ", ".join(report["seeds"]["dropped"]))
     if report["ranked"]:                       # no rows: no empty table under "Affected: 0"
-        lines += ["", "||Tier||Score||Test||Owner||Scenario||Evidence||"]
+        lines += ["", "| Tier | Score | Test | Owner | Scenario | Evidence |",
+                  "|---|---|---|---|---|---|"]
     for r in report["ranked"]:
         lines.append(f"|{r['tier']}|{r['score']}|{r['key'] or '-'}|{r['owner'] or '-'}|"
                      f"{r['title']}|{short_evidence(r).replace('|', '/')}|")
@@ -552,7 +553,7 @@ def _manual_section(report: dict) -> list:
     for r in unmarked:
         why = ("reserved file: the agents never edit it" if _norm_path(r.get("file")) in reserved
                else "no test case marker: link one and it becomes a review row")
-        lines.append(f"* {r['ref']} ({r['tier']}, {r['score']}) - {why}")
+        lines.append(f"- {r['ref']} ({r['tier']}, {r['score']}) - {why}")
     return lines
 
 
@@ -757,7 +758,7 @@ def _supersede_open_review(tracker, story_key: str, review: dict, report: dict,
     note = (f"Superseded: the analysis with hash {report['content_hash']} finds no "
             "test this change affects - nothing to decide here.")
     superseded = impact_review.render(story_key, [], intro=note) + "\n\n" + ia.embed(report)
-    tracker.set_description(review["key"], superseded)
+    tracker.set_description(review["key"], tracker_text(tracker, superseded))
     tracker.remove_label(story_key, settings["labels"]["proposed"])
     return review["key"]
 
@@ -783,7 +784,8 @@ def publish(tracker, story_key: str, report: dict, settings: dict, dry_run: bool
         # Shadow mode creates no review and adds no label, but it consumes the
         # trigger: Agent 1 skips impact-check (C1), so leaving it would hold
         # the story back for good and re-run the analysis on every scan.
-        tracker.add_comment(story_key, _render_report(report, title + " (shadow mode)"))
+        tracker.add_comment(story_key, tracker_text(
+            tracker, _render_report(report, title + " (shadow mode)")))
         tracker.remove_label(story_key, labels["check"])
         return {"story": story_key, "action": "shadow-report", "affected": len(report["ranked"])}
 
@@ -792,7 +794,8 @@ def publish(tracker, story_key: str, report: dict, settings: dict, dry_run: bool
     prefix = settings["review"]["summary_prefix"]
     done = settings["review"]["done_status"].strip().lower()
     if not rows:
-        tracker.add_comment(story_key, _with_delta(_render_report(report, title), change))
+        tracker.add_comment(story_key, tracker_text(
+            tracker, _with_delta(_render_report(report, title), change)))
         tracker.remove_label(story_key, labels["check"])
         settled = None
         if review and review["status"].strip().lower() != done:
@@ -810,9 +813,9 @@ def publish(tracker, story_key: str, report: dict, settings: dict, dry_run: bool
         # An open review: replace it, keeping decisions already made on rows
         # that did not change.
         decided = impact_review.parse(review["description"])
-        tracker.set_description(review["key"], impact_review.render(
+        tracker.set_description(review["key"], tracker_text(tracker, impact_review.render(
             story_key, _review_rows(report, decided))
-            + "\n".join(_manual_section(report)) + "\n\n" + ia.embed(report))
+            + "\n".join(_manual_section(report)) + "\n\n" + ia.embed(report)))
         review_key, action = review["key"], "review-updated"
     else:
         if review and change:
@@ -826,7 +829,8 @@ def publish(tracker, story_key: str, report: dict, settings: dict, dry_run: bool
         if rows:
             description = (impact_review.render(story_key, rows, intro="Grouped by owning story.")
                            + "\n".join(_manual_section(report)) + "\n\n" + ia.embed(report))
-            review_key = tracker.create_subtask(story_key, f"{prefix}: {story_key}", description)
+            review_key = tracker.create_subtask(story_key, f"{prefix}: {story_key}",
+                                                tracker_text(tracker, description))
             action = "review-created"
         else:
             review_key, action = review["key"], "no-new-impact"
@@ -838,7 +842,7 @@ def publish(tracker, story_key: str, report: dict, settings: dict, dry_run: bool
         # requirement. Its data block is in the Impact Review, where the agents
         # read it; the story no longer carries a second copy of it (F-31).
         body = _render_report(report, f"{title} - review {review_key}", data_in=review_key)
-        tracker.add_comment(story_key, _with_delta(body, change))
+        tracker.add_comment(story_key, tracker_text(tracker, _with_delta(body, change)))
     # impact-check comes off on every path, or the next scan would analyse the
     # story again. With no new review the story keeps the labels it had.
     tracker.remove_label(story_key, labels["check"])
@@ -1157,9 +1161,9 @@ def settle_drift_story(tracker, drift: dict, report: dict, settings: dict) -> di
     if not review or review["status"].strip().lower() == done:
         return {"drift": "none", "story": story, "review": review["key"] if review else None}
     settled = _supersede_open_review(tracker, story, review, report, settings)
-    tracker.add_comment(story, _render_report(
+    tracker.add_comment(story, tracker_text(tracker, _render_report(
         report, f"Impact report for {story} - no drift affects a test tonight; review "
-                f"{settled} superseded"))
+                f"{settled} superseded")))
     return {"drift": "gone", "story": story, "review_superseded": settled}
 
 
@@ -1173,27 +1177,16 @@ def _drift_components(report: dict, root: Path) -> list:
 
 
 def for_pull_request(body: str) -> str:
-    """The report in the repository host's markdown. It is written in the
-    tracker's markup - a `||Tier||...||` header row and a `{code:json}` data
-    block - which a pull request shows as raw text (4 Nov 2026). The header
-    row gets its separator row; the data block becomes a fenced block folded
-    away under a summary. The first line, which the repeat check reads, is
-    kept as it is."""
-    lines = []
-    for line in body.split("\n"):
-        if line.startswith("||") and line.endswith("||"):
-            cells = [c for c in line.strip("|").split("||")]
-            lines += ["| " + " | ".join(cells) + " |", "|" + "---|" * len(cells)]
-        else:
-            lines.append(line)
-    text = "\n".join(lines)
-    start = text.find(ia.REPORT_OPEN)
-    end = text.rfind(ia.REPORT_CLOSE)
-    if start != -1 and end > start:
-        text = (text[:start] + "<details><summary>Agent 0 data</summary>\n\n```json"
-                + text[start + len(ia.REPORT_OPEN):end] + "```\n</details>"
-                + text[end + len(ia.REPORT_CLOSE):])
-    return text
+    """The report for a pull request. It is Markdown already (pipe table,
+    ```json data block); the data block is folded away under a summary, so the
+    comment shows the table first. The first line, which the repeat check
+    reads, is kept as it is."""
+    start = body.find("```json")
+    end = body.rfind("```")
+    if start == -1 or end <= start:
+        return body
+    return (body[:start] + "<details><summary>Agent 0 data</summary>\n\n"
+            + body[start:end + 3] + "\n</details>" + body[end + 3:])
 
 
 def _posted_on_pr(host, pr_number: int, chash: str) -> bool:

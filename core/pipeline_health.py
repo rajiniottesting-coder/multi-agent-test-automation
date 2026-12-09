@@ -31,7 +31,7 @@ import logging
 import re
 
 from core.ops_settings import section
-from integrations.tracker import capability
+from integrations.tracker import capability, tracker_text
 
 logger = logging.getLogger(__name__)
 
@@ -62,11 +62,7 @@ def _key_number(key: str) -> int:
 
 
 def _render(tracker, markdown: str) -> str:
-    render = capability(tracker, "render_markdown")
-    try:
-        return render(markdown) if render else markdown
-    except Exception:                                              # noqa: BLE001
-        return markdown
+    return tracker_text(tracker, markdown)
 
 
 def issue_key(tracker, create: bool = True):

@@ -917,8 +917,8 @@ def run(story_key: str, reports_dir: Path, dry_run: bool = False, cli_pr: int | 
     # markup converts it (Jira's REST v2 renders wiki markup, where a Markdown
     # table separator becomes a row of dashes and **bold** keeps its stars);
     # a tracker without the capability gets the Markdown as written.
-    render = getattr(jira, "render_markdown", None)
-    body = render(final_body) if callable(render) else final_body
+    from integrations.tracker import tracker_text
+    body = tracker_text(jira, final_body)
     # RP10: the story's results over its runs, as a chart under the report -
     # in the tracker's own markup, so after the Markdown is rendered.
     try:

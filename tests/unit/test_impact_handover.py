@@ -23,7 +23,7 @@ class TestReviewTable:
 
     def test_render_defaults_and_round_trip(self):
         text = impact_review.render("AB-9", self.ROWS)
-        assert "||Test case||Owner||Tier||Score||Evidence||Decision||" in text
+        assert "| Test case | Owner | Tier | Score | Evidence | Decision |\n|---|" in text
         assert impact_review.parse(text) == {"AB-3": "approve", "AB-4": "?"}
         assert "login:error / used by step" in text           # pipes cannot break the row
 

@@ -59,21 +59,18 @@ from __future__ import annotations
 
 import datetime as _dt
 import hashlib
-import json
 import logging
 import re
 from pathlib import Path
 
 from core import junit_marks as jm
-from core.json_block import read_json_block
+from core.json_block import json_block, read_json_block
 from core.ops_settings import section
-from integrations.tracker import add_markdown_comment, capability
+from integrations.tracker import add_markdown_comment, capability, tracker_text
 
 from core.redaction import error_text
 
 logger = logging.getLogger(__name__)
-
-DATA_OPEN, DATA_CLOSE = "{code:json}", "{code}"
 
 
 def settings() -> dict:
@@ -278,19 +275,16 @@ def render(tracker, state: dict) -> str:
         "under `reports/failure-evidence/`.",
         *(["", hint] if (hint := _close_hint()) else []),
     ]
-    text = "\n".join(md)
-    render_md = capability(tracker, "render_markdown")
-    try:
-        text = render_md(text) if render_md else text
-    except Exception:                                              # noqa: BLE001
-        pass
-    return (text + "\n\nTriage data - read back by the pipeline, leave it as it is:\n"
-            + DATA_OPEN + "\n" + json.dumps(state, indent=1) + "\n" + DATA_CLOSE)
+    md += ["", "Triage data - read back by the pipeline, leave it as it is:", json_block(state)]
+    return tracker_text(tracker, "\n".join(md))
+
+
+def _is_state(value) -> bool:
+    return isinstance(value, dict) and bool(value.get("test"))
 
 
 def state_of(description: str) -> dict | None:
-    data = read_json_block(description or "")
-    return data if isinstance(data, dict) and data.get("test") else None
+    return read_json_block(description or "", accept=_is_state)
 
 
 def _failure_excerpt(case) -> str:
