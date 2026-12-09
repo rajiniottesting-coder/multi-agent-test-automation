@@ -1,5 +1,5 @@
 {
-  "framework_version": "1.0.0-rc.1",
+  "framework_version": "1.0.0-rc.2",
   "files": {
     "pages/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "pages/base_page.py": "b1f92a10cd8fda69384cf2a43ee7cd97a1d56ae653dff441e74764e062820b91",
