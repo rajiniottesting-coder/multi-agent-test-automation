@@ -29,3 +29,6 @@ needs. Exact counts ("2 items left", "the list is empty") are safe to assert.
 - The delete button of a todo appears on hover.
 - Clicking "Clear completed" removes every done todo in one action and leaves every active one in place; the counter then reads the number of remaining active todos. If every todo was done, the list becomes empty and the whole footer disappears.
 - Unmarking the last done todo hides the "Clear completed" button again.
+- The "Active" filter lists only todos that are not done; completed todos are hidden. The "All" filter lists every todo regardless of status (completed ones shown as completed, active ones as active).
+- Switching filters does not change the counter: it always reads the number of active todos whichever filter is shown (for example "2 items left" under both Active and All).
+- When every todo is completed, the Active filter shows an empty list while the counter reads "0 items left"; switching to All still shows all the completed todos with the same "0 items left" counter.
