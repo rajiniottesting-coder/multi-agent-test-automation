@@ -1,0 +1,373 @@
+#!/usr/bin/env python3
+"""Set up a project for the agents, or check that it is set up (P2-16).
+
+    python -m scripts.setup              check everything, change nothing
+    python -m scripts.setup --apply      also create what is safe to create:
+                                         the repository labels people add
+    python -m scripts.setup --crawl      and, when the project has no inventory
+                                         yet, draft one from the live application
+    python -m scripts.setup --from-environment
+                                         in CI (.github/workflows/setup.yml): a
+                                         setting is set when the workflow says
+                                         SET_<NAME>=true - a token rarely may
+                                         list a repository's secrets
+
+One list of what the agents need, each line OK, WARN or FAIL with what to do:
+
+  1. project      the onboarding check (core/onboarding.py): config against
+                  the schema, the adapters, the layout, the inventory, markers
+  2. settings     every secret and variable the workflows read is set, on the
+                  right tab - names only: GitHub never returns a value, and
+                  this script never prints one
+  3. identity     the agents' GitHub App (GH_APP_CLIENT_ID, GH_APP_PRIVATE_KEY),
+                  else a personal token (GH_PAT)
+  4. labels       the repository labels a person adds to a pull request
+                  (defects.raise_label, the Agent 4 full_label)
+  5. tracker      the credentials work; every issue type and link type the
+                  config names exists in the project
+  6. inventory    the application's inventory exists (--crawl drafts one)
+
+Read-only unless --apply or --crawl. It never creates a tracker issue type or
+link type (a tracker admin's change), never sets a secret, and never writes
+the project's inventory: --crawl writes a DRAFT next to it for review.
+Exit 1 on any FAIL (--strict: on WARN too).
+"""
+from __future__ import annotations
+
+import argparse
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+if __name__ == "__main__":
+    sys.modules.setdefault("scripts.setup", sys.modules[__name__])
+
+from config.paths import FRAMEWORK_ROOT, PROJECT_ROOT
+from core.onboarding import FAIL, OK, WARN, Check, run_checks, summarise
+
+_MARK = {OK: "OK  ", WARN: "WARN", FAIL: "FAIL"}
+
+# Repository labels a person adds (config path, what it does). The agents add
+# their own labels to tracker issues, where a label needs no creating.
+HOST_LABELS = (
+    (("defects", "raise_label"), "Raise a defect for this pull request's new test failure (D6)"),
+    (("agents", "agent4_runner", "pr_selection", "full_label"),
+     "Run every browser test on this pull request, not a selection (X1)"),
+)
+
+_REF = re.compile(r"\$\{\{\s*(secrets|vars)\.([A-Za-z0-9_]+)\s*\}\}")
+_ENV_REF = re.compile(r"^\s*([A-Z][A-Z0-9_]*):\s*\$\{\{\s*(secrets|vars)\.([A-Za-z0-9_]+)")
+_TAB = {"secrets": "Secrets", "vars": "Variables"}
+
+
+# ─────────────────────────────────────────────────────────────
+# What the workflows read
+# ─────────────────────────────────────────────────────────────
+
+def workflows_dir(root: Path = PROJECT_ROOT) -> Path:
+    """The workflows of the repository the project lives in: its own
+    .github/workflows, else the framework's (a project folder inside it)."""
+    own = Path(root) / ".github" / "workflows"
+    return own if own.is_dir() else FRAMEWORK_ROOT / ".github" / "workflows"
+
+
+def workflow_references(directory: Path) -> tuple[dict, dict]:
+    """({(kind, name): [workflow files]}, {ENV_NAME: (kind, name)}) for every
+    `${{ secrets.X }}` / `${{ vars.X }}` the workflows read. GITHUB_TOKEN is
+    GitHub's own and left out."""
+    refs: dict = {}
+    env: dict = {}
+    for path in sorted(Path(directory).glob("*.y*ml")):
+        text = path.read_text(encoding="utf-8")
+        for kind, name in _REF.findall(text):
+            if name != "GITHUB_TOKEN":
+                refs.setdefault((kind, name), set()).add(path.name)
+        for line in text.splitlines():
+            m = _ENV_REF.match(line)
+            if m and m.group(3) != "GITHUB_TOKEN":
+                env.setdefault(m.group(1), (m.group(2), m.group(3)))
+    return {k: sorted(v) for k, v in refs.items()}, env
+
+
+def required_settings(env: dict) -> set:
+    """The settings the agents cannot start without: the variables
+    config.REQUIRED_*_ENV_VARS name, as the workflows fill them
+    (GITHUB_REPO from vars.GH_REPO, say). GITHUB_TOKEN is the identity's."""
+    from config import (REQUIRED_GITHUB_ENV_VARS, REQUIRED_JIRA_ENV_VARS,
+                        REQUIRED_LLM_ENV_VARS)
+    names = REQUIRED_JIRA_ENV_VARS + REQUIRED_LLM_ENV_VARS + REQUIRED_GITHUB_ENV_VARS
+    return {env[n] for n in names if n in env}
+
+
+def settings_checks(refs: dict, env: dict, present: dict | None,
+                    why_not: str = "") -> list[Check]:
+    """One check per secret or variable the workflows read. `present` is
+    {"secrets": [names], "variables": [names]}, or None when it could not be
+    listed."""
+    if present is None:
+        return [Check("settings", WARN,
+                      f"the repository's secrets and variables could not be listed ({why_not})",
+                      "Run with a token that may read the repository's Actions settings "
+                      "(admin, or a fine-grained token with 'Secrets: read' and "
+                      "'Variables: read'), or compare them with GUIDE.md 'CI secrets' by hand.")]
+    have = {"secrets": set(present.get("secrets", [])), "vars": set(present.get("variables", []))}
+    required = required_settings(env)
+    out = []
+    for (kind, name), files in sorted(refs.items(), key=lambda kv: (kv[0][0], kv[0][1])):
+        other = "vars" if kind == "secrets" else "secrets"
+        label = f"settings: {kind}.{name}"
+        used = f"{len(files)} workflow(s), e.g. {files[0]}"
+        if name in have[kind]:
+            out.append(Check(label, OK, f"set ({used})"))
+        elif name in have[other]:
+            out.append(Check(label, FAIL,
+                             f"set on the {_TAB[other]} tab, but the workflows read it from "
+                             f"{_TAB[kind]} - they get nothing",
+                             f"Move {name} to the {_TAB[kind]} tab (GUIDE.md 'CI secrets': "
+                             "credentials are secrets, identifiers are variables)."))
+        elif (kind, name) in required:
+            out.append(Check(label, FAIL, f"not set - the agents stop without it ({used})",
+                             f"Add {name} on the {_TAB[kind]} tab (GUIDE.md 'CI secrets')."))
+        elif name in ("GH_APP_CLIENT_ID", "GH_APP_PRIVATE_KEY", "GH_PAT"):
+            continue                                   # the identity check says what is needed
+        else:
+            out.append(Check(label, WARN, f"not set - optional, read by {used}",
+                             f"Add {name} on the {_TAB[kind]} tab if you use what it sets "
+                             "(GUIDE.md 'Environment variables')."))
+    return out
+
+
+def present_in_environment(refs: dict, environ=os.environ) -> dict:
+    """The settings the setup workflow says are set (SET_<NAME> is "true":
+    `${{ <kind>.<NAME> != '' }}`, so no value reaches the step), by kind. A
+    value set on the wrong tab reaches the workflow empty: it reads as not set."""
+    out: dict = {"secrets": [], "variables": []}
+    for kind, name in refs:
+        if (environ.get(f"SET_{name}") or "").strip().lower() == "true":
+            out["secrets" if kind == "secrets" else "variables"].append(name)
+    return out
+
+
+def identity_check(present: dict | None) -> Check:
+    if present is None:
+        return Check("identity", WARN, "not checked - the settings could not be listed")
+    secrets, variables = set(present.get("secrets", [])), set(present.get("variables", []))
+    if "GH_APP_CLIENT_ID" in variables and "GH_APP_PRIVATE_KEY" in secrets:
+        return Check("identity", OK, "the agents' GitHub App (GH_APP_CLIENT_ID, GH_APP_PRIVATE_KEY)")
+    if "GH_PAT" in secrets:
+        return Check("identity", WARN,
+                     "a personal token (GH_PAT): the agents act as a person, and the "
+                     "token expires",
+                     "Set up the agents' GitHub App (GUIDE.md 'Agent identity') and add "
+                     "GH_APP_CLIENT_ID (variable) and GH_APP_PRIVATE_KEY (secret).")
+    return Check("identity", FAIL,
+                 "neither the GitHub App nor GH_PAT is set: no agent can push a branch, "
+                 "open a pull request or start another workflow",
+                 "Set up the agents' GitHub App (GUIDE.md 'Agent identity').")
+
+
+# ─────────────────────────────────────────────────────────────
+# Labels and tracker
+# ─────────────────────────────────────────────────────────────
+
+def _get(config: dict, path: tuple):
+    for key in path:
+        config = (config or {}).get(key) if isinstance(config, dict) else None
+    return config
+
+
+def wanted_labels(config: dict) -> list[tuple[str, str]]:
+    out = []
+    for path, what in HOST_LABELS:
+        name = _get(config, path)
+        if isinstance(name, str) and name.strip():
+            out.append((name.strip(), what))
+    return out
+
+
+def label_checks(wanted: list, existing: list | None, create=None, why_not: str = "") -> list[Check]:
+    """Missing labels are created when `create` is given (--apply)."""
+    if existing is None:
+        return [Check("labels", WARN, f"the repository's labels could not be read ({why_not})")]
+    have = {n.lower() for n in existing}
+    out = []
+    for name, what in wanted:
+        if name.lower() in have:
+            out.append(Check(f"label: {name}", OK, "exists"))
+        elif create is None:
+            out.append(Check(f"label: {name}", WARN, f"missing - people cannot pick it ({what})",
+                             "Run with --apply to create it."))
+        else:
+            try:
+                create(name, what)
+                out.append(Check(f"label: {name}", OK, "created"))
+            except Exception as exc:                              # noqa: BLE001
+                out.append(Check(f"label: {name}", FAIL, f"could not be created ({exc})",
+                                 "Create it in the repository's Labels page."))
+    return out
+
+
+def configured_issue_types(config) -> list[str]:
+    """Every issue type the config names (`issue_type`, `*_issue_type`)."""
+    found: set = set()
+
+    def walk(node):
+        if isinstance(node, dict):
+            for key, value in node.items():
+                if (key == "issue_type" or key.endswith("_issue_type")) and isinstance(value, str):
+                    found.add(value)
+                else:
+                    walk(value)
+        elif isinstance(node, list):
+            for item in node:
+                walk(item)
+    walk(config)
+    return sorted(found)
+
+
+def configured_link_types(config: dict) -> list[str]:
+    links = _get(config, ("tracker", "link_types")) or {}
+    return sorted({(v or {}).get("name") for v in links.values()
+                   if isinstance(v, dict) and (v or {}).get("name")})
+
+
+def tracker_checks(config: dict, facts: dict | None, why_not: str = "") -> list[Check]:
+    if facts is None:
+        return [Check("tracker: issue and link types", WARN,
+                      f"not checked ({why_not})")]
+    out = []
+    have_types = {t.lower() for t in facts.get("issue_types", [])}
+    have_links = {t.lower() for t in facts.get("link_types", [])}
+    for kind, names, have, admin in (
+            ("issue type", configured_issue_types(config), have_types,
+             "Add the issue type to the project's scheme, or change the config to one it has."),
+            ("link type", configured_link_types(config), have_links,
+             "A tracker admin adds the link type, or tracker.link_types names one that exists.")):
+        for name in names:
+            if name.lower() in have:
+                out.append(Check(f"tracker: {kind} {name}", OK, "exists"))
+            else:
+                out.append(Check(f"tracker: {kind} {name}", FAIL,
+                                 "named in config.yaml but not in the tracker project", admin))
+    return out
+
+
+def inventory_check(config: dict, root: Path, crawl: bool, run=subprocess.run) -> Check:
+    rel = _get(config, ("app_under_test", "inventory_file"))
+    if not rel:
+        return Check("inventory file", WARN, "app_under_test.inventory_file is not set",
+                     "Name the inventory in config.yaml, then run with --crawl.")
+    path = Path(root) / rel
+    if path.is_file() and path.stat().st_size > 2:
+        return Check("inventory file", OK, f"{rel}")
+    draft = str(Path(rel).with_suffix("")) + ".draft.json"
+    command = [sys.executable, "-m", "scripts.generate_inventory", "--crawl", "--output", draft]
+    if not crawl:
+        return Check("inventory file", WARN, f"{rel} does not exist yet",
+                     "Run with --crawl (or the Inventory draft workflow, which crawls "
+                     f"from CI), review the draft, then save it as {rel}.")
+    done = run(command, cwd=str(root))
+    if getattr(done, "returncode", 1) == 0:
+        return Check("inventory file", WARN, f"drafted {draft} from the live application",
+                     f"Review the draft (human-only fields are stubs), then save it as {rel}.")
+    return Check("inventory file", FAIL, f"the crawl failed (exit {done.returncode})",
+                 "Check BASE_URL and the login variables, then run --crawl again.")
+
+
+# ─────────────────────────────────────────────────────────────
+# Run
+# ─────────────────────────────────────────────────────────────
+
+def _connect(kind: str):
+    """The configured adapter, or (None, why) - without credentials the
+    checks that need it say so instead of failing."""
+    try:
+        if kind == "tracker":
+            from integrations.tracker import get_tracker
+            return get_tracker(fresh=True), ""
+        from integrations.repo_host import get_repo_host
+        return get_repo_host(fresh=True), ""
+    except Exception as exc:                                     # noqa: BLE001
+        return None, f"{type(exc).__name__}: {str(exc)[:160]}"
+
+
+def _call(obj, name: str, *args):
+    fn = getattr(obj, name, None) if obj is not None else None
+    if not callable(fn):
+        return None, f"the adapter has no {name}()"
+    try:
+        return fn(*args), ""
+    except Exception as exc:                                     # noqa: BLE001
+        return None, f"{type(exc).__name__}: {str(exc)[:160]}"
+
+
+def run(root: Path, *, apply: bool = False, crawl: bool = False,
+        from_environment: bool = False) -> list[tuple[str, list[Check]]]:
+    from core import yaml_io
+    try:
+        config = yaml_io.load_file(Path(root) / "config" / "config.yaml") or {}
+    except OSError:
+        config = {}                       # the project check says what is missing
+    sections = [("1. Project", run_checks(root))]
+
+    refs, env = workflow_references(workflows_dir(root))
+    host, host_why = _connect("repo host")
+    if from_environment:
+        present, why = present_in_environment(refs), ""
+    else:
+        present, why = (None, host_why) if host is None else _call(host, "actions_setting_names")
+    sections.append(("2. Secrets and variables", settings_checks(refs, env, present, why)))
+    sections.append(("3. Agent identity", [identity_check(present)]))
+
+    existing, lwhy = (None, host_why) if host is None else _call(host, "label_names")
+    create = getattr(host, "create_label", None) if apply else None
+    sections.append(("4. Repository labels",
+                     label_checks(wanted_labels(config), existing, create, lwhy)))
+
+    tracker, twhy = _connect("tracker")
+    access, awhy = (None, twhy) if tracker is None else _call(tracker, "check_access")
+    tracker_part = [Check("tracker: credentials", OK, f"accepted ({access.get('who')})")
+                    if access else
+                    Check("tracker: credentials", FAIL, f"refused or missing ({awhy})",
+                          "Set JIRA_URL, JIRA_EMAIL, JIRA_API_TOKEN, JIRA_PROJECT_KEY "
+                          "(GUIDE.md 'Environment variables').")]
+    facts, fwhy = (None, awhy) if not access else _call(tracker, "setup_facts")
+    sections.append(("5. Tracker", tracker_part + tracker_checks(config, facts, fwhy)))
+    sections.append(("6. Inventory", [inventory_check(config, Path(root), crawl)]))
+    return sections
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description="Set up a project for the agents, or check it is.")
+    ap.add_argument("--root", default=str(PROJECT_ROOT), help="the project root")
+    ap.add_argument("--apply", action="store_true",
+                    help="create the missing repository labels (nothing else is created)")
+    ap.add_argument("--crawl", action="store_true",
+                    help="no inventory yet: draft one from the live application")
+    ap.add_argument("--from-environment", action="store_true",
+                    help="a setting is set when SET_<NAME> is true in the environment "
+                         "(the setup workflow passes whether each is set, never its value)")
+    ap.add_argument("--strict", action="store_true", help="exit 1 on WARN as well as FAIL")
+    args = ap.parse_args(argv)
+    from core.version import __version__
+    sections = run(Path(args.root), apply=args.apply, crawl=args.crawl,
+                   from_environment=args.from_environment)
+    print(f"qa-agents-framework {__version__} setup for {Path(args.root).resolve()}"
+          f"{' (--apply)' if args.apply else ' (check only)'}")
+    every = []
+    for title, checks in sections:
+        print(f"\n{title}")
+        for c in checks:
+            print(f"  [{_MARK[c.status]}] {c.name}: {c.detail}")
+            if c.action and c.status != OK:
+                print(f"         -> {c.action}")
+        every += checks
+    counts = summarise(every)
+    print(f"\n  {counts[OK]} ok, {counts[WARN]} warn, {counts[FAIL]} fail")
+    return 1 if counts[FAIL] or (args.strict and counts[WARN]) else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
