@@ -647,3 +647,30 @@ def test_the_image_leaves_out_what_the_release_archive_leaves_out():
     assert "--require-hashes -r /opt/qa-framework/requirements.lock" in dockerfile
     assert 'ENTRYPOINT ["python", "-m", "scripts.qa"]' in dockerfile
     assert "QA_PROJECT_ROOT=/project" in dockerfile
+
+
+# ── P1-13: the quick start, admin and user guides link into the reference ──
+
+@pytest.mark.parametrize("guide", ["QUICK_START.md", "ADMIN_GUIDE.md", "USER_GUIDE.md"])
+def test_every_link_in_the_guides_resolves(guide):
+    """The three guides are short and point into GUIDE.md and the other docs;
+    a renamed heading would leave a reader at the top of a 3,000-line page."""
+    import re
+
+    def slug(heading):
+        return re.sub(r"[^\w\- ]", "", heading.strip().lower()).replace(" ", "-")
+    docs = Path(__file__).resolve().parents[2] / "docs"
+    text = (docs / guide).read_text(encoding="utf-8")
+    broken = []
+    for target in re.findall(r"\]\(([^)\s]+)\)", text):
+        if target.startswith(("http://", "https://")):
+            continue
+        path, _, anchor = target.partition("#")
+        file = (docs / path).resolve() if path else docs / guide
+        if not file.exists():
+            broken.append(target)
+        elif anchor and file.suffix == ".md":
+            headings = re.findall(r"^#+\s+(.*)$", file.read_text(encoding="utf-8"), re.M)
+            if anchor not in {slug(h) for h in headings}:
+                broken.append(target)
+    assert not broken, f"{guide}: links that lead nowhere: {broken}"
