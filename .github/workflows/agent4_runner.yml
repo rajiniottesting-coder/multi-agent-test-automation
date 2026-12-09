@@ -171,6 +171,11 @@ jobs:
     concurrency:
       group: agent4-${{ github.event.pull_request.number || ((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && format('full-{0}', github.ref)) || github.ref }}
       cancel-in-progress: ${{ github.event_name == 'push' }}
+    # P1-12: QA_ENV (a repository variable) picks an environment profile from
+    # config.yaml `environments` - its base_url and credentials suffix
+    # (core/test_run.py). Unset: app_under_test.base_url, as before.
+    env:
+      QA_ENV: ${{ vars.QA_ENV }}
 
     steps:
       - name: Checkout repository
@@ -339,6 +344,19 @@ jobs:
           # for a missing tool. pytest-html (the HTML report) is in it too.
           pip install --require-hashes -r requirements.lock
 
+      - name: Read how the tests run (test_run, environments)
+        # P1-11, P1-12 (core/test_run.py): parallel workers, browsers, whether
+        # this project's tests share accounts (and so take turns with other
+        # pull requests' runs) and the QA_ENV profile. A QA_ENV naming no
+        # profile fails here - testing the wrong environment silently is worse
+        # than not testing.
+        id: test_run
+        working-directory: ${{ env.QA_DIR || '.' }}
+        run: |
+          out=$(python -m core.test_run) || { echo "$out"; exit 1; }
+          echo "$out"
+          echo "$out" >> "$GITHUB_OUTPUT"
+
       # ── S1: NOTHING UNSAFE RUNS WITH THE LOGIN ─────────────────────────
       # The pull request's test code (pages/, tests/step_defs/ - not the
       # framework's conftest.py or reserved files) is checked with the rules
@@ -429,7 +447,8 @@ jobs:
         # Skipped on push — saves ~2-3 min on every framework commit.
         id: browser
         if: (github.event_name != 'push' || steps.changes.outputs.inventory != 'false') && steps.pr_changes.outputs.e2e != 'false'
-        run: bash scripts/install_browser.sh chromium
+        # Every browser test_run.browsers lists (chromium unless set).
+        run: bash scripts/install_browser.sh ${{ steps.test_run.outputs.browsers || 'chromium' }}
 
       - name: Framework self-test (unit tests)
         # Runs the framework's own unit tests FIRST as a gate. If the
@@ -486,7 +505,10 @@ jobs:
         # always(): the E2E runs even when the unit gate failed, so the wait must too.
         # The scheduled run on main takes its turn too, and pull requests wait
         # for it: it drives the same application with the same accounts.
-        if: always() && (github.event_name == 'pull_request' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.pr_changes.outputs.e2e != 'false'
+        # Only for tests that share accounts (test_run.test_data: shared, the
+        # default): tests that create their own data cannot change another
+        # run's results, so they do not wait (P1-11).
+        if: always() && (github.event_name == 'pull_request' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.pr_changes.outputs.e2e != 'false' && steps.test_run.outputs.takes_turns != 'false'
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
@@ -552,6 +574,12 @@ jobs:
           APP_USER_REGISTERED: ${{ secrets.APP_USER_REGISTERED }}
           # X1: set only when this pull request runs a selection (empty: all).
           AGENT4_SELECTION: ${{ steps.select.outputs.file }}
+          # P1-11: parallel workers (pytest-xdist) - more than 1 only when the
+          # tests do not share accounts (core/test_run.py makes it 1 otherwise).
+          # A per_worker or QA_ENV account (APP_USER_<ROLE>_W<n>,
+          # APP_USER_<ROLE>_<SUFFIX>) is a secret added to this list, like the
+          # one above.
+          WORKERS: ${{ steps.test_run.outputs.workers || '1' }}
         # Re-run a test ONLY when its failure names a temporary HTTP error from
         # the application under test (5xx, 429): from CI the site answers some
         # requests with 503 in short bursts while it loads fine in a browser
@@ -566,7 +594,10 @@ jobs:
         # a collection error or no tests at all.
         run: |
           set +e
-          pytest tests/step_defs/ \
+          PARALLEL=""
+          if [ "${WORKERS:-1}" -gt 1 ]; then PARALLEL="-n $WORKERS"; fi
+          # shellcheck disable=SC2086  # PARALLEL is empty or two words
+          pytest tests/step_defs/ $PARALLEL \
             --html=reports/pytest-report.html \
             --self-contained-html \
             --junit-xml=reports/junit.xml \
@@ -623,6 +654,8 @@ jobs:
           APP_USER_REGISTERED: ${{ secrets.APP_USER_REGISTERED }}
           MAX_RETRIED_TESTS: "100"
           AGENT4_SELECTION: ${{ steps.select.outputs.file }}
+          # As the run: per-worker accounts exist only for parallel workers.
+          WORKERS: ${{ steps.test_run.outputs.workers || '1' }}
         run: |
           FAILED=$(python -m scripts.finalise_junit --count-failed reports/junit.xml)
           echo "failed tests: $FAILED"
@@ -631,7 +664,10 @@ jobs:
             exit 0
           fi
           set +e
-          pytest tests/step_defs/ --last-failed --last-failed-no-failures none \
+          PARALLEL=""
+          if [ "${WORKERS:-1}" -gt 1 ]; then PARALLEL="-n $WORKERS"; fi
+          # shellcheck disable=SC2086  # PARALLEL is empty or two words
+          pytest tests/step_defs/ $PARALLEL --last-failed --last-failed-no-failures none \
             --junit-xml=reports/junit-retry.xml -v
           echo "the retry exited with $?"
           exit 0

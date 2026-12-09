@@ -143,9 +143,8 @@ def resolve_base_url(config: dict) -> str:
       2. config.yaml `app_under_test.base_url` (the one place a project sets it)
       3. a top-level `base_url` (older configs only)
     """
-    return (os.getenv("BASE_URL")
-            or ((config or {}).get("app_under_test") or {}).get("base_url")
-            or (config or {}).get("base_url") or "")
+    from core.test_run import base_url as _base_url          # + the QA_ENV profile (P1-12)
+    return _base_url(config or {})
 
 
 @pytest.fixture(scope="session")
@@ -162,15 +161,33 @@ def playwright_instance():
         yield p
 
 
+def _browsers_to_run() -> list:
+    """test_run.browsers (core/test_run.py): each test runs once per browser."""
+    try:
+        from core.test_run import settings
+        return settings(load_config())["browsers"]
+    except Exception:                                     # noqa: BLE001
+        return ["chromium"]
+
+
+_BROWSERS = _browsers_to_run()
+
+
 @pytest.fixture(scope="session")
-def browser(playwright_instance, config) -> Browser:
-    """One browser instance per session (faster than one-per-test)."""
+def browser(playwright_instance, config, request) -> Browser:
+    """One browser instance per session (faster than one-per-test) - per
+    browser when test_run.browsers lists several: the scenario's `run_browser`
+    (tests/step_defs/conftest.py) names it."""
     browser_config = config["browser"]
     headless = is_headless_mode(browser_config["headless"])
     # In CI, slow_mo=0 (no need to slow down for visual debugging)
     slow_mo = 0 if headless else browser_config["slow_mo"]
+    try:
+        name = request.getfixturevalue("run_browser")
+    except pytest.FixtureLookupError:                     # outside tests/step_defs
+        name = _BROWSERS[0]
 
-    browser = playwright_instance.chromium.launch(
+    browser = getattr(playwright_instance, name).launch(
         headless=headless,
         slow_mo=slow_mo,
     )

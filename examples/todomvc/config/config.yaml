@@ -417,6 +417,32 @@ usage_ledger:
   store: "auto"
 
 # ────────────────────────────────────────────────────────────
+# How the browser tests run (P1-11, P1-12; core/test_run.py)
+#   test_data  shared     - every test signs in as the same accounts: one test
+#                           at a time, and pull requests' browser runs take turns
+#              test_owned - each test creates all it needs: tests run in
+#                           parallel and do not wait for other runs
+#              per_worker - each parallel worker signs in as its own account,
+#                           APP_USER_<ROLE>_W<n> (n = 1 .. workers)
+#   workers    parallel workers; more than 1 only with test_owned or per_worker
+#   browsers   chromium, firefox, webkit - each test runs once per browser
+# ────────────────────────────────────────────────────────────
+test_run:
+  test_data: "shared"
+  workers: 1
+  browsers: [chromium]
+
+# Environment profiles (P1-12). QA_ENV=<name> (a CI variable, or the shell)
+# runs the tests, the application check and the inventory tools against that
+# profile's base_url, signed in with APP_USER_<ROLE>_<SUFFIX> /
+# APP_PASSWORD_<SUFFIX>. Unset: app_under_test.base_url and the plain
+# variables, as before.
+#   staging:
+#     base_url: "https://staging.example.test"
+#     credentials_suffix: "STAGING"
+environments: {}
+
+# ────────────────────────────────────────────────────────────
 # Model prices (P1-14), USD per 1M tokens, by the model that ANSWERED a call
 # (as the provider names it; a name it starts with matches too). A model not
 # listed is priced at the run's pair, LLM_PRICE_INPUT_PER_1M /
