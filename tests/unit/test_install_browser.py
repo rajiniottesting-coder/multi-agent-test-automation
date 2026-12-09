@@ -81,3 +81,15 @@ def test_a_hanging_install_is_cut_off(tmp_path):
     assert log.read_text().splitlines() == ["install --with-deps chromium"] * 2 + [
         "install chromium", "launch"]
     assert "took over 1s" in out.stdout
+
+
+def test_every_listed_browser_is_installed_and_one_that_cannot_start_fails(tmp_path):
+    """P1-12: test_run.browsers - each installed with the same retry."""
+    env, log = _fake(tmp_path, with_deps_fails=0)
+    assert _run(env, "chromium", "firefox").returncode == 0
+    assert log.read_text().splitlines() == ["install --with-deps chromium",
+                                            "install --with-deps firefox"]
+    env, log = _fake(tmp_path / "y" if (tmp_path / "y").mkdir() is None else tmp_path,
+                     with_deps_fails=9, launch_ok=False)
+    out = _run(env, "chromium", "webkit")
+    assert out.returncode == 1 and "::error::webkit could not be installed" in out.stdout

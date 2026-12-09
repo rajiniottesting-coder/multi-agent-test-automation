@@ -33,6 +33,32 @@ from pages.base_page import BasePage
 # cannot do. Never merely to name it.
 
 
+# === Browser (P1-12) ===
+#
+# pytest-bdd resolves a scenario's fixtures while its steps run, not when it
+# is collected, so a parametrised `browser` would never reach a scenario. This
+# autouse fixture is in every scenario's closure: with several
+# test_run.browsers each scenario runs once per browser and its id names it
+# ([firefox]); with one there is no parameter and every id is as before.
+
+def _browsers() -> list:
+    try:
+        from core.test_run import settings
+        return settings()["browsers"]
+    except Exception:                                     # noqa: BLE001
+        return ["chromium"]
+
+
+_BROWSERS = _browsers()
+
+
+@pytest.fixture(scope="session", autouse=True,
+                params=_BROWSERS if len(_BROWSERS) > 1 else None)
+def run_browser(request) -> str:
+    """The browser this scenario runs in (tests/conftest.py `browser`)."""
+    return getattr(request, "param", None) or _BROWSERS[0]
+
+
 # === Credentials ===
 
 def _configured_roles() -> str:
@@ -106,23 +132,29 @@ def credentials():
                 "Empty login role. The scenario must name a role, e.g. "
                 "'When I log in as a \"admin\" user'."
             )
-        user = os.getenv(f"APP_USER_{key}")
-        if not user:
+        # The variables for this role in this environment (QA_ENV) and, with
+        # per-worker test data, this parallel worker - core/test_run.py.
+        from core.test_run import credential_variables
+        candidates = credential_variables(role)
+        found = next(((u, pw) for u, pw in candidates if os.getenv(u)), None)
+        if not found:
+            names = ", ".join(u for u, _ in candidates)
             raise RuntimeError(
                 f"No credential configured for login role '{role}'. Roles are "
                 f"LOGIN IDENTITIES - not pages, not Jira components. "
                 f"Configured right now: {_configured_roles()}. If '{role}' is a "
-                f"real role, set APP_USER_{key} in .env (local) or GitHub "
+                f"real role, set {names} in .env (local) or GitHub "
                 f"Secrets (CI). If it is not a role, fix the feature file "
                 f"instead."
             )
-        password = os.getenv(f"APP_PASSWORD_{key}") or os.getenv("APP_PASSWORD")
+        user_var, password_vars = found
+        password = next((os.getenv(v) for v in password_vars if os.getenv(v)), None)
         if not password:
             raise RuntimeError(
                 f"Missing password for role '{role}'. "
-                f"Set APP_PASSWORD_{key} or APP_PASSWORD."
+                f"Set {' or '.join(password_vars)}."
             )
-        return user, password
+        return os.getenv(user_var), password
 
     return _for
 

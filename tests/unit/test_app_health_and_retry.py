@@ -347,13 +347,21 @@ def _resolver():
     (None, {"base_url": "https://old.example"}, "https://old.example"),
     ("https://staging.example", {"app_under_test": {"base_url": "https://new.example"}},
      "https://staging.example"),
+    # P1-12: a QA_ENV profile's base_url, below BASE_URL and above the project's.
+    ("qa_env", {"app_under_test": {"base_url": "https://new.example"},
+                "environments": {"stage": {"base_url": "https://stage.example"}}},
+     "https://stage.example"),
 ])
 def test_the_tests_run_against_the_application_the_agents_and_the_check_use(
         monkeypatch, env, cfg, expected):
     """9 Nov 2026: the tests read a top-level base_url while the agents and the
     application check read app_under_test.base_url - a project setting only the
     documented one ran its tests against the previous application."""
-    if env:
+    monkeypatch.delenv("QA_ENV", raising=False)
+    if env == "qa_env":
+        monkeypatch.setenv("QA_ENV", "stage")
+        monkeypatch.delenv("BASE_URL", raising=False)
+    elif env:
         monkeypatch.setenv("BASE_URL", env)
     else:
         monkeypatch.delenv("BASE_URL", raising=False)
@@ -364,3 +372,117 @@ def test_the_shipped_config_has_one_base_url():
     config = yaml.safe_load((ROOT / "config" / "config.yaml").read_text())
     assert "base_url" not in config, "a second base URL can silently disagree"
     assert config["app_under_test"]["base_url"]
+
+
+# ── P1-11, P1-12: parallel runs, browsers and environment profiles ──
+# core/test_run.py: tests that share accounts run one at a time and take turns
+# with other pull requests' runs (as before); tests that own their data run in
+# parallel without waiting; each listed browser runs every test; QA_ENV picks a
+# profile, and a name with no profile is refused, never silently ignored.
+
+from core import test_run  # noqa: E402
+
+
+@pytest.mark.parametrize("raw, expected", [
+    ({}, {"test_data": "shared", "workers": 1, "browsers": ["chromium"], "takes_turns": True}),
+    ({"test_data": "shared", "workers": 4}, {"workers": 1, "takes_turns": True}),
+    ({"test_data": "test_owned", "workers": 3, "browsers": ["Firefox", "webkit", "firefox"]},
+     {"workers": 3, "browsers": ["firefox", "webkit"], "takes_turns": False}),
+    ({"test_data": "per_worker", "workers": 2}, {"workers": 2, "takes_turns": False}),
+    ({"test_data": "mine", "workers": "x", "browsers": ["edge"]},
+     {"test_data": "shared", "workers": 1, "browsers": ["chromium"]}),
+])
+def test_only_tests_that_share_no_account_run_in_parallel(raw, expected):
+    got = test_run.settings({"test_run": raw})
+    assert {k: got[k] for k in expected} == expected
+
+
+def test_an_environment_profile_must_exist(monkeypatch):
+    cfg = {"environments": {"stage": {"base_url": "https://stage.example"}}}
+    monkeypatch.delenv("QA_ENV", raising=False)
+    assert test_run.environment(cfg) == ("", {})
+    monkeypatch.setenv("QA_ENV", "stage")
+    assert test_run.environment(cfg)[1]["base_url"] == "https://stage.example"
+    monkeypatch.setenv("QA_ENV", "prod")
+    with pytest.raises(ValueError, match="names no profile"):
+        test_run.environment(cfg)
+
+
+def test_credentials_are_the_environments_and_the_workers_own(monkeypatch):
+    for name in list(os.environ):
+        if name.startswith(("APP_USER_", "APP_PASSWORD", "QA_ENV", "PYTEST_XDIST_WORKER")):
+            monkeypatch.delenv(name)
+    cfg = {"environments": {"stage": {"credentials_suffix": "stage"}}}
+    monkeypatch.setenv("APP_USER_MEMBER", "plain")
+    monkeypatch.setenv("APP_PASSWORD", "p")
+    assert test_run.credentials("member", cfg) == ("plain", "p")       # as before
+    monkeypatch.setenv("QA_ENV", "stage")
+    monkeypatch.setenv("APP_USER_MEMBER_STAGE", "staged")
+    monkeypatch.setenv("APP_PASSWORD_STAGE", "ps")
+    assert test_run.credentials("member", cfg) == ("staged", "ps")
+    cfg["test_run"] = {"test_data": "per_worker", "workers": 2}
+    monkeypatch.setenv("PYTEST_XDIST_WORKER", "gw1")
+    assert [u for u, _ in test_run.credential_variables("member", cfg)] == [
+        "APP_USER_MEMBER_STAGE_W2", "APP_USER_MEMBER_W2"]
+    with pytest.raises(RuntimeError, match="APP_USER_MEMBER_STAGE_W2"):
+        test_run.credentials("member", cfg)                  # never the shared account
+    monkeypatch.setenv("APP_USER_MEMBER_W2", "second")
+    assert test_run.credentials("member", cfg) == ("second", "p")   # its own password
+
+
+def test_agent4_runs_the_settings_it_reads(monkeypatch):
+    steps = _steps()
+    read = _named(steps, "Read how the tests run")
+    assert read["id"] == "test_run" and "core.test_run" in read["run"]
+    assert "GITHUB_OUTPUT" in read["run"] and "exit 1" in read["run"], "a bad QA_ENV fails here"
+    assert "steps.test_run.outputs.browsers" in _named(steps, "Install Playwright browsers")["run"]
+    assert "steps.test_run.outputs.takes_turns != 'false'" in \
+        _named(steps, "Wait for earlier pull requests")["if"]
+    e2e = _named(steps, "Run app tests")
+    assert e2e["env"]["WORKERS"].startswith("${{ steps.test_run.outputs.workers")
+    assert '-n $WORKERS' in e2e["run"] and "$PARALLEL" in e2e["run"]
+    wf = yaml.safe_load((ROOT / ".github/workflows/agent4_runner.yml").read_text(encoding="utf-8"))
+    assert wf["jobs"]["test"]["env"]["QA_ENV"] == "${{ vars.QA_ENV }}"
+
+
+def test_the_settings_reach_the_workflow_as_outputs(monkeypatch, capsys):
+    monkeypatch.setattr(test_run, "_config", lambda config=None: {
+        "test_run": {"test_data": "test_owned", "workers": 2, "browsers": ["chromium", "firefox"]},
+        "environments": {}})
+    monkeypatch.delenv("QA_ENV", raising=False)
+    assert test_run.main() == 0
+    assert capsys.readouterr().out.splitlines() == [
+        "workers=2", "browsers=chromium firefox", "takes_turns=false",
+        "test_data=test_owned", "qa_env="]
+    monkeypatch.setenv("QA_ENV", "nope")
+    assert test_run.main() == 2 and "::error::" in capsys.readouterr().out
+
+
+def test_each_scenario_runs_once_per_listed_browser_and_ids_stay_for_one(tmp_path):
+    """pytest-bdd resolves fixtures while steps run, so a parametrised fixture
+    the scenario does not name at collection never reaches it (caught while
+    building P1-12): collect a real project in three browsers, then in one."""
+    import shutil
+    import subprocess
+    import sys
+    project = tmp_path / "todomvc"
+    shutil.copytree(ROOT / "examples" / "todomvc", project,
+                    ignore=shutil.ignore_patterns("reports", "__pycache__"))
+    cfg = project / "config" / "config.yaml"
+    text = cfg.read_text(encoding="utf-8")
+
+    def collect(browsers):
+        cfg.write_text(text.replace("browsers: [chromium]", f"browsers: [{browsers}]"),
+                       encoding="utf-8")
+        env = dict(os.environ, QA_PROJECT_ROOT=str(project), PYTHONPATH=str(ROOT))
+        env.pop("QA_PROJECT_PATH", None)
+        out = subprocess.run([sys.executable, "-m", "pytest", "tests/step_defs",
+                              "--collect-only", "-q", "-o", "addopts=", "-p", "no:cacheprovider"],
+                             cwd=project, env=env, capture_output=True, text=True, timeout=120)
+        return [ln for ln in out.stdout.splitlines() if "::" in ln]
+
+    three = collect("chromium, firefox, webkit")
+    one = collect("chromium")
+    assert one and not any("[" in t for t in one), "one browser: ids exactly as before"
+    for b in ("chromium", "firefox", "webkit"):
+        assert sorted(t.replace(f"[{b}]", "") for t in three if t.endswith(f"[{b}]")) == sorted(one)

@@ -4,8 +4,8 @@
     "pages/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "pages/base_page.py": "b1f92a10cd8fda69384cf2a43ee7cd97a1d56ae653dff441e74764e062820b91",
     "tests/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-    "tests/conftest.py": "b6e3e399f3b7ffd7e75b54e6232084534e8894fd120a80d9b1ee2ed1b621ed59",
+    "tests/conftest.py": "ea56672a114802a6e68f0a0c7d3d9a1675f80e70648e7432b4d55f8d62ec392b",
     "tests/step_defs/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-    "tests/step_defs/conftest.py": "abf498f4c1cf2cfa571bcfb13218d6d9c1e5e1539c233b890b2cc792d7028ce2"
+    "tests/step_defs/conftest.py": "27f7953dc771c8f7b5b03da83b56f689696b316ddec762db7df087251369235c"
   }
 }
