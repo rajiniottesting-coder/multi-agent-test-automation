@@ -32,11 +32,16 @@ class TodoPage(BasePage):
 
     def add_todo(self, text: str) -> None:
         """Type a todo and press Enter, as a user adds one."""
+        self.require_own_page()
         self.fill(self.sel("new_todo_input"), text)
         self.press_key(self.sel("new_todo_input"), "Enter")
 
     def complete_todo(self, text: str) -> None:
         """Tick the checkbox of the todo that reads `text`."""
+        self.click_in_row(self.sel("todo_items"), text, self.sel("todo_toggles"))
+
+    def reactivate_todo(self, text: str) -> None:
+        """Untick the checkbox of the done todo that reads `text`."""
         self.click_in_row(self.sel("todo_items"), text, self.sel("todo_toggles"))
 
     def delete_todo(self, text: str) -> None:
@@ -46,6 +51,10 @@ class TodoPage(BasePage):
     def show_completed_todos(self) -> None:
         """Switch the list to the Completed filter."""
         self.click(self.sel("filter_completed"))
+
+    def clear_completed_todos(self) -> None:
+        """Click 'Clear completed' to remove every done todo in one action."""
+        self.click(self.sel("clear_completed_button"))
 
     # ── queries ──────────────────────────────────────────────
     def is_loaded(self, timeout_ms: Optional[int] = None) -> bool:
@@ -66,3 +75,29 @@ class TodoPage(BasePage):
     def listed_todos(self) -> List[str]:
         """The texts of the todos the list shows now, in order."""
         return self.get_all_texts(self.sel("todo_titles"))
+
+    def is_clear_completed_shown(self) -> bool:
+        """True once the 'Clear completed' button is on screen. WAITS for it.
+
+        Call this only where the button is expected to be present; a step
+        asking "is it shown?" to branch would pay the full timeout when absent.
+        The button is a conditional element - present only while a todo is done.
+        """
+        return self.is_showing(self.sel("clear_completed_button"))
+
+    def is_clear_completed_absent(self) -> bool:
+        """True once the 'Clear completed' button is NOT on screen.
+
+        Returns at once when the button is absent, waiting only while it is
+        still showing. The button is conditional, so no page proof is needed.
+        """
+        return self.is_gone(self.sel("clear_completed_button"))
+
+    def is_empty(self) -> bool:
+        """True once the list holds no todos. WAITS for the last row to go.
+
+        The footer, its counter and the todo rows are conditional - present
+        only while a todo exists - so an empty list has no rows at all.
+        """
+        self.wait_for_any(self.sel("todo_items"), present=False)
+        return True
