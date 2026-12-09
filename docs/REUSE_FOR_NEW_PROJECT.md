@@ -456,7 +456,9 @@ a severity in `reporting.severity_by_tag`. The store branch
 the branch rules the way the agents' other branches are. A test run on a
 person's machine gets the same pages with `python -m scripts.local_report`;
 `python -m scripts.pull_reports --to <folder>` keeps a copy of the published
-ones in a folder.
+ones in a folder. A repository without Pages (private, on GitHub's free plan)
+skips this change: the pages are built and kept on the store branch
+(`latest/`) all the same, and `pull_reports` reads them from there.
 
 **Stories whose test cases already exist.** A project that adopts the
 framework with test cases already written has no coverage maps, so the

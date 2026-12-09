@@ -52,7 +52,7 @@ Every label: [Label semantics table](./GUIDE.md#label-semantics-table).
 
 ## Reports
 
-The reports site: the latest run, history, the Allure report, traceability
+The reports site (or, without GitHub Pages, the store branch's `latest/` folder): the latest run, history, the Allure report, traceability
 (story -> acceptance criterion -> test case -> scenario -> result -> defect),
 a PDF summary and an admin page.
 [Reports](./GUIDE.md#reports-history-dashboard-traceability-pdf-rp1-rp4-rp6-rp8).

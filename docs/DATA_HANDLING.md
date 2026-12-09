@@ -65,7 +65,10 @@ send nothing for caching.
    confidential data beyond what the provider may receive - test accounts and
    test data only. Credentials go in the repository's secrets, never in notes.
 3. Who may read the CI artifacts and the GitHub Pages site (repository
-   visibility; Pages is public for a public repository).
+   visibility; a Pages site can be read by anyone with its address - also for
+   a private repository on a paid plan - unless GitHub Enterprise Cloud's
+   private Pages is used). Without Pages the reports stay on the store branch,
+   readable by whoever can read the repository.
 4. Retention: CI artifacts at most 3 days (`retention-days: 3`; the daily
    *Artifact cleanup* deletes them after 2), the reports store 90 days
    (`reporting.keep_days`), a closed defect in the history 730 days
