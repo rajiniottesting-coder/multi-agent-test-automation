@@ -29,6 +29,11 @@ project must do, or "Nothing to change".
   (`pr_url`) and a dependency-free module (`integrations/github_rest.py`) for
   the steps that run before the dependencies are installed. Untrusted text is
   printed so no line can act as a CI command on either GitHub or Azure.
+- Agent 4's run summary is a command (`python -m scripts.run_summary`, 280
+  lines that lived inside `agent4_runner.yml`), and the pipelines read a pull
+  request's changed files and labels with `python -m scripts.pr_files`
+  instead of the host's API. REUSE_FOR_NEW_PROJECT maps every workflow for
+  another CI: its trigger, its commands, and what is GitHub's own.
 - The MIT licence (`LICENSE`, the image's `org.opencontainers.image.licenses`).
 - A client repository's qa-tests runs as `test_run` says: the browsers it
   lists, its workers, and `QA_ENV` from the repository variable.

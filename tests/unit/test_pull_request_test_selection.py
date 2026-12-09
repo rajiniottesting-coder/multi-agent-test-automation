@@ -146,7 +146,7 @@ def test_the_workflow_chooses_on_pull_requests_only_and_fails_open():
     step = wf[wf.index("- name: Choose the tests for this pull request"):]
     step = step[:step.index("- name: Cache Playwright browsers")]
     assert "github.event_name == 'pull_request'" in step and "continue-on-error: true" in step
-    assert "repos/$REPO/issues/$PR_NUMBER/labels" in step, "labels read live, for a re-run"
+    assert 'scripts.pr_files --pr "$PR_NUMBER" --labels' in step, "labels read live, for a re-run"
     assert wf.count("AGENT4_SELECTION: ${{ steps.select.outputs.file }}") == 2
 
 

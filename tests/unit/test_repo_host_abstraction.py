@@ -353,3 +353,47 @@ def test_github_untrusted_text_cannot_run_commands(no_ci):
     block = ci_env.untrusted_block("t", "::set-output name=x::y")
     token = block[1].split("::stop-commands::")[1]
     assert block[0] == "::group::t" and block[3] == f"::{token}::" and block[-1] == "::endgroup::"
+
+
+# ── a pull request's files and labels: one command any CI calls ──
+
+def test_pr_files_are_read_through_the_host_module(monkeypatch, capsys):
+    from integrations import github_rest
+    from scripts import pr_files
+    monkeypatch.setattr(github_rest, "pr_files", lambda pr, include_removed=True:
+                        ["examples/shop/pages/a.py", "README.md"] + ([] if not include_removed
+                                                                     else ["gone.py"]))
+    monkeypatch.setattr(github_rest, "pr_labels", lambda pr: ["run-all-tests", "x"])
+    monkeypatch.setenv("QA_PROJECT_PATH", "examples/shop")
+    assert pr_files.main(["--pr", "3"]) == 0
+    assert capsys.readouterr().out.split() == ["examples/shop/pages/a.py", "README.md", "gone.py"]
+    assert pr_files.main(["--pr", "3", "--without-removed", "--project"]) == 0
+    assert capsys.readouterr().out.split() == ["pages/a.py"]
+    assert pr_files.main(["--pr", "3", "--labels"]) == 0
+    assert capsys.readouterr().out.strip() == "run-all-tests,x"
+
+    def down(*a, **k):
+        raise OSError("refused")
+    monkeypatch.setattr(github_rest, "pr_files", down)
+    assert pr_files.main(["--pr", "3"]) == 1                     # the caller then runs everything
+    assert pr_files.project_relative(["a", "b/c"], "") == ["a", "b/c"]
+
+
+def test_workflows_list_pull_request_files_through_the_command():
+    """The pipeline calls `scripts.pr_files`, not the host's API, so another
+    CI runs the same step (9 Dec 2026: four `gh api .../files` calls)."""
+    offenders = [f"{p.name}: {line.strip()[:70]}"
+                 for p in sorted((ROOT / ".github" / "workflows").glob("*.yml"))
+                 for line in p.read_text(encoding="utf-8").splitlines()
+                 if re.search(r"gh api\S* \S*pulls/\$\w+/files|issues/\$\w+/labels", line)]
+    assert not offenders, "\n".join(offenders)
+
+
+def test_agent4s_summary_is_a_command_not_workflow_script():
+    """Its 280 lines of Python lived inside agent4_runner.yml; now any CI
+    runs `python3 -m scripts.run_summary` with the same inputs."""
+    import yaml
+    wf = yaml.safe_load((ROOT / ".github/workflows/agent4_runner.yml").read_text(encoding="utf-8"))
+    runs = [str(s.get("run") or "") for s in wf["jobs"]["test"]["steps"]]
+    assert "python3 -m scripts.run_summary" in runs
+    assert not any("PYEOF" in r for r in runs)

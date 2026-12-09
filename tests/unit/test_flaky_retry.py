@@ -14,7 +14,6 @@ and Agent 5's report and recorded on the pipeline health issue
 """
 import datetime as dt
 import os
-import re
 import subprocess
 import sys
 import textwrap
@@ -229,14 +228,15 @@ def test_the_workflow_runs_retries_merges_and_decides_in_that_order():
 
 def test_the_summary_names_flakes(tmp_path):
     step = _named(_steps()[1], "Write test summary")
-    script = textwrap.dedent(re.search(r"<<\s*'PYEOF'\n(.*?)\n\s*PYEOF", step["run"], re.S).group(1))
+    assert step["run"].strip() == "python3 -m scripts.run_summary"
     p = _file(tmp_path, _junit(_case("a", props={"flaky": "1", "first_failure": "boom once"}),
                                _case("b")))
     root = ET.parse(p).getroot()
     jm.recount(root)
     p.write_text(ET.tostring(root, encoding="unicode"))
     out = tmp_path / "s.md"
-    subprocess.run([sys.executable, "-c", script], cwd=ROOT, check=True, capture_output=True,
+    subprocess.run([sys.executable, "-m", "scripts.run_summary"], cwd=ROOT, check=True,
+                   capture_output=True,
                    env={**os.environ, "GITHUB_STEP_SUMMARY": str(out),
                         "SUMMARY_REPORTS": f"{p}|App Tests (E2E)", "E2E_EVENT": "pull_request"})
     text = out.read_text(encoding="utf-8")
