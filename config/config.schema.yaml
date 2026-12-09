@@ -182,6 +182,11 @@ defects:
   record_environment: bool
 usage_ledger:
   store: str
+pricing:
+  models:
+    '*':
+      input_per_1m: number
+      output_per_1m: number
 budget:
   enabled: bool
   per_story_usd: number

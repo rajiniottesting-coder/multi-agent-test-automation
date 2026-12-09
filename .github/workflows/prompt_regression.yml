@@ -32,6 +32,10 @@ on:
         description: "Agents to replay (comma-separated): agent1,agent2,agent3"
         required: false
         default: "agent1,agent3"
+      model:
+        description: "Optional: replay every agent on this one model (the tested-models matrix, docs/TESTED_MODELS.md). Blank: each agent's own model."
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -86,7 +90,7 @@ jobs:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           OPENAI_API_BASE: ${{ vars.OPENAI_API_BASE }}
           # The model Agent 1 runs on (agent1_analyst.yml).
-          LLM_MODEL: ${{ vars.LLM_MODEL_LIGHT || vars.LLM_MODEL || 'claude-opus-4-6' }}
+          LLM_MODEL: ${{ github.event.inputs.model || vars.LLM_MODEL_LIGHT || vars.LLM_MODEL || 'claude-opus-4-6' }}
           LLM_PRICE_INPUT_PER_1M: ${{ vars.LLM_PRICE_INPUT_PER_1M }}
           LLM_PRICE_OUTPUT_PER_1M: ${{ vars.LLM_PRICE_OUTPUT_PER_1M }}
           JIRA_URL: ${{ vars.JIRA_URL }}
@@ -104,7 +108,7 @@ jobs:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           OPENAI_API_BASE: ${{ vars.OPENAI_API_BASE }}
           # The model Agent 2 runs on (agent2_coder.yml).
-          LLM_MODEL: ${{ vars.LLM_MODEL || 'claude-opus-4-6' }}
+          LLM_MODEL: ${{ github.event.inputs.model || vars.LLM_MODEL || 'claude-opus-4-6' }}
           LLM_PRICE_INPUT_PER_1M: ${{ vars.LLM_PRICE_INPUT_PER_1M }}
           LLM_PRICE_OUTPUT_PER_1M: ${{ vars.LLM_PRICE_OUTPUT_PER_1M }}
           JIRA_URL: ${{ vars.JIRA_URL }}
@@ -125,7 +129,7 @@ jobs:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           OPENAI_API_BASE: ${{ vars.OPENAI_API_BASE }}
           # The model Agent 3 runs on (agent3-reviewer.yml).
-          LLM_MODEL: ${{ vars.LLM_MODEL || 'claude-opus-4-6' }}
+          LLM_MODEL: ${{ github.event.inputs.model || vars.LLM_MODEL || 'claude-opus-4-6' }}
           LLM_PRICE_INPUT_PER_1M: ${{ vars.LLM_PRICE_INPUT_PER_1M }}
           LLM_PRICE_OUTPUT_PER_1M: ${{ vars.LLM_PRICE_OUTPUT_PER_1M }}
           GITHUB_TOKEN: ${{ github.token }}

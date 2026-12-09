@@ -442,3 +442,28 @@ def test_text_with_code_fences_stays_inside_its_own_fence():
                           "deletions": 0, "content": inner, "patch": ""}, full=True)
     after = review.split(inner, 1)[1]
     assert after.lstrip("\n").startswith("````"), "the file's fence must close after it"
+
+
+def test_each_call_is_priced_at_the_model_that_answered_it(monkeypatch, tmp_path):
+    """L60 (P1-14): a call the fallback or light model answered was priced at
+    the run's one LLM_PRICE pair. pricing.models prices each model; a model
+    not listed keeps the run's pair; an unpriced model makes the cost n/a."""
+    from types import SimpleNamespace
+    from config import paths
+    from core import llm_client
+    cfg = tmp_path / "config.yaml"
+    cfg.write_text("pricing:\n  models:\n    main-model: {input_per_1m: 10, output_per_1m: 50}\n"
+                   "    light: {input_per_1m: 2, output_per_1m: 10}\n")
+    monkeypatch.setattr(paths, "CONFIG_YAML", cfg)
+    t = _priced_tracker(monkeypatch)                         # run's pair: 15 / 75
+    t.add(1_000_000, 100_000, model="main-model")
+    t.add(1_000_000, 100_000, model="light-2026-01-01")      # a name it starts with
+    t.add(1_000_000, 0, model="unlisted")                     # the run's pair
+    assert t.input_cost_usd() == 10 + 2 + 15
+    assert t.output_cost_usd() == 5 + 1 + 0
+    assert t.input_tokens == 3_000_000 and t.calls == 3       # totals unchanged
+    monkeypatch.delenv("LLM_PRICE_INPUT_PER_1M")
+    assert t.cost_usd() is None, "a call no price covers leaves the cost unknown"
+    reply = SimpleNamespace(response_metadata={"model_name": "light"})
+    assert llm_client._answering_model(reply) == "light"
+    assert llm_client._answering_model(SimpleNamespace()) is None

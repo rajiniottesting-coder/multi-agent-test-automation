@@ -22,6 +22,7 @@ A reusable framework where **six AI agents** turn a Jira story into a reviewed, 
 | [docs/KNOWN_LIMITATIONS.md](./docs/KNOWN_LIMITATIONS.md) | Accepted behaviour of the current design, so nobody relies on more |
 | [SECURITY.md](./SECURITY.md) | Reporting a vulnerability, trust boundaries and controls, locked dependencies, the Security workflow, accepted vulnerabilities |
 | [docs/DATA_HANDLING.md](./docs/DATA_HANDLING.md) | What each agent sends to the model gateway, what is removed first, what goes to the tracker and the repository host, what an adopter decides |
+| [docs/TESTED_MODELS.md](./docs/TESTED_MODELS.md) | Which models the agents are proven on (prompt replays per model), and how to test another |
 | [CHANGELOG.md](./CHANGELOG.md) · [docs/UPGRADING.md](./docs/UPGRADING.md) | Every release with its upgrade notes; what a version number promises, how a project takes a new release, how a release is cut |
 | [templates/client/](./templates/client/README.md) | The starting point for an application in its own repository, running a framework release |
 | [docs/LEGAL.md](./docs/LEGAL.md) | The licence decision (open), the third-party licence review, generated output - with [LICENSE](./LICENSE) and [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md) |
