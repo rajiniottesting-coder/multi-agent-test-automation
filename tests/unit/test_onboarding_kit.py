@@ -615,3 +615,35 @@ def test_every_workflow_started_for_a_project_accepts_its_folder():
         wf = yaml_io.load_file(REPO / ".github" / "workflows" / workflows[key])
         on = wf.get("on") or wf.get(True)
         assert "project" in on["workflow_dispatch"]["inputs"], workflows[key]
+
+
+# ── One command for any CI system, and the container image (P1-9) ──
+
+@pytest.mark.filterwarnings("ignore:.*found in sys.modules after import of package:RuntimeWarning")
+def test_every_qa_command_runs_the_module_its_workflow_runs(tmp_path, capsys):
+    import importlib.util
+    from scripts import qa
+    missing = [m for m, _ in qa.COMMANDS.values() if importlib.util.find_spec(m) is None]
+    assert missing == []
+    assert qa.main(["version"]) == 0
+    assert "qa-agents-framework " in capsys.readouterr().out
+    assert qa.main(["no-such-command"]) == 2
+    assert qa.main(["sync", "--root", str(tmp_path), "--check"]) == 1, \
+        "the module's own exit code comes back unchanged"
+    assert qa.main(["sync", "--root", str(REPO), "--check"]) == 0
+
+
+def test_the_image_leaves_out_what_the_release_archive_leaves_out():
+    """The container image and the release archive are the same framework:
+    .dockerignore must leave out every path the archive does."""
+    from scripts import release
+    ignored = {line.strip().rstrip("/") for line in
+               (REPO / ".dockerignore").read_text(encoding="utf-8").splitlines()
+               if line.strip() and not line.startswith("#")}
+    assert set(release.LEFT_OUT) <= ignored, sorted(set(release.LEFT_OUT) - ignored)
+    for folder, kept in release.KEPT_IN.items():
+        assert f"{folder}/*" in ignored and all(f"!{folder}/{k}" in ignored for k in kept)
+    dockerfile = (REPO / "Dockerfile").read_text(encoding="utf-8")
+    assert "--require-hashes -r /opt/qa-framework/requirements.lock" in dockerfile
+    assert 'ENTRYPOINT ["python", "-m", "scripts.qa"]' in dockerfile
+    assert "QA_PROJECT_ROOT=/project" in dockerfile

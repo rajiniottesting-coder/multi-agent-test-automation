@@ -1,0 +1,50 @@
+# The framework as a container image (P1-9): every agent and tool, the locked
+# dependencies and the test browser, for any CI system - GitHub Actions,
+# GitLab CI, Azure Pipelines, Jenkins - or a terminal.
+#
+#   docker run --rm -v "$PWD:/project" -e JIRA_URL=... -e OPENAI_API_KEY=... \
+#       ghcr.io/<owner>/qa-agents-framework:<version> agent1 --scan
+#
+# The project (config, inventory, notes, features, page objects, step
+# definitions) is mounted at /project and is the working directory; the
+# framework is at /opt/qa-framework on PYTHONPATH (docs/UPGRADING.md). The
+# image holds none of this repository's own project (.dockerignore, the same
+# list as the release archive's export-ignore).
+#
+# Built and checked by .github/workflows/container.yml; published to GHCR for
+# each release tag. The base image is pinned by tag and kept current by
+# Dependabot (docker ecosystem).
+FROM python:3.13-slim-bookworm
+
+ARG VERSION=dev
+LABEL org.opencontainers.image.title="qa-agents-framework" \
+      org.opencontainers.image.description="Multi-agent test automation framework: agents, validators, the test browser" \
+      org.opencontainers.image.version="${VERSION}" \
+      org.opencontainers.image.licenses="NOASSERTION"
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    PLAYWRIGHT_BROWSERS_PATH=/ms-playwright \
+    PYTHONPATH=/opt/qa-framework \
+    QA_PROJECT_ROOT=/project
+
+# git: the agents read a project's history; the browser and its OS packages:
+# the project's tests and the inventory tools.
+COPY requirements.lock /opt/qa-framework/requirements.lock
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends git \
+ && pip install --require-hashes -r /opt/qa-framework/requirements.lock \
+ && playwright install --with-deps chromium \
+ && rm -rf /var/lib/apt/lists/*
+
+COPY . /opt/qa-framework
+RUN python -c "import sys; sys.path.insert(0, '/opt/qa-framework'); from core.version import __version__; print('framework', __version__)" \
+ && useradd --create-home --uid 1001 qa \
+ && mkdir -p /project && chown qa /project
+USER qa
+WORKDIR /project
+
+ENTRYPOINT ["python", "-m", "scripts.qa"]
+CMD ["--help"]

@@ -1,0 +1,28 @@
+# What the container image leaves out: this repository's own application
+# project, its CI, the framework's own tests and local clutter - the same list
+# as the release archive (.gitattributes export-ignore, scripts/release.py).
+.git
+.github
+.env
+**/__pycache__
+**/*.pyc
+.pytest_cache
+.secrets.baseline
+dist
+app_inventory
+features
+reports
+examples
+config/config.yaml
+pytest.ini
+prompts/app_context
+pages/*
+!pages/__init__.py
+!pages/base_page.py
+tests/integration
+tests/sandbox
+tests/unit
+tests/step_defs/*
+!tests/step_defs/__init__.py
+!tests/step_defs/conftest.py
+docs/TEST_TRACK.md

@@ -1,0 +1,20 @@
+# EXAMPLE (not run in this repository): the agents in GitLab CI from the
+# framework's container image (P1-9). Set the variables in Settings -> CI/CD
+# -> Variables (masked): JIRA_*, OPENAI_*, LLM_MODEL*, and the repository
+# host's token. The repository-host adapter is GitHub's today: a GitLab-hosted
+# project needs a GitLab RepoHost adapter (docs/REUSE_FOR_NEW_PROJECT.md).
+#
+# Trigger: a pipeline schedule, or a tracker rule calling GitLab's pipeline
+# trigger API with variables QA_AGENT=agent1 (and QA_STORY=<key>).
+qa-agent:
+  image:
+    name: ghcr.io/<owner>/qa-agents-framework:<version>
+    entrypoint: [""]
+  variables:
+    QA_PROJECT_ROOT: $CI_PROJECT_DIR
+  script:
+    - cd "$CI_PROJECT_DIR"
+    - if [ -n "$QA_STORY" ]; then ARGS="--story $QA_STORY"; else ARGS="--scan"; fi
+    - python -m scripts.qa "${QA_AGENT:-agent1}" $ARGS
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule" || $CI_PIPELINE_SOURCE == "trigger"

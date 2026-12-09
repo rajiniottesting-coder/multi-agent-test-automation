@@ -47,6 +47,16 @@ tests/step_defs/              step definitions; conftest.py is the framework's (
   request against the pinned release, and fails when a synced file was edited
   or the config does not match the release's schema.
 
+## The agents
+
+`.github/workflows/qa-agents.yml` runs Agents 1, 2 and 3 from the framework's
+container image (`ghcr.io/<owner>/qa-agents-framework:<version>`, the version
+in `.framework-version`): by hand, from a tracker rule (`repository_dispatch`
+with the agent as event type), and on every pull request (Agent 3). Its header
+lists the variables and secrets it needs. On another CI system, run the same
+image with the project mounted at `/project`: `python -m scripts.qa <agent>`
+(examples in the framework's `templates/ci/`).
+
 ## Upgrade the framework
 
 Read the framework's `docs/UPGRADING.md` and the CHANGELOG section of the new
