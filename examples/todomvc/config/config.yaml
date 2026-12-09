@@ -21,14 +21,16 @@
 # ────────────────────────────────────────────────────────────
 # Issue tracker
 #
-# Which tracker adapter the agents talk to. The pipeline needs only ten
-# operations (read a story, find work, create/read test cases, move state
-# markers), all defined by the `Tracker` Protocol in agents/tracker.py.
+# Which tracker adapter the agents talk to. The pipeline's operations (read a
+# story, find work, create/read test cases, link issues, move state markers)
+# are the `Tracker` Protocol in integrations/tracker.py; the framework writes
+# its text in Markdown and the adapter renders it in the tracker's markup.
 #
 # Shipping to a client on a different tool means writing ONE adapter and
-# changing this line - nothing in agents/ changes.
+# changing this line - nothing in agents/ or core/ changes
+# (docs/REUSE_FOR_NEW_PROJECT.md, "Another tracker or repository host").
 #
-#   jira   - Atlassian Jira (default; adapter: agents/jira_client.py)
+#   jira   - Atlassian Jira (default; adapter: integrations/jira_client.py)
 #
 # To add another: implement the Protocol, register it in tracker._ADAPTERS
 # (or call tracker.register_adapter at startup), then set the name here.
@@ -38,9 +40,9 @@
 #
 # Where the generated test code lives. Agents 2/3/5 and the sweeper need
 # branches, commits, pull requests, PR comments and CI status - all defined
-# by the `RepoHost` Protocol in agents/repo_host.py.
+# by the `RepoHost` Protocol in integrations/repo_host.py.
 #
-#   github - GitHub (default; adapter: agents/github_client.py)
+#   github - GitHub (default; adapter: integrations/github_client.py)
 #
 # NOTE: switching host also means replacing .github/workflows/*.yml, which is
 # CI wiring rather than API calls and therefore outside the Protocol.

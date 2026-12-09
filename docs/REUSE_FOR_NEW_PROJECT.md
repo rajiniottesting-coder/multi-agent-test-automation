@@ -492,6 +492,54 @@ vote, and "is a bot" to its bot-user flag, in the trigger.
 
 ---
 
+## Another tracker or repository host
+
+A golden rule keeps this possible: nothing outside `integrations/` names a
+tool - no query language, no API call, no markup. The agents and `core/` talk
+to the `Tracker` and `RepoHost` Protocols; the build fails when something
+bypasses them (`tests/unit/test_tracker_abstraction.py`,
+`tests/unit/test_repo_host_abstraction.py`).
+
+### Another tracker (Azure Boards, Linear, YouTrack, ...)
+
+1. Write an adapter: a class with every operation of `Tracker`
+   (`integrations/tracker.py`), with the Protocol's exact signatures - the
+   build checks them. `get_story`, `get_comments` and `get_subtasks` return
+   text as Markdown or plain text: a tracker that stores HTML or a rich-text
+   document converts it in the adapter; the framework never parses HTML.
+2. Register it (`register_adapter("<name>", factory)`) and set
+   `tracker.type: "<name>"`; set `tracker.key_pattern` when its issue ids
+   are not `PROJ-123`.
+3. Text the framework writes is Markdown - pipe tables, fenced `json` data
+   blocks it reads back. A tracker that renders Markdown needs nothing more;
+   one with its own markup adds `render_markdown(markdown) -> str` (Jira's:
+   `integrations/jira_markup.py`).
+4. Optional capabilities (the list is in `integrations/tracker.py`, OPTIONAL
+   CAPABILITIES): each feature that needs one says once in the log that it is
+   off when the adapter lacks it; nothing else changes. Issue properties
+   (hidden JSON values) carry the cost ledger, flaky-test and spend records;
+   `create_issue` the defects and the pipeline health issue.
+5. The tracker's own vocabulary is configuration: issue types, link types,
+   status names, labels (`config/config.yaml`).
+6. Check it: `python -m scripts.onboarding_check --tracker <name>`, then
+   `python -m scripts.setup`.
+
+`tests/unit/test_pipeline_tool_agnostic.py` runs Agents 0, 1, 2 and 5 against
+an in-memory tracker with no query language, no issue types and no
+`render_markdown` - the shape a new adapter's own test can copy.
+
+### Another repository host (GitLab, Azure Repos, Bitbucket)
+
+1. Write a `RepoHost` adapter (`integrations/repo_host.py`) the same way:
+   branches, files, pull requests, comments, reviews, workflow runs and their
+   artifacts.
+2. The agents' identity on that host: see above.
+3. The CI wiring - `.github/workflows/*.yml` - is GitHub Actions, outside the
+   Protocol. `templates/ci/` shows the agents' commands on GitLab CI, Azure
+   Pipelines and Jenkins (`python -m scripts.qa <command>` in the image).
+
+---
+
 ## Changing the test stack (e.g. Playwright + Python to Playwright + JS)
 
 This is a DIFFERENT and larger job than changing the app. Changing the app

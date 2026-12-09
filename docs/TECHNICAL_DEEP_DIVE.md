@@ -1479,6 +1479,8 @@ with `.`). Unit tests set `_NAV_HOSTS_CACHE = ()` unless marked `gates_on`.
 
 The single biggest design decision in this codebase. **All app-specific knowledge is isolated to configuration and data files. No agent, core, integration or validator code — and no unit test — changes between projects.**
 
+Its twin, a golden rule as well: **no tool-specific code outside an adapter.** The tracker and the repository host sit behind the `Tracker` and `RepoHost` Protocols (§20); no query language, API call or markup of a particular tool is written anywhere else. Another tracker or repository host is a new adapter and a config line.
+
 ### Layer 1 — `AppContext` (singleton config loader)
 
 `core/app_context.py::AppContext.load()` reads `config/config.yaml`, validates, and returns an immutable dataclass. Every agent calls this once at startup.
@@ -1954,12 +1956,24 @@ replay step. `agents.agent1_analyst` aliases itself when `__main__`.
 ## 20. The Protocols — Tracker and RepoHost
 
 `integrations/tracker.py` declares `Tracker` (23 members, including
-`project_key`) and `integrations/repo_host.py` declares `RepoHost` (20). Agents
+`project_key`) and `integrations/repo_host.py` declares `RepoHost` (22). Agents
 receive an adapter from `get_tracker()` / `get_repo_host()` (new ones are added with `register_adapter()`) and never import Jira
 or GitHub directly. `tests/unit/test_pipeline_tool_agnostic.py` runs the agents'
 real `run()` functions against an in-memory tracker that has no JQL and no issue
 types; `scripts/onboarding_check.py` checks a new adapter declares every
 operation.
+
+Text is Markdown. Every comment, description, Impact Review table and JSON
+data block the framework stores is written in Markdown and passed through
+`integrations.tracker.tracker_text()` (or `add_markdown_comment()`), which
+calls the adapter's optional `render_markdown`: the Jira adapter renders wiki
+markup (`||header||` rows, `{code:json}` blocks), a tracker that takes Markdown
+stores it as written. The readers accept both forms (`core/json_block.py`,
+`core/impact_review.py`), so data stored before this change still reads back.
+`test_no_tracker_markup_is_written_outside_the_adapters` fails the build when
+a tracker's markup is written anywhere but an adapter, and
+`test_agent0_impact_review_round_trips_on_a_markdown_tracker` runs Agent 0's
+review, repeat check and hand-over on a tracker without `render_markdown`.
 
 ## Closing notes
 
