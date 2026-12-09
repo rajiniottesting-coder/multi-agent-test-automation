@@ -60,11 +60,15 @@ jobs:
           docker build --build-arg VERSION="$VERSION" -t qa-agents-framework:check .
 
       - name: The image reports its version and holds no project of this repository
+        # ...nor the framework's development-only tools (requirements.txt
+        # @dev-only: ShellCheck's binary is GPL-3.0, docs/LEGAL.md).
         run: |
           docker run --rm qa-agents-framework:check version | tee "$RUNNER_TEMP/version.txt"
           grep -q "qa-agents-framework $VERSION" "$RUNNER_TEMP/version.txt"
           docker run --rm --entrypoint sh qa-agents-framework:check -c \
             'cd /opt/qa-framework && for p in features app_inventory examples tests/unit config/config.yaml prompts/app_context .github; do if [ -e "$p" ]; then echo "::error::the image holds $p"; exit 1; fi; done; ls pages tests/step_defs'
+          docker run --rm --entrypoint sh qa-agents-framework:check -c \
+            'for p in actionlint-py shellcheck-py; do if pip show -q "$p" 2>/dev/null; then echo "::error::the image holds the dev-only $p"; exit 1; fi; done; ! command -v shellcheck'
 
       - name: A project made from the template runs on the image
         run: |

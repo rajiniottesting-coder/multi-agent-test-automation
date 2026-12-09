@@ -28,7 +28,7 @@ A reusable framework where **six AI agents** turn a Jira story into a reviewed, 
 | [docs/TESTED_MODELS.md](./docs/TESTED_MODELS.md) | Which models the agents are proven on (prompt replays per model), and how to test another |
 | [CHANGELOG.md](./CHANGELOG.md) · [docs/UPGRADING.md](./docs/UPGRADING.md) | Every release with its upgrade notes; what a version number promises, how a project takes a new release, how a release is cut |
 | [templates/client/](./templates/client/README.md) | The starting point for an application in its own repository, running a framework release |
-| [docs/LEGAL.md](./docs/LEGAL.md) | The licence decision (open), the third-party licence review, generated output - with [LICENSE](./LICENSE) and [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md) |
+| [docs/LEGAL.md](./docs/LEGAL.md) | The licence (MIT) and what stays to confirm, the third-party licence review, generated output - with [LICENSE](./LICENSE) and [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md) |
 | [docs/TEST_TRACK.md](./docs/TEST_TRACK.md) | The live checks still open, and the rows each new change adds (the 254 checks proven in November 2026 are in git history) |
 
 ---
@@ -40,7 +40,7 @@ A reusable framework where **six AI agents** turn a Jira story into a reviewed, 
 1. **Agent 1** reads the story and its module context and drafts the fewest test cases that cover it, as Jira Test Case issues, with a coverage map naming the test that verifies each acceptance criterion
 2. 🛑 **A person approves** the test cases (label `human-approved`)
 3. **Agent 2** plans the code, writes it one file at a time, runs the static validators, repairs what fails, and opens a pull request (it waits instead if another open PR is changing a file it would write)
-4. **Agent 3** reviews the diff; **Agent 4** runs the unit suite and the BDD tests on the PR (browser runs take turns across PRs); **Agent 5** posts the verdict and the cost back to Jira
+4. **Agent 3** reviews the diff; **Agent 4** runs the unit suite and the BDD tests on the PR (tests that share accounts take turns across PRs; tests that own their data run in parallel, in every browser `test_run` lists); **Agent 5** posts the verdict and the cost back to Jira
 5. 🛑 **A person merges** the pull request — only a merge moves the story to Done
 
 **A change story** (label `impact-check`) goes through **Agent 0** first: it traces the change to the existing tests it affects, ranks them with evidence and opens an **Impact Review**. 🛑 A person decides each test (approve, reject or retire). At the next scan Agent 0 hands the decisions over and opens a separate **context-update PR** for the reference material the change makes stale. Agent 1 then revises the approved tests in place and adds only uncovered cases, Agent 2 splices the revised scenarios into the files that own them, and Agent 5 scores how well Agent 0 predicted the impact. If the story's PR is closed without merging, Agent 0's **reconcile** undoes every revision.
@@ -65,7 +65,7 @@ The pipeline never merges its own code. Agents propose; people decide.
 | 1️⃣ | **Test Designer** | Story → Test Case issues carrying the story's Components, every acceptance criterion mapped to the test that verifies it; impact-aware mode revises approved tests | `agents/agent1_analyst.py`, `agents/agent1_impact.py` | 1 (+1 if a rule fails) |
 | 2️⃣ | **Coder** | Test cases → plan → code per file → validated PR; splices change-story scenarios; fixes what a PR's reviewer asks for | `agents/agent2_coder.py` + `agents/agent2/`, `agents/agent2_impact.py`, `agents/agent2_coverage.py`, `agents/agent2_reserved_methods.py`, `agents/agent2_review_fix.py` | 1 plan + 1 per file (+ repairs) + 2 audits after the gate (step fidelity, scenario coverage); a change story adds 1 per revised scenario and up to 1 per owner step file; a refusal for a method a reserved page object lacks: 1 light call drafting it; a review fix: 1 to decide + 1 per changed file |
 | 3️⃣ | **Reviewer** | AI code review of the PR's changed lines | `agents/agent3_reviewer.py` | 1 |
-| 4️⃣ | **Runner** | Unit suite, then pytest-bdd + Playwright on the PR; browser runs take turns across PRs, and a PR changing only prompts, docs or Markdown runs the unit suite only | `.github/workflows/agent4_runner.yml` | 0 |
+| 4️⃣ | **Runner** | Unit suite, then pytest-bdd + Playwright on the PR (parallel and in several browsers when `test_run` says so; tests sharing accounts take turns across PRs), and a PR changing only prompts, docs or Markdown runs the unit suite only | `.github/workflows/agent4_runner.yml` | 0 |
 | 5️⃣ | **Reporter** | Results and cost to Jira; scores Agent 0 on change stories | `agents/agent5_reporter.py` | 1 |
 
 **Model calls per story, with no repairs:**
@@ -285,7 +285,9 @@ multi-agent-test-automation/
 │   ├── report_data.py               # The numbers every report shows
 │   ├── allure_labels.py             # Allure severity from tags, links to test case and story
 │   ├── sprint_summary.py            # The sprint's test summary on the tracker
-│   └── story_trend.py               # The trend chart on Agent 5's report
+│   ├── story_trend.py               # The trend chart on Agent 5's report
+│   ├── test_run.py                  # How the tests run: workers, browsers, QA_ENV profiles
+│   └── version.py                   # The framework's version; the stamp every run logs
 │
 ├── integrations/                    # Tool adapters behind two Protocols
 │   ├── tracker.py, repo_host.py     # The Protocols
@@ -335,6 +337,14 @@ multi-agent-test-automation/
 │   ├── prune_allure_history.py      # Allure history: only the tests the run reported
 │   ├── delete_issues.py             # Delete closed throw-away (test-data) issues by key
 │   ├── revert_issue_writes.py       # Undo a validation run's comments and properties on one issue
+│   ├── qa.py                        # One command for every agent and tool: python -m scripts.qa <command>
+│   ├── setup.py                     # The setup check: settings, identity, labels, tracker, inventory
+│   ├── support_bundle.py            # A redacted support bundle (version, settings by name, logs)
+│   ├── client_sync.py, qa_project.py  # A project's runtime files; which project folder a run uses
+│   ├── release.py, runtime_lock.py  # Release checks and archive; the image's lock without dev tools
+│   ├── select_tests.py, raise_pr_defects.py, deployment_signal.py, heal_selectors.py
+│   ├── prompt_regression.py, check_secrets.py, check_code_safety.py, third_party_notices.py
+│   └── …                            # (selected files; all of them: docs/TECHNICAL_DEEP_DIVE.md)
 │
 ├── .github/workflows/
 │   ├── agent0_impact.yml            # Scan, reconcile, PR code change, nightly drift
@@ -350,24 +360,41 @@ multi-agent-test-automation/
 │   ├── delete_issues.yml            # By hand: delete closed throw-away issues by key
 │   ├── revert_issue_writes.yml      # By hand: undo a run's comments and properties on one issue
 │   ├── story_done_on_merge.yml      # Only a human merge moves a story to Done; then its notes addition
-│   └── sweeper.yml                  # Re-triggers stalled PRs
+│   ├── sweeper.yml                  # Re-triggers stalled PRs
+│   ├── agent1_coverage_map.yml      # By hand: an approved story's acceptance-coverage map
+│   ├── inventory_draft.yml          # By hand: draft an inventory from the live application
+│   ├── raise_pr_defects.yml         # A person's `raise-defect` label: defects for a PR's new failures
+│   ├── deployment_signal.yml        # A deployment: release the stories awaiting it
+│   ├── prompt_regression.yml        # Replays prompt changes (and models) on fixed cases
+│   ├── setup.yml                    # By hand: the setup check, settings named only
+│   ├── security.yml                 # Secrets scan, dependency audit, code-safety check
+│   ├── container.yml                # The container image: built and checked; published per release tag
+│   └── release.yml                  # A v* tag: checks and publishes the release
 │
-├── docs/                            # GUIDE, TECHNICAL_DEEP_DIVE, REUSE_FOR_NEW_PROJECT, INVENTORY,
-│                                    # DECISIONS, AI_CONCEPTS, BACKLOG, KNOWN_LIMITATIONS, TEST_TRACK
+├── templates/                       # client/: a project in its own repository; ci/: other CI systems
+├── examples/todomvc/                # A second application (TodoMVC): test_owned data, 2 workers, 3 browsers
+├── docs/                            # QUICK_START, ADMIN_GUIDE, USER_GUIDE, GUIDE, TECHNICAL_DEEP_DIVE,
+│                                    # REUSE_FOR_NEW_PROJECT, UPGRADING, INVENTORY, DATA_HANDLING, LEGAL,
+│                                    # TESTED_MODELS, DECISIONS, AI_CONCEPTS, BACKLOG, KNOWN_LIMITATIONS, TEST_TRACK
+├── Dockerfile                       # The framework as a container image (python -m scripts.qa)
+├── CHANGELOG.md, LICENSE, SECURITY.md, THIRD_PARTY_NOTICES.md
 ├── .env.example
 ├── pytest.ini
-└── requirements.txt                 # the one requirements file (tooling - reports, lint - last)
+├── requirements.txt                 # the one requirements file (tooling - reports - then @dev-only lint, last)
+└── requirements.lock                # every package pinned with its hash; what CI and the image install
 ```
 
 ---
 
 ## 🚀 Getting started
 
+**The short path:** [docs/QUICK_START.md](./docs/QUICK_START.md) - from nothing to the first story tested, with the setup check (`python -m scripts.setup`). The steps below run this repository's own project on your machine.
+
 ### Prerequisites
-- Python 3.10+ (CI uses 3.13)
+- Python 3.13 (what CI runs and `requirements.lock` is compiled for; no other version is tested)
 - Jira Cloud — [atlassian.com/software/jira/free](https://www.atlassian.com/software/jira/free)
 - An OpenAI-compatible LLM endpoint (`OPENAI_API_KEY`, `OPENAI_API_BASE`, `LLM_MODEL`)
-- A GitHub Personal Access Token
+- For CI: the agents' GitHub App (`GH_APP_CLIENT_ID`, `GH_APP_PRIVATE_KEY`; [GUIDE → Agent identity](./docs/GUIDE.md#agent-identity-the-agents-github-app-f-30)) - a personal token (`GH_PAT`) only until it is set up
 
 ### 1. Clone and create an environment
 
@@ -408,7 +435,7 @@ Full reference: [GUIDE.md → Configuration](./docs/GUIDE.md#configuration).
 python scripts/smoke_test.py
 ```
 
-Checks env vars, the tracker (including the `Test Case` type), the LLM endpoint and Playwright.
+Checks env vars, the tracker (including the `Test Case` type), the LLM endpoint and Playwright. `python -m scripts.setup` checks the rest: the repository's settings, identity and labels, every issue and link type the config names, the inventory.
 
 ### 6. Run the reference test
 
@@ -472,7 +499,7 @@ The framework was moved from an Angular HR system to this e-commerce application
 ## 🧪 The framework's own unit tests
 
 ```bash
-pytest tests/unit/ -n auto -q   # ~5,200 offline tests, a minute or two on all CPUs; no Jira, GitHub or LLM needed
+pytest tests/unit/ -n auto -q   # ~5,300 offline tests, a minute or two on all CPUs; no Jira, GitHub or LLM needed
 ```
 
 They cover the agents' logic, every validator, Agent 0's graph, ranking, review, hand-over, context update and reconcile, the stories-in-flight guards, the inventory tooling, the sweeper, the Protocol contracts (the whole pipeline against a fake tracker and repo host) and the golden-rule guard that keeps application names out of framework files (`test_committed_tree_resolves.py`). Agent 4 runs them on every PR before the BDD tests.
@@ -510,7 +537,7 @@ More in [GUIDE.md → Troubleshooting](./docs/GUIDE.md#troubleshooting). The mos
 - **Agent 0 did nothing for a story** → check the mode in `config.yaml` (off by default) and that the story carries `impact-check`; an unchanged story is skipped on purpose
 - **A decided Impact Review was not handed over** → run Agent 0 with `story_key` blank; a one-story run does not hand over. An unreadable or undecided review leaves the story waiting, with the reason in the log
 - **A change story's PR was closed but the tests still show the revised text** → reconcile undoes it once `closed_scans` scans (default 2) have seen the close; the first scan only posts `[agent0:reconcile] closed-unmerged`
-- **Agent 4's log says "waiting for earlier run(s)"** → another PR's browser run started first; runs take turns (capped at 15 minutes)
+- **Agent 4's log says "waiting for earlier run(s)"** → another PR's browser run started first; projects whose tests share accounts (`test_run.test_data: shared`, the default) take turns (capped at 15 minutes)
 - **A test failed with `HTTP 503` (or another 5xx / 429) from the application** → the site refused the CI runner for a moment while it loads fine in a browser. Page loads are already retried (`browser.navigation_retry_delays_ms`, 3 s then 8 s) and Agent 4 re-runs a test whose failure names a 5xx/429 - or whose own request got one and was never answered - up to twice, 20 s apart; still failing means the outage lasted longer - re-run the job
 - **A test failed, then passed on the retry** → it counts as passed and is listed as flaky (run summary, Agent 5's report, the pipeline health issue); one that keeps coming back is worth fixing
 - **A test is listed under "not judged: the application was unavailable"** → the site refused it even after the retries; it is neither a pass nor a failure of the change - re-run once the site is up
@@ -531,4 +558,10 @@ The framework has been hardened through real failures, each fixed generically an
 - **Every change reversible** — snapshots before revising, so a rejected change story is undone, not hand-repaired
 - **Config-driven everything** — no application-specific code in the framework
 
-Contributions welcome via PR. The unit suite must pass; new validators are welcome.
+Contributions welcome via PR, under the same MIT licence. The unit suite must pass; new validators are welcome.
+
+---
+
+## 📄 Licence
+
+[MIT](./LICENSE) - copyright (c) 2026 Rajkumar T. Third-party packages keep their own licences ([THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md)); what was reviewed and what stays to confirm is in [docs/LEGAL.md](./docs/LEGAL.md).

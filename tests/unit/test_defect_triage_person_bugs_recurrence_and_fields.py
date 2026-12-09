@@ -131,13 +131,25 @@ def test_a_recurrence_links_the_closed_defect_and_fields_are_set(world, tmp_path
     state = defects.state_of(fake.issues[second]["description"])
     assert state["recurs"] == first
     assert state["priority"] == "High", "@smoke -> critical -> High"
-    assert state["environment"].startswith("https://app.example; browser")
+    assert state["environment"].startswith("https://app.example; browser chromium")
     assert state["commit"] == "abcdef123456"
     assert f"**Recurs:** its earlier defect {first} was closed" in fake.issues[second][
         "description"] or f"Recurs:* its earlier defect {first}" in fake.issues[second][
         "description"]
     updates = [c for c in fake.calls if c[0] == "update" and c[1] == second]
     assert {"priority": {"name": "High"}} in [u[2] for u in updates]
+
+
+@pytest.mark.parametrize("test, browser", [
+    ("test_cart::test_add_an_item[webkit]", "webkit"),       # the browser matrix names it
+    ("test_cart::test_add_an_item[firefox]", "firefox"),
+    ("test_cart::test_add_an_item", "chromium"),             # one browser: the project's
+    ("test_cart::test_add_an_item[some-data]", "chromium"),  # another parameter is not a browser
+])
+def test_a_defect_names_the_browser_its_test_ran_in(test, browser):
+    """9 Dec 2026 audit: the browser came from a BROWSER variable nothing
+    sets, so a WebKit failure under the browser matrix said chromium."""
+    assert defects.test_browser(test) == browser
 
 
 def test_without_a_tag_the_story_priority_is_used(world, tmp_path):

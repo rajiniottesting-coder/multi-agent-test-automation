@@ -147,6 +147,12 @@ components:
   # Story Component -> this project's name, for what no spelling rule finds
   # (a synonym), e.g.  Catalog: "Products"
   aliases: {}
+  # How close a misspelt Component must be (0-1, defaults shown): at
+  # typo_similarity or above, one clearly closest name is read through the
+  # misspelling; below new_name_below it is a new Component (nothing guessed);
+  # between them it is uncertain: nothing is guessed, and a notice names it.
+  #   typo_similarity: 0.85
+  #   new_name_below: 0.7
   # X11: a story with no Component is scoped by the inventory pages and notes
   # modules its own text names (summary and description; Agent 2 also reads
   # its test cases) - the notes modules, inventory pages and existing
