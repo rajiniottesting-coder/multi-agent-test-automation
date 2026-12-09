@@ -28,7 +28,7 @@ A reusable framework where **six AI agents** turn a Jira story into a reviewed, 
 | [docs/TESTED_MODELS.md](./docs/TESTED_MODELS.md) | Which models the agents are proven on (prompt replays per model), and how to test another |
 | [CHANGELOG.md](./CHANGELOG.md) · [docs/UPGRADING.md](./docs/UPGRADING.md) | Every release with its upgrade notes; what a version number promises, how a project takes a new release, how a release is cut |
 | [templates/client/](./templates/client/README.md) | The starting point for an application in its own repository, running a framework release |
-| [docs/LEGAL.md](./docs/LEGAL.md) | The licence decision (open), the third-party licence review, generated output - with [LICENSE](./LICENSE) and [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md) |
+| [docs/LEGAL.md](./docs/LEGAL.md) | The licence (MIT) and what stays to confirm, the third-party licence review, generated output - with [LICENSE](./LICENSE) and [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md) |
 | [docs/TEST_TRACK.md](./docs/TEST_TRACK.md) | The live checks still open, and the rows each new change adds (the 254 checks proven in November 2026 are in git history) |
 
 ---
@@ -531,4 +531,10 @@ The framework has been hardened through real failures, each fixed generically an
 - **Every change reversible** — snapshots before revising, so a rejected change story is undone, not hand-repaired
 - **Config-driven everything** — no application-specific code in the framework
 
-Contributions welcome via PR. The unit suite must pass; new validators are welcome.
+Contributions welcome via PR, under the same MIT licence. The unit suite must pass; new validators are welcome.
+
+---
+
+## 📄 Licence
+
+[MIT](./LICENSE) - copyright (c) 2026 Rajkumar T. Third-party packages keep their own licences ([THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md)); what was reviewed and what stays to confirm is in [docs/LEGAL.md](./docs/LEGAL.md).

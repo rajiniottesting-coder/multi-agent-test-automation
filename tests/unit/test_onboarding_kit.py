@@ -648,6 +648,8 @@ def test_the_image_leaves_out_what_the_release_archive_leaves_out():
     assert "runtime_lock.py" in dockerfile and "--require-hashes -r /tmp/deps/runtime.lock" in dockerfile
     assert 'ENTRYPOINT ["python", "-m", "scripts.qa"]' in dockerfile
     assert "QA_PROJECT_ROOT=/project" in dockerfile
+    assert 'org.opencontainers.image.licenses="MIT"' in dockerfile
+    assert (REPO / "LICENSE").read_text(encoding="utf-8").startswith("MIT License\n\nCopyright (c) ")
 
 
 def test_the_image_installs_the_lock_without_the_dev_only_tools():

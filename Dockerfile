@@ -20,7 +20,7 @@ ARG VERSION=dev
 LABEL org.opencontainers.image.title="qa-agents-framework" \
       org.opencontainers.image.description="Multi-agent test automation framework: agents, validators, the test browser" \
       org.opencontainers.image.version="${VERSION}" \
-      org.opencontainers.image.licenses="NOASSERTION"
+      org.opencontainers.image.licenses="MIT"
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
