@@ -22,6 +22,7 @@ on:
       - "prompts/agent3_*"
       - "agents/agent1_analyst.py"
       - "agents/agent2_coder.py"
+      - "agents/agent2/**"
       - "agents/agent3_reviewer.py"
       - "core/bug_flow.py"
       - "core/acceptance_coverage.py"

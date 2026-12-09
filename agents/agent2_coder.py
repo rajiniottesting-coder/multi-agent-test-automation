@@ -175,550 +175,132 @@ logger = logging.getLogger("agent2_coder")
 # written before they existed keep parsing exactly as before.
 # The tracker's issue-key shape (tracker.key_pattern), read once at import.
 from integrations.tracker import key_pattern as _key_pattern
-_KEY = _key_pattern()
-_JIRA_MARKER_RE = re.compile(
-    rf"^\s*#\s*JIRA:\s*({_KEY})\s*\(hash:\s*([0-9a-f]{{8}})\s*\)"
-    rf"(?:\s+owner:\s*({_KEY}))?"
-    rf"(?:\s+impacted-by:\s*({_KEY}(?:\s*,\s*{_KEY})*))?\s*$",
-    re.IGNORECASE,
+
+# Agent 2's parts (P1-10): every name moved out is re-exported here, so
+# `agents.agent2_coder.<name>` - and a test's monkeypatch of it - work as before.
+from agents.agent2.features import (  # noqa: E402,F401
+    MarkerEntry,
+    MarkerIndex,
+    ScenarioBlock,
+    _GHERKIN_BLOCK_KEYWORDS,
+    _JIRA_MARKER_RE,
+    _KEY,
+    _STEP_DECORATOR_NAMES,
+    _TITLE_STOPWORDS,
+    _TYPE_TAGS,
+    _bare_key_comment_above,
+    _build_block,
+    _ensure_jira_markers_on_feature_files,
+    _ensure_parsers_import,
+    _extract_new_step_functions,
+    _feature_titles,
+    _find_marker,
+    _indent_of,
+    _inject_markers_into_feature,
+    _is_parseable_step_def,
+    _is_preamble_line,
+    _keyword_index,
+    _missing_feature_steps,
+    _normalize_path,
+    _place_marker_above_keyword,
+    _preamble_tag_lines,
+    _scenario_title,
+    _starts_block,
+    _story_scope,
+    _take_preamble,
+    _title_similarity,
+    _trailing_blank_lines,
+    append_scenario,
+    build_marker_index,
+    classify_against_index,
+    classify_test_cases,
+    compute_description_hash,
+    format_marker,
+    greedy_title_pairing,
+    parse_feature_file,
+    parse_marker,
+    parse_marker_fields,
+    plain_test_case_title,
+    remove_scenario,
+    splice_scenario,
 )
-
-# Keywords that start a top-level block within a feature file.
-# Order matters: "Scenario Outline" must be checked before "Scenario".
-_GHERKIN_BLOCK_KEYWORDS = (
-    "Scenario Outline:",
-    "Scenario:",
-    "Background:",
-    "Examples:",
+from agents.agent2.feedback import (  # noqa: E402,F401
+    GateFailure,
+    SpliceNeedsPageMethods,
+    _DEGRADED_OUTPUT_CHAR_THRESHOLD,
+    _ERROR_TYPE_FALLBACK,
+    _ERROR_TYPE_RULES,
+    _MAX_FEEDBACK_CHARS,
+    _MAX_FEEDBACK_ERRORS_VERBATIM,
+    _MISSING_METHOD,
+    _NEED_ON_CLASS,
+    _REFUSED_FILE_CHARS,
+    _RESERVED_METHOD_BASE_TOKENS,
+    _RESERVED_METHOD_MAX_TOKENS,
+    _RESERVED_METHOD_PER_METHOD_TOKENS,
+    _ROUTABLE,
+    _absence_claim_errors,
+    _build_error_type_guidance,
+    _classify_error,
+    _content_is_wellformed,
+    _group_validator_errors_by_file,
+    _holds_scenarios_of_others,
+    _is_degraded_regeneration,
+    _looks_like_useful_python,
+    _methods_defined,
+    _need_target,
+    _not_converging_hint,
+    _page_methods_written_in_run,
+    _page_objects_first,
+    _previous_attempt_worth_showing,
+    _reserved_method_output_budget,
+    _route_to_generated_file,
+    _rules_persisting,
+    _still_missing,
+    _summarize_validator_feedback,
+    _trim_error,
+    show_refused_files,
 )
-
-
-def compute_description_hash(description: str) -> str:
-    """Stable 8-char hex hash of a Test Case description.
-
-    Whitespace is normalized before hashing so trivial reformatting in
-    Jira (extra blank lines, trailing spaces) doesn't trigger spurious
-    updates.
-    """
-    if description is None:
-        description = ""
-    normalized = re.sub(r"\s+", " ", description).strip()
-    digest = hashlib.sha256(normalized.encode("utf-8")).hexdigest()
-    return digest[:8]
-
-
-def format_marker(jira_key: str, description: str, owner: Optional[str] = None,
-                  impacted_by=()) -> str:
-    """Build a JIRA marker comment line (no trailing newline).
-
-    `owner` and `impacted_by` are written only when known, so a marker for a
-    test case with no owner information is exactly the format it always was.
-    """
-    h = compute_description_hash(description)
-    marker = f"# JIRA: {jira_key} (hash: {h})"
-    if owner:
-        marker += f" owner: {owner.upper()}"
-    seen: list = []
-    for key in impacted_by or ():
-        key = key.upper()
-        if key not in seen and key != (owner or "").upper():
-            seen.append(key)
-    if seen:
-        marker += f" impacted-by: {','.join(seen)}"
-    return marker
-
-
-def parse_marker(line: str) -> Optional[tuple[str, str]]:
-    """Parse a single line as a JIRA marker.
-
-    Returns (jira_key, hash) if the line is a marker, else None.
-    """
-    m = _JIRA_MARKER_RE.match(line or "")
-    if not m:
-        return None
-    return m.group(1).upper(), m.group(2).lower()
-
-
-def parse_marker_fields(line: str) -> Optional[dict]:
-    """{"key", "hash", "owner", "impacted_by"} for a marker line, else None."""
-    m = _JIRA_MARKER_RE.match(line or "")
-    if not m:
-        return None
-    impacted = tuple(k.strip().upper() for k in (m.group(4) or "").split(",") if k.strip())
-    return {"key": m.group(1).upper(), "hash": m.group(2).lower(),
-            "owner": m.group(3).upper() if m.group(3) else None, "impacted_by": impacted}
-
-
-@dataclass
-class ScenarioBlock:
-    """A parsed block of lines from a feature file.
-
-    Lines include their trailing newline so they can be reassembled
-    losslessly via "".join(b.lines).
-    """
-    kind: str
-    lines: list[str] = field(default_factory=list)
-    jira_key: Optional[str] = None
-    jira_hash: Optional[str] = None
-    marker_line_index: Optional[int] = None
-    owner: Optional[str] = None
-    impacted_by: tuple = ()
-
-    def text(self) -> str:
-        return "".join(self.lines)
-
-
-def _starts_block(line: str) -> bool:
-    stripped = line.lstrip()
-    return any(stripped.startswith(kw) for kw in _GHERKIN_BLOCK_KEYWORDS)
-
-
-def _indent_of(line: str) -> int:
-    return len(line) - len(line.lstrip(" \t"))
-
-
-def _keyword_index(lines: list[str]) -> Optional[int]:
-    """Index of the first line in `lines` that starts a block, or None."""
-    return next((i for i, line in enumerate(lines) if _starts_block(line)), None)
-
-
-def _is_preamble_line(line: str, keyword_indent: int) -> bool:
-    """True for a tag or comment line that belongs to the block below it.
-
-    A JIRA marker always qualifies. Any other tag or comment qualifies only
-    when it is indented no deeper than the block keyword, so a commented-out
-    step at the end of the previous scenario stays where it is.
-    """
-    stripped = line.strip()
-    if not (stripped.startswith("@") or stripped.startswith("#")):
-        return False
-    if parse_marker(line):
-        return True
-    return _indent_of(line) <= keyword_indent
-
-
-def _take_preamble(source_lines: list[str], keyword_indent: int) -> list[str]:
-    """Detach and return the tag/comment lines directly above the next block.
-
-    `source_lines` is the end of the previous block (or the file header).
-    Blank lines between that run and the keyword travel with it; blank lines
-    with no run above them stay behind as the separator of the previous
-    block. Mutates `source_lines`.
-    """
-    j = len(source_lines)
-    while j > 0 and source_lines[j - 1].strip() == "":
-        j -= 1
-    k = j
-    while k > 0 and _is_preamble_line(source_lines[k - 1], keyword_indent):
-        k -= 1
-    if k == j:
-        return []
-    moved = source_lines[k:]
-    del source_lines[k:]
-    return moved
-
-
-def _build_block(lines: list[str]) -> ScenarioBlock:
-    if not lines:
-        return ScenarioBlock(kind="header", lines=[])
-    k = _keyword_index(lines)
-    first = lines[k].lstrip() if k is not None else ""
-    if first.startswith("Scenario Outline:") or first.startswith("Scenario:"):
-        kind = "scenario"
-    elif first.startswith("Background:"):
-        kind = "background"
-    elif first.startswith("Examples:"):
-        kind = "examples"
-    else:
-        kind = "header"
-    return ScenarioBlock(kind=kind, lines=list(lines))
-
-
-def _find_marker(block: ScenarioBlock) -> None:
-    """Record the JIRA marker that sits in the block's preamble, if any."""
-    for idx, line in enumerate(block.lines):
-        if _starts_block(line):
-            return
-        fields = parse_marker_fields(line)
-        if fields:
-            block.jira_key, block.jira_hash = fields["key"], fields["hash"]
-            block.owner, block.impacted_by = fields["owner"], fields["impacted_by"]
-            block.marker_line_index = idx
-            return
-
-
-def _preamble_tag_lines(block: ScenarioBlock) -> list[str]:
-    """The tag lines (`@...`) above the block keyword."""
-    k = _keyword_index(block.lines)
-    if k is None:
-        return []
-    return [line for line in block.lines[:k] if line.strip().startswith("@")]
-
-
-def _place_marker_above_keyword(block: ScenarioBlock) -> None:
-    """Put the block's JIRA marker directly above its keyword, indented like it.
-
-    The layout every generated feature file uses (tags, then the marker, then
-    `Scenario:`). A single scenario from the model arrives with the marker
-    first and unindented, so a splice that added the old tags after it wrote
-    the marker at column 0 ABOVE the tags. It parsed, but the file no longer
-    looked like its neighbours. Mutates the block.
-    """
-    _find_marker(block)
-    k = _keyword_index(block.lines)
-    m = block.marker_line_index
-    if m is None or k is None or m > k:
-        return
-    keyword = block.lines[k]
-    indent = keyword[:len(keyword) - len(keyword.lstrip(" \t"))]
-    marker = block.lines.pop(m)
-    k -= 1
-    ending = "\n" if marker.endswith("\n") else ""
-    block.lines.insert(k, indent + marker.strip() + ending)
-    _find_marker(block)
-
-
-def _trailing_blank_lines(lines: list[str]) -> list[str]:
-    j = len(lines)
-    while j > 0 and lines[j - 1].strip() == "":
-        j -= 1
-    return lines[j:]
-
-
-def parse_feature_file(content: str) -> tuple[list[str], list[ScenarioBlock]]:
-    """Split a feature file's content into (header_lines, blocks).
-
-    Each block owns everything that describes it: the tags, comments and
-    JIRA marker directly above its keyword, its body, and - for a Scenario
-    Outline - its Examples tables. Removing or replacing a block therefore
-    takes its tags and examples with it and never touches a neighbour.
-
-    The original content can be reassembled losslessly:
-        "".join(header_lines) + "".join(b.text() for b in blocks)
-    """
-    if not content:
-        return [], []
-    lines = content.splitlines(keepends=True)
-    first_block_idx = _keyword_index(lines)
-    if first_block_idx is None:
-        return lines, []
-    header = lines[:first_block_idx]
-    body = lines[first_block_idx:]
-    block_starts = [i for i, line in enumerate(body) if _starts_block(line)]
-    blocks: list[ScenarioBlock] = []
-    for idx, start in enumerate(block_starts):
-        end = block_starts[idx + 1] if idx + 1 < len(block_starts) else len(body)
-        segment = body[start:end]
-        source = blocks[-1].lines if blocks else header
-        preamble = _take_preamble(source, _indent_of(segment[0]))
-        block = _build_block(preamble + segment)
-        if block.kind == "examples" and blocks and blocks[-1].kind == "scenario":
-            # Examples belong to the outline above them.
-            blocks[-1].lines.extend(block.lines)
-            continue
-        _find_marker(block)
-        blocks.append(block)
-    return header, blocks
-
-
-def splice_scenario(
-    original_content: str,
-    jira_key: str,
-    new_scenario_text: str,
-    new_hash: str,  # the hash the marker should carry; a mismatch is warned
-) -> str:
-    """Replace the scenario block owned by `jira_key` with new content.
-
-    Returns the modified file content. If jira_key is not found, returns
-    the original content unchanged (callers should treat as 'append').
-
-    The replaced block's tags are kept when the replacement carries none,
-    and its trailing blank separator is kept so the next scenario does not
-    run into the new one.
-
-    Raises ValueError if `new_scenario_text` doesn't carry a marker
-    matching jira_key — refusing to splice unmarkered content prevents
-    orphan scenarios.
-    """
-    header, blocks = parse_feature_file(original_content)
-
-    # Sanity-check the replacement before mutating anything
-    if new_scenario_text and not new_scenario_text.endswith("\n"):
-        new_scenario_text += "\n"
-    new_block_lines = new_scenario_text.splitlines(keepends=True)
-    new_block = _build_block(new_block_lines)
-    _find_marker(new_block)
-    if new_block.jira_key != jira_key:
-        raise ValueError(
-            f"Replacement scenario text claims JIRA key {new_block.jira_key!r} "
-            f"but caller asked to splice {jira_key!r}. Refusing to splice — "
-            "this would create an orphan scenario."
-        )
-    # The caller's sanity check: the marker should carry the hash of the text
-    # the caller just generated from. A mismatch means the model rewrote the
-    # marker line. Warned, not refused - ai-update has always accepted it, and
-    # a change-story run fails its coverage gate on it anyway (C4).
-    if new_hash and new_block.jira_hash != new_hash:
-        logger.warning(
-            f"{jira_key}: the replacement marker carries hash {new_block.jira_hash!r}, "
-            f"expected {new_hash!r} - the marker line was not kept as given.")
-
-    target_idx = next(
-        (i for i, b in enumerate(blocks) if b.jira_key == jira_key), None
-    )
-    if target_idx is None:
-        logger.warning(
-            f"Cannot splice scenario for {jira_key}: no existing block "
-            "with that JIRA marker found. Caller should append, not splice."
-        )
-        return original_content
-
-    old_block = blocks[target_idx]
-    old_tags = _preamble_tag_lines(old_block)
-    if old_tags and not _preamble_tag_lines(new_block):
-        k = _keyword_index(new_block.lines)
-        if k is not None:
-            new_block.lines[k:k] = old_tags
-            _find_marker(new_block)
-    _place_marker_above_keyword(new_block)
-    if not _trailing_blank_lines(new_block.lines):
-        new_block.lines.extend(_trailing_blank_lines(old_block.lines))
-
-    blocks[target_idx] = new_block
-    return "".join(header) + "".join(b.text() for b in blocks)
-
-
-def append_scenario(original_content: str, new_scenario_text: str) -> str:
-    """Append a brand-new scenario block to the end of a feature file."""
-    if not original_content.endswith("\n"):
-        original_content += "\n"
-    block = _build_block(new_scenario_text.splitlines(keepends=True))
-    if block.kind == "scenario":
-        _place_marker_above_keyword(block)
-        new_scenario_text = block.text()
-    if not new_scenario_text.startswith("\n"):
-        new_scenario_text = "\n" + new_scenario_text
-    return original_content + new_scenario_text
-
-
-def remove_scenario(original_content: str, jira_key: str) -> str:
-    """Remove the scenario block owned by `jira_key`, with its tags and
-    examples. No-op if absent."""
-    header, blocks = parse_feature_file(original_content)
-    survivors = [b for b in blocks if b.jira_key != jira_key]
-    if len(survivors) == len(blocks):
-        logger.info(f"remove_scenario: no block found for {jira_key}, no-op.")
-        return original_content
-    result = "".join(header) + "".join(b.text() for b in survivors)
-    # Removing the last scenario leaves the previous one's blank separator
-    # at the end of the file; end the file with exactly one newline.
-    if result.strip():
-        result = result.rstrip() + "\n"
-    return result
-
-
-def classify_test_cases(test_cases: list[dict], feature_content: str) -> dict:
-    """Classify each Test Case as unchanged/modified/new + find orphans.
-
-    Returns a dict with keys: unchanged, modified, new (lists of test
-    case dicts) and orphan_keys (list of Jira keys present in the file
-    but with no matching current Test Case).
-    """
-    _h, blocks = parse_feature_file(feature_content or "")
-    file_hashes: dict[str, str] = {
-        b.jira_key: (b.jira_hash or "") for b in blocks if b.jira_key
-    }
-    unchanged, modified, new = [], [], []
-    jira_keys_seen: set[str] = set()
-
-    for tc in test_cases:
-        key = tc["key"]
-        jira_keys_seen.add(key)
-        current_hash = compute_description_hash(tc.get("description", ""))
-        if key not in file_hashes:
-            new.append(tc)
-        elif file_hashes[key] == current_hash:
-            unchanged.append(tc)
-        else:
-            modified.append(tc)
-
-    orphan_keys = sorted(k for k in file_hashes.keys() if k not in jira_keys_seen)
-    return {
-        "unchanged": unchanged,
-        "modified": modified,
-        "new": new,
-        "orphan_keys": orphan_keys,
-    }
-
-
-_TYPE_TAGS = re.compile(r"^(\s*\[[^\]]*\])+\s*")
-
-
-def plain_test_case_title(summary: str) -> str:
-    """A test case summary without its leading type tags.
-
-    Agent 1 writes summaries as `[Negative] Login fails ...` (sometimes with
-    the tag doubled); the scenario Agent 2 writes is titled `Login fails ...`.
-    Any comparison of a test case with a scenario title strips the tags first.
-    """
-    return _TYPE_TAGS.sub("", summary or "").strip()
-
-
-def _scenario_title(block: ScenarioBlock) -> str:
-    for line in block.lines:
-        stripped = line.lstrip()
-        if stripped.startswith("Scenario Outline:") or stripped.startswith("Scenario:"):
-            return stripped.split(":", 1)[1].strip()
-    return ""
-
-
-@dataclass(frozen=True)
-class MarkerEntry:
-    """One marked scenario: which test case it implements, and where."""
-    key: str
-    file: str       # filename inside the features directory, e.g. "login.feature"
-    hash: str
-    title: str
-    owner: Optional[str] = None
-    impacted_by: tuple = ()
-
-
-@dataclass
-class MarkerIndex:
-    """Every scenario in the features directory, by test case key.
-
-    `by_key`      - marked scenarios, keyed by test case key
-    `unmarked`    - (file, title) of scenarios with no JIRA marker
-    `duplicates`  - keys marked in more than one place: key -> files
-    """
-    by_key: dict = field(default_factory=dict)
-    unmarked: list = field(default_factory=list)
-    duplicates: dict = field(default_factory=dict)
-
-    def files_for_keys(self, keys) -> dict:
-        """{file: [keys]} for the keys found in the index, in file order."""
-        out: dict = {}
-        for key in keys:
-            entry = self.by_key.get(key)
-            if entry is not None:
-                out.setdefault(entry.file, []).append(key)
-        return dict(sorted(out.items()))
-
-
-def build_marker_index(features_dir: Path) -> MarkerIndex:
-    """Read every feature file once and index its scenarios by marker.
-
-    Identity is the test case key in the `# JIRA:` marker, not the title:
-    a revised test case keeps its title, and a renamed one keeps its key.
-    A key marked twice is kept at its first location (files in name order)
-    and reported in `duplicates`.
-    """
-    index = MarkerIndex()
-    if not features_dir.is_dir():
-        return index
-    for path in sorted(features_dir.glob("*.feature")):
-        try:
-            content = path.read_text(encoding="utf-8")
-        except (OSError, UnicodeDecodeError) as e:
-            logger.warning(f"Marker index: could not read {path.name}: {e}")
-            continue
-        _h, blocks = parse_feature_file(content)
-        for block in blocks:
-            if block.kind != "scenario":
-                continue
-            title = _scenario_title(block)
-            if not block.jira_key:
-                index.unmarked.append((path.name, title))
-                continue
-            if block.jira_key in index.by_key:
-                first = index.by_key[block.jira_key].file
-                index.duplicates.setdefault(block.jira_key, [first]).append(path.name)
-                continue
-            index.by_key[block.jira_key] = MarkerEntry(
-                key=block.jira_key, file=path.name,
-                hash=block.jira_hash or "", title=title,
-                owner=block.owner, impacted_by=block.impacted_by,
-            )
-    for key, files in index.duplicates.items():
-        logger.warning(
-            f"Marker index: {key} is marked in more than one place {files}; "
-            f"using {files[0]}."
-        )
-    return index
-
-
-def _story_scope(story: dict, test_cases):
-    """X11: the story's Components, or for a story with none the ones its own
-    text and its test cases' text name (core.app_context.story_scope)."""
-    from core.app_context import story_scope
-    text = "\n".join([str(story.get("summary") or ""), str(story.get("description") or "")]
-                     + [f"{tc.get('summary') or ''}\n{tc.get('description') or ''}"
-                        for tc in test_cases or [] if isinstance(tc, dict)])
-    return story_scope(story.get("components"), text)
-
-
-def classify_against_index(test_cases: list[dict], index: MarkerIndex) -> dict:
-    """Classify test cases by identity first, title second.
-
-    | Test case                                   | Class      |
-    |---------------------------------------------|------------|
-    | key in the index, hash equal                | unchanged  |
-    | key in the index, hash different            | modified   |
-    | key not in the index, title matches an      | legacy     |
-    |   unmarked scenario                         |            |
-    | key not in the index, title matches a       | title_clash|
-    |   scenario marked with another key          |            |
-    | key not in the index, no title match        | new        |
-
-    Returns {class: [{"test_case", "file", "scenario"}]}; for `new` the
-    file and scenario are None. The title fallback protects unmarked
-    legacy scenarios from being generated twice.
-    """
-    from validators.gherkin_analyzer import normalize_scenario_name
-
-    unmarked_by_title: dict = {}
-    for filename, title in index.unmarked:
-        unmarked_by_title.setdefault(normalize_scenario_name(title), (filename, title))
-    marked_by_title: dict = {}
-    for entry in index.by_key.values():
-        marked_by_title.setdefault(normalize_scenario_name(entry.title), entry)
-
-    result: dict = {c: [] for c in ("unchanged", "modified", "legacy", "title_clash", "new")}
-    for tc in test_cases:
-        entry = index.by_key.get(tc.get("key"))
-        if entry is not None:
-            current = compute_description_hash(tc.get("description", ""))
-            cls = "unchanged" if entry.hash == current else "modified"
-            result[cls].append({"test_case": tc, "file": entry.file, "scenario": entry.title})
-            continue
-        # The summary carries `[<test_type>]` tags the scenario title does not;
-        # compared raw, no test case the pipeline created could ever match.
-        norm = normalize_scenario_name(plain_test_case_title(tc.get("summary", "") or ""))
-        if norm and norm in unmarked_by_title:
-            filename, title = unmarked_by_title[norm]
-            result["legacy"].append({"test_case": tc, "file": filename, "scenario": title})
-        elif norm and norm in marked_by_title:
-            other = marked_by_title[norm]
-            result["title_clash"].append({
-                "test_case": tc, "file": other.file, "scenario": other.title,
-                "other_key": other.key,
-            })
-        else:
-            result["new"].append({"test_case": tc, "file": None, "scenario": None})
-    return result
+from agents.agent2.context import (  # noqa: E402,F401
+    NL_JOIN,
+    _CACHE_MARKER,
+    _MIN_CACHEABLE_CHARS,
+    _SUBSTITUTED_PLACEHOLDERS,
+    _build_authoritative_steps_block,
+    _build_promised_values_block,
+    _build_sibling_page_object_context,
+    _existing_page_objects_on_main,
+    _sort_files_for_generation,
+    _split_prompt_for_cache,
+    extract_code_from_response,
+    format_test_cases_for_prompt,
+    load_agent_config,
+    load_prompt,
+    load_test_cases_for_story,
+)
+from agents.agent2.scan import (  # noqa: E402,F401
+    _CALL,
+    _SCAN_MARKERS,
+    _find_unused_update_branch,
+    _last_in_flight_check,
+    _print_dry_run_preview,
+    _print_scan_summary,
+    _refused_before,
+    _resolve_unused_revision_branch,
+    _run_notes_section,
+    _scan_summary_lines,
+    _wait_for_in_flight,
+    methods_called_in_open_prs,
+    plan_scan,
+    title_for_story,
+    unchanged_files_dropped,
+    unchanged_section,
+)
 
 
 # ═══════════════════════════════════════════════════════════════════════════
 # END INCREMENTAL UPDATE SUPPORT
 # ═══════════════════════════════════════════════════════════════════════════
-
-
-# ---------------------------------------------------------------------------
-# Path helpers
-# ---------------------------------------------------------------------------
-def _normalize_path(p: str) -> str:
-    """Convert backslashes to forward slashes and strip leading ./ for comparison."""
-    return p.replace("\\", "/").lstrip("./")
 
 
 def validate_paths_against_policy(plan: CodePlan, ctx: AppContext,
@@ -793,61 +375,6 @@ def validate_paths_against_policy(plan: CodePlan, ctx: AppContext,
             f"but never CREATED from scratch — that would wipe existing "
             f"methods. Fix the plan to set is_new_file=False for these files."
         )
-
-
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
-def load_prompt(prompt_file: str) -> str:
-    return (PROMPTS_DIR / prompt_file).read_text(encoding="utf-8")
-
-
-def load_test_cases_for_story(jira, story_key: str) -> list[dict]:
-    """Delegate to the tracker adapter - no query language in agent code."""
-    return jira.get_linked_test_cases(story_key)
-
-
-def format_test_cases_for_prompt(test_cases: list[dict]) -> str:
-    blocks = [
-        f"## {tc['key']}: {tc['summary']}\n\n{tc['description']}\n"
-        for tc in test_cases
-    ]
-    return "\n---\n".join(blocks)
-
-
-def extract_code_from_response(response_text: str) -> str:
-    """Extract code from a markdown response. Handles fenced and bare code.
-
-    PRO QUIRK FIX (v12e): Pro occasionally emits doubled or tripled
-    backtick fences — e.g., six backticks instead of three at fence
-    boundaries. This happens when Pro's internal reasoning included
-    nested code blocks and the final response over-escapes the fence.
-
-    Concrete example from a real failed run (May 12 cron):
-        Pro emitted: <6-backticks>gherkin\\n...content...<6-backticks>
-        Expected:    <3-backticks>gherkin\\n...content...<3-backticks>
-
-    Without normalization, the regex matches the FIRST three backticks
-    against the immediately-adjacent SECOND three backticks, capturing
-    an empty body and returning 1 char. We collapse any run of 4+
-    backticks to exactly 3 before extraction.
-
-    Safe because valid Gherkin / Python / Markdown / YAML / etc. never
-    contains a run of 4 or more consecutive backticks at a fence boundary.
-    """
-    # Normalize over-escaped fences (Pro's six-backtick variant → three).
-    normalized = re.sub(r"`{4,}", "```", response_text)
-
-    pattern = r"```(?:\w+)?\n?(.*?)```"
-    matches = re.findall(pattern, normalized, re.DOTALL)
-    if matches:
-        return matches[0].strip() + "\n"
-    return normalized.strip() + "\n"
-
-
-def load_agent_config(agent_key: str = "agent2_coder") -> dict:
-    full_config = yaml_io.load_file(CONFIG_YAML)
-    return full_config.get("agents", {}).get(agent_key, {})
 
 
 def _build_reserved_paths_block(ctx: AppContext) -> str:
@@ -1066,68 +593,6 @@ def _build_readable_values_block() -> str:
     return "\n".join(lines)
 
 
-def _build_promised_values_block(file_plan, already_generated) -> str:
-    """The values this batch's feature sentences NAME, for the page objects.
-
-    A Gherkin sentence like `... with quantity {n}` is a promise that the test
-    checks a quantity. Something has to be able to READ one, and the only file
-    that can offer it is a page object - written after the feature and before
-    the step definitions that will need it.
-
-    Returns "" when there is no feature file in the batch, which is the normal
-    case for a story extending existing coverage.
-    """
-    feature = next(
-        (f for f in (already_generated or [])
-         if (getattr(f, "file_path", "") or "").endswith(".feature")),
-        None,
-    )
-    if feature is None:
-        return ""
-
-    try:
-        from validators.gherkin_analyzer import _extract_feature_steps
-        steps = _extract_feature_steps(getattr(feature, "content", "") or "")
-    except Exception:                                     # noqa: BLE001
-        return ""
-
-    named: list = []
-    for _keyword, phrase in steps:
-        for placeholder in re.findall(r"[<{]([\w ]+)[>}]", phrase):
-            if placeholder not in named:
-                named.append(placeholder)
-        for quoted in re.findall(r'"([^"]{1,40})"', phrase):
-            label = quoted.strip()
-            if label and label not in named:
-                named.append(label)
-
-    lines = [
-        "",
-        "## What the feature file in this batch promises",
-        "",
-        "These scenarios are already written and are AUTHORITATIVE. The step",
-        "definitions come after you and can only call methods you provide -",
-        "they cannot add one, and they cannot reword a sentence.",
-        "",
-    ]
-    for _keyword, phrase in steps:
-        lines.append(f"  - {phrase}")
-    if named:
-        lines += [
-            "",
-            "Values these sentences name: " + ", ".join(repr(n) for n in named[:20]),
-        ]
-    lines += [
-        "",
-        "For every value a sentence names, one of this batch's page objects",
-        "must expose a way to READ it. A sentence promising a quantity needs a",
-        "quantity reader; a sentence promising a count needs a count reader.",
-        "Leave one out and the step definition has nothing legal to call.",
-        "",
-    ]
-    return "\n".join(lines)
-
-
 def _build_base_page_helpers_block(project_root=None) -> str:
     """List BasePage's public method signatures for the Stage-2 prompt.
 
@@ -1201,187 +666,6 @@ def _build_base_page_helpers_block(project_root=None) -> str:
     )
 
 
-def _existing_page_objects_on_main(gh, plan_paths: set[str],
-                                   branch: str | None = None) -> list:
-    """Page objects already committed, as pseudo-GeneratedFile records.
-
-    Why this exists:
-        `_build_sibling_page_object_context` only ever saw files generated in
-        the SAME run, so a story that reuses a page object from an earlier
-        story got no ground truth about its methods and the model invented
-        names. That is the gap `key_methods` was filling by hand - a
-        specification written before the code existed, which then had to be
-        kept in step with it.
-
-        The page object on disk IS the contract. Reading it removes the
-        duplicate source of truth: fix the code and the constraint follows.
-
-    Fails soft in every direction. A missing file, an unreadable repo, an
-    unparseable module - each yields nothing rather than raising, because a
-    thinner prompt is a far better outcome than a failed story.
-    """
-    # Read the STORY'S OWN BRANCH first where one exists, falling back to main.
-    # A re-run - a fix pushed onto an open PR, or `ai-update` on a story already
-    # coded - must see the methods that run wrote, not the older ones on main,
-    # or it renames its own work. Cross-branch redundancy is a different problem
-    # and is caught by validate_no_duplicate_page_object_methods at the gate.
-    out = []
-    branches = [b for b in (branch, "main") if b]
-    paths, source = [], None
-    for candidate in branches:
-        try:
-            found = gh.list_files_in_directory("pages", branch=candidate)
-        except Exception:                                 # noqa: BLE001
-            continue
-        if found:
-            paths, source = found, candidate
-            break
-    if not paths:
-        logger.debug("Could not list pages/ on %s; no existing-page context.",
-                     " or ".join(branches))
-        return out
-
-    for path in paths or []:
-        if not path.endswith("_page.py") or path.endswith("base_page.py"):
-            continue
-        if path in plan_paths:
-            continue        # being written this run - the batch copy wins
-        try:
-            content = gh.get_file_content(path, branch=source)
-        except Exception:                                 # noqa: BLE001
-            # Present in the listing but unreadable on this branch - fall back
-            # to main rather than losing the file's context entirely.
-            try:
-                content = gh.get_file_content(path, branch="main")
-            except Exception:                             # noqa: BLE001
-                continue
-        if content:
-            out.append(SimpleNamespace(file_path=path, content=content))
-    return out
-
-
-def _build_sibling_page_object_context(
-    already_generated: list[GeneratedFile],
-) -> str:
-    """Build a method-signature summary of page-object files already generated
-    in this batch.
-
-    Why this exists (Hotfix v5):
-        When the LLM generates `inventory_page.py` and `test_logout.py` in
-        the same Agent 2 run, it tends to "forget" the exact method names
-        it used in the page object by the time it writes the step def.
-        Result: AttributeError at test time (e.g., page object defines
-        `click_logout()` but step def calls `click_logout_link()`).
-
-        Injecting the actual method signatures from already-generated
-        sibling files into the step-def prompt gives the LLM ground truth
-        to copy from instead of guessing.
-
-    This is a PREVENTION mechanism. The method_resolution_validator is
-    the DETECTION safety net that catches what the prompt misses.
-
-    Args:
-        already_generated: GeneratedFile objects produced earlier in this
-            batch. Page-object files are extracted; everything else
-            ignored.
-
-    Returns:
-        A markdown block summarizing each page-object class's method
-        signatures. Empty string if no page objects are in the batch yet.
-    """
-    import ast as _ast
-
-    page_objects: list[tuple[str, str, list[str]]] = []
-    for f in already_generated:
-        path = getattr(f, "file_path", "")
-        content = getattr(f, "content", "")
-        if not path.startswith("pages/") or not path.endswith(".py"):
-            continue
-        if not content:
-            continue
-        try:
-            tree = _ast.parse(content)
-        except SyntaxError:
-            continue
-        for node in _ast.walk(tree):
-            if not isinstance(node, _ast.ClassDef):
-                continue
-            method_sigs: list[str] = []
-            for item in node.body:
-                if isinstance(item, (_ast.FunctionDef, _ast.AsyncFunctionDef)):
-                    if item.name.startswith("_"):
-                        continue
-                    # Build a simple signature string
-                    args = [a.arg for a in item.args.args if a.arg != "self"]
-                    sig = f"{item.name}({', '.join(args)})"
-                    method_sigs.append(sig)
-            if method_sigs:
-                page_objects.append((node.name, path, method_sigs))
-
-    if not page_objects:
-        return ""
-
-    lines = [
-        "# Page Object Methods Available in This Batch (USE THESE EXACT NAMES)",
-        "",
-        "The following page-object classes were generated earlier in this run.",
-        "If your step definitions call methods on these classes, you MUST use",
-        "the EXACT method names listed below. Do not invent variations.",
-        "",
-    ]
-    for class_name, path, sigs in page_objects:
-        lines.append(f"## `{class_name}` (in `{path}`)")
-        lines.append("```python")
-        for sig in sigs:
-            lines.append(f"    def {sig}: ...")
-        lines.append("```")
-        lines.append("")
-
-    return "\n".join(lines)
-
-
-def _sort_files_for_generation(
-    files_to_create: list,
-) -> list:
-    """Return file plans reordered so page objects come BEFORE step
-    definitions.
-
-    Why: when generating step-def files, the prompt can include the
-    actual method signatures from page-object files already generated
-    in this batch (see `_build_sibling_page_object_context`). For that
-    to work, the page objects need to be generated first.
-
-    Order within each group is preserved so that any plan-encoded
-    intent (e.g., "feature first, then steps") still applies within
-    its category.
-
-    Order:
-        1. feature files
-        2. page_object files
-        3. step_definitions files
-        4. everything else
-    """
-    order = {"feature": 0, "page_object": 1, "step_definitions": 2, "other": 3}
-    return sorted(
-        files_to_create,
-        key=lambda fp: (order.get(getattr(fp, "file_type", "other"), 3), 0),
-    )
-
-
-# ---------------------------------------------------------------------------
-# Helpers for the self-correcting repair loop
-# ---------------------------------------------------------------------------
-# Maximum number of validator errors to show verbatim in the feedback prompt.
-# Beyond this we summarize, because dumping 20+ verbose error messages into
-# the prompt confuses smaller LLMs and they produce truncated output.
-_MAX_FEEDBACK_ERRORS_VERBATIM = 8
-
-# Below this length, regenerated content is treated as "the LLM gave up".
-# Real step def files are at least 1500 chars; under 500 means the LLM
-# returned a stub or fragment.
-_DEGRADED_OUTPUT_CHAR_THRESHOLD = 500
-
-
 # ─────────────────────────────────────────────────────────────────────────
 # Backlog 2.3 — error-type-aware repair guidance
 #
@@ -1393,401 +677,6 @@ _DEGRADED_OUTPUT_CHAR_THRESHOLD = 500
 # instead of guessing. Purely additive and app-agnostic: it keys only off the
 # validators' own error strings.
 # ─────────────────────────────────────────────────────────────────────────
-
-# Ordered (label, substring-that-identifies-the-class, targeted repair hint).
-# First matching substring wins, so more specific strings come first.
-_ERROR_TYPE_RULES: list[tuple[str, str, str]] = [
-    (
-        "unsafe_code",
-        "unsafe code error",
-        ("- UNSAFE CODE (S1): a file reads the environment, starts a process, opens a "
-         "connection, touches files, runs or imports code dynamically, or reaches the "
-         "browser past the page objects (JavaScript, requests, cookies, goto). Remove it: "
-         "a step reaches the application only through page-object methods built on "
-         "BasePage helpers, and credentials only through the fixtures. Do not rename or "
-         "disguise the call - every form of it is refused."),
-    ),
-    (
-        "persistent_snapshot",
-        "persistent state snapshot error",
-        ("- PERSISTENT STATE READ ONCE: a signed-in step reads a list or a count from a "
-         "page whose state the application saves for the user, once, and asserts on it - "
-         "right after the action the page still shows the previous state. In the page "
-         "object add a method that WAITS (built on `self.wait_for_row(self.sel(\"<key>\"), "
-         "text, present=True|False)` for a row, `self.wait_for_count(self.sel(\"<key>\"), n)` "
-         "for a count) and call it in the step instead of the reader."),
-    ),
-    (
-        "absence_waits",
-        "absence assertion error",
-        ("- ABSENCE ASSERTED WITH A WAITING PREDICATE: a step asserts something is NOT "
-         "there through a page-object method that waits for it to APPEAR, so it burns "
-         "the full timeout whenever the step is right. In the step definition, call the "
-         "page-object method named in the error that answers absence; in a page object, "
-         "add that method - `return self.is_gone(self.sel(\"<key>\"))`, True at once when "
-         "the element is absent - assert it is True, and keep the waiting one for "
-         "presence."),
-    ),
-    (
-        "selector_inventory",
-        "selector inventory error",
-        "- SELECTOR NOT FROM THE INVENTORY: a page object below either hard-codes "
-        "a selector string or calls self.sel() with a key the inventory does not "
-        "have. Page objects resolve EVERY selector through self.sel(\"<key>\"), and "
-        "the key must already exist on that page in the app inventory shown above. "
-        "If the element you need is genuinely absent from the inventory, do NOT "
-        "invent a selector and do NOT invent a key: drop the behaviour and state "
-        "the missing element in `notes` so a human can add it. A literal selector "
-        "is rejected even when a comment calls it a temporary fallback.",
-    ),
-    (
-        "duplicate_step",
-        "duplicate step",
-        "- DUPLICATE STEP DEFINITION: a step listed below is also defined in "
-        "another step-def file. This is SAFE and expected — pytest-bdd steps are "
-        "module-scoped fixtures, so each module resolves its own copy and they "
-        "never collide. Do NOT delete your declaration. Declare every step your "
-        "feature uses in YOUR file; never omit one assuming it is inherited.",
-    ),
-    (
-        "import_resolution",
-        "import resolution error",
-        "- BROKEN IMPORT: an import below points at a module/name that does not "
-        "exist. Import only from files that actually exist in this repo (page "
-        "objects under `pages/`, helpers you can see). Fix the import path or "
-        "remove the import — never invent a module.",
-    ),
-    (
-        "removed_method",
-        "removed method error",
-        ("- METHOD REMOVED FROM A COMMITTED PAGE OBJECT: the page object below is "
-         "already on main and other stories' step definitions call its methods. "
-         "Keep EVERY existing method with exactly its current parameters, and "
-         "only ADD the new methods this story needs. A new parameter on an "
-         "existing method must go last and have a default."),
-    ),
-    (
-        "method_resolution",
-        "method resolution error",
-        "- UNKNOWN PAGE METHOD: you called a method that does not exist on the "
-        "page-object class. Call ONLY methods shown in the page inventory / the "
-        "sibling page-object signatures above. If the behaviour is genuinely "
-        "missing, add the method to the page object rather than calling a name "
-        "that isn't there.",
-    ),
-    (
-        "filename_consistency",
-        "filename consistency error",
-        "- FILENAME MISMATCH: the step-def file references a feature/module name "
-        "that doesn't line up with its filename. Make the feature name and the "
-        "`test_<flow>.py` filename consistent, per the naming convention.",
-    ),
-    (
-        "gherkin_structure",
-        "gherkin structure error",
-        "- MALFORMED GHERKIN: a step in the feature file is not well-formed "
-        "(keyword/indentation). Emit only valid `Given/When/Then/And/But` steps "
-        "with correct indentation.",
-    ),
-    (
-        "step_coverage",
-        "step coverage error",
-        "- MISSING STEP DEFINITION: every Gherkin step in the feature file needs "
-        "a matching `@given/@when/@then` decorator (And/But inherit the previous "
-        "keyword). Add a decorated function for each step listed below. Use "
-        "`parsers.parse()` for parameterized steps and a plain string otherwise.",
-    ),
-]
-
-# Fallback hint for any error whose class we don't recognise.
-_ERROR_TYPE_FALLBACK = (
-    "- Address the validator message below exactly as stated; output a "
-    "complete, working file."
-)
-
-
-def _classify_error(error: str) -> str:
-    """Return the error-class label for a single validator error string."""
-    low = error.lower()
-    for label, needle, _hint in _ERROR_TYPE_RULES:
-        if needle in low:
-            return label
-    return "other"
-
-
-def _build_error_type_guidance(errors: list[str]) -> str:
-    """Build a de-duplicated, type-specific repair instruction block for exactly
-    the error classes present in `errors` (backlog 2.3).
-
-    Only the hints for classes that actually appear are included, in the fixed
-    order of `_ERROR_TYPE_RULES`, so the LLM sees a focused directive per real
-    failure rather than a generic catch-all. Returns the fallback hint if no
-    class is recognised, and "" for an empty error list.
-    """
-    if not errors:
-        return ""
-    present = {_classify_error(e) for e in errors}
-    hints = [hint for label, _needle, hint in _ERROR_TYPE_RULES if label in present]
-    if not hints:
-        return _ERROR_TYPE_FALLBACK
-    if "other" in present:
-        hints.append(_ERROR_TYPE_FALLBACK)
-    return "\n".join(hints)
-
-
-_MAX_FEEDBACK_CHARS = 900
-
-
-def _trim_error(error: str) -> str:
-    """Shorten one validator error WITHOUT destroying it.
-
-    This replaced `error.split(":", 2)[-1].strip()[:150]`, which was written
-    for a single error shape and silently mangled every other one. A selector
-    error reads:
-
-        Selector inventory error in 'pages/x_page.py': class XPage calls
-        self.sel('a_key'), but 'a_key' is not an element on inventory page
-        'x'. Available keys: <eleven names>. Do not invent the key - ...
-
-    Two colons in, the split lands after "Available keys", so `[-1]` is the
-    KEY LIST and nothing else. Truncated at 150 characters it arrived as a
-    fragment beginning mid-sentence and ending mid-word, naming neither the
-    file, nor the offending key, nor what was wrong with it. That fragment
-    was the entire repair instruction. The model changed nothing, twice, and
-    the run was abandoned as unrepairable.
-
-    The repair message is the voice with the LAST WORD - it is what the model
-    reads after a rejection - so it is the one place a summary must not lose
-    the answer. Keep the head, not the tail; cut at a sentence boundary; and
-    give it room. Nine hundred characters costs a rounding error in tokens
-    against a failed story.
-    """
-    text = " ".join((error or "").split())
-    if len(text) <= _MAX_FEEDBACK_CHARS:
-        return text
-    cut = text[:_MAX_FEEDBACK_CHARS]
-    boundary = max(cut.rfind(". "), cut.rfind("; "))
-    if boundary > _MAX_FEEDBACK_CHARS // 2:
-        cut = cut[:boundary + 1]
-    return cut.rstrip() + " [...]"
-
-
-def _summarize_validator_feedback(errors: list[str]) -> str:
-    """Compact validator errors into a prompt-friendly summary.
-
-    Two regimes, and which one applies depends on how MANY errors there are.
-
-    With a handful, the model gets each error WHOLE. With dozens - a step-def
-    file that missed a whole feature - it gets the first few plus a count, so
-    it sees the pattern instead of drowning in repetition.
-
-    The phrase-only extraction used to apply to every count, and that lost a
-    story. One coverage error became thirty-four characters:
-
-        - When I am on the listing page
-
-    No statement of what was wrong with it. The model had already written a
-    decorator carrying that exact text - under the wrong KEYWORD - so it read
-    the feedback, found the phrase in its own file, and correctly changed
-    nothing. The repair loop then abandoned the story for "changing nothing".
-
-    Everything the model needed was in the error it never saw: `has no
-    matching @when() decorator`. Brevity is only worth buying when there is
-    repetition to cut; with one error there is nothing to save and everything
-    to lose.
-
-    This is app-agnostic — operates only on the validator's own
-    error strings, no project-specific knowledge.
-    """
-    # The phrase alone, for the many-errors regime where the pattern is the
-    # message and each line is one more instance of it.
-    step_phrase_pattern = re.compile(r"feature step `([^`]+)`")
-
-    def _phrase_only(err: str) -> str:
-        match = step_phrase_pattern.search(err)
-        return match.group(1) if match else _trim_error(err)
-
-    if len(errors) <= _MAX_FEEDBACK_ERRORS_VERBATIM:
-        # Few enough to read. Send them whole - the keyword, the file and the
-        # consequence are all in there, and any of them may be the fix.
-        return "\n".join(f"  - {_trim_error(err)}" for err in errors)
-
-    # MANY ERRORS: is it ONE problem repeated, or several different ones?
-    #
-    # The compaction above assumed the former - "the pattern is the message
-    # and each line is one more instance of it" - and appended a tail naming
-    # the single remedy that pattern needs. That holds only while every error
-    # IS the same kind.
-    #
-    # A repair arrived with 18: eleven steps missing a decorator, and seven
-    # step definitions that were defined and unused. Opposite remedies - add
-    # these, delete those. All 18 were flattened to bare phrases, the first
-    # eight sent, and the tail told the model that every error meant a
-    # decorator was MISSING and it should write more. None of the seven
-    # "delete this" errors reached it at all. So it added decorators, which
-    # created more unused ones, and the next attempt looked the same. The
-    # feedback was not merely lossy, it pointed the wrong way.
-    #
-    # So homogeneity is checked rather than assumed. One class keeps the old
-    # behaviour exactly - it was right for what it was built for. Several
-    # classes get whole errors dealt round-robin, so no class can be crowded
-    # out by a noisier one, and a tail that counts each class instead of
-    # prescribing one fix.
-    by_class: dict = {}
-    for err in errors:
-        match = re.match(r"\s*([A-Za-z][A-Za-z \-]*?error)\s+in\s+'", err or "")
-        key = match.group(1).lower() if match else "other"
-        by_class.setdefault(key, []).append(err)
-
-    if len(by_class) == 1:
-        extracted: list[str] = [_phrase_only(err) for err in errors]
-        head = "\n".join(
-            f"  - {phrase}" for phrase in extracted[:_MAX_FEEDBACK_ERRORS_VERBATIM]
-        )
-        remaining = len(extracted) - _MAX_FEEDBACK_ERRORS_VERBATIM
-        return (
-            f"{head}\n"
-            f"  ... and {remaining} more similar error(s). The pattern is the "
-            f"same: each Gherkin step in the feature file needs a matching "
-            f"decorator. Re-read the feature file and write a decorator for "
-            f"every Given / When / Then / And / But line."
-        )
-
-    # Round-robin so every class is represented before any class gets a
-    # second slot. A class that happens to be listed first cannot use up the
-    # budget and silence the others.
-    picked: list = []
-    shown: dict = {key: 0 for key in by_class}
-    while len(picked) < _MAX_FEEDBACK_ERRORS_VERBATIM:
-        progressed = False
-        for key, group in by_class.items():
-            if shown[key] < len(group) and len(picked) < _MAX_FEEDBACK_ERRORS_VERBATIM:
-                picked.append(group[shown[key]])
-                shown[key] += 1
-                progressed = True
-        if not progressed:
-            break
-
-    head = "\n".join(f"  - {_trim_error(err)}" for err in picked)
-    hidden = [
-        f"{len(group) - shown[key]} more {key}"
-        for key, group in by_class.items() if len(group) - shown[key] > 0
-    ]
-    tail = (
-        f"\n  ... and {', '.join(hidden)}." if hidden else ""
-    )
-    return (
-        f"{head}{tail}\n"
-        f"  These are {len(by_class)} DIFFERENT kinds of problem and their "
-        f"fixes are different - one may ask you to add something and another "
-        f"to remove something. Read each line above and satisfy every kind, "
-        f"not only the first. Fixing one kind while ignoring another leaves "
-        f"the file failing on the next attempt."
-    )
-
-
-def _previous_attempt_worth_showing(path: str, content: str) -> bool:
-    """Whether a repair is shown the file as it stands.
-
-    A feature file is not Python, so `_looks_like_useful_python` always hid it
-    and every repair of a feature file regenerated it from nothing - with new
-    marker hashes and owners, which the review fix then had to refuse (#258).
-    A feature file that reads as Gherkin is shown, like a parseable .py file."""
-    if path.endswith(".feature"):
-        return bool(content) and "Feature:" in content and "Scenario" in content
-    return _looks_like_useful_python(content)
-
-
-def _looks_like_useful_python(content: str) -> bool:
-    """Quick check: does this look like real, parseable Python code?
-
-    Returns False if content is too short, doesn't have any decorators
-    suggesting it's a step def, or fails to parse at all. Used to decide
-    whether to show a previous attempt to the LLM (broken prior attempts
-    confuse it more than they help).
-    """
-    if not content or len(content) < _DEGRADED_OUTPUT_CHAR_THRESHOLD:
-        return False
-    if "@given" not in content and "@when" not in content and "@then" not in content:
-        # Probably not a step def file at all — could be a page object,
-        # which we don't want to gate on this. Just check it parses.
-        pass
-    try:
-        ast.parse(content)
-    except SyntaxError:
-        return False
-    return True
-
-
-def _content_is_wellformed(content: str, file_path: str = "") -> bool:
-    """Is this content valid FOR ITS OWN FORMAT?
-
-    WHY THE PATH IS A PARAMETER NOW
-        This was `ast.parse(content)` for everything the repair loop touched,
-        which was correct for as long as everything it touched was Python.
-        The moment a validator started routing errors to a `.feature` file,
-        the loop regenerated Gherkin and asked Python's parser to approve it.
-        No feature file has ever parsed as Python or ever will, so a perfectly
-        good regeneration was declared degraded and the WHOLE repair loop
-        aborted - on the first attempt, before the step definition it was
-        supposed to fix downstream had a turn.
-
-        The check had simply never seen a non-Python file, because the routing
-        that produces one had itself never worked.
-
-    Unknown extensions get the length check only. Guessing a grammar for a
-    format this function does not know is how it went wrong the first time.
-    """
-    if not content or len(content) < _DEGRADED_OUTPUT_CHAR_THRESHOLD:
-        return False
-
-    suffix = (file_path or "").rsplit(".", 1)[-1].lower() if "." in (file_path or "") else ""
-
-    if suffix == "feature":
-        # Gherkin: a feature file that still declares a Feature and at least
-        # one Scenario is structurally intact. Anything finer belongs to the
-        # feature-structure validator, which runs on it anyway.
-        text = content.lstrip()
-        return "Feature:" in text and ("Scenario:" in text
-                                       or "Scenario Outline:" in text)
-
-    if suffix in {"py", ""}:
-        try:
-            ast.parse(content)
-        except SyntaxError:
-            return False
-        return True
-
-    return True
-
-
-def _is_degraded_regeneration(new_content: str, prior_content: str,
-                              file_path: str = "") -> bool:
-    """Detect if a regeneration produced clearly worse output than before.
-
-    Signals of degradation:
-      - New content is malformed FOR ITS OWN FORMAT (LLM gave up mid-output)
-      - New content is dramatically smaller than prior (truncated stub)
-
-    Used to abort the repair loop early instead of compounding garbage
-    on garbage. App-agnostic — looks only at the output itself.
-    """
-    if not new_content or len(new_content) < _DEGRADED_OUTPUT_CHAR_THRESHOLD:
-        return True
-
-    if not _content_is_wellformed(new_content, file_path):
-        return True
-
-    # If new content is less than 30% the size of the prior real attempt,
-    # that's a strong signal the LLM is producing fragments
-    if (
-        prior_content
-        and _content_is_wellformed(prior_content, file_path)
-        and len(new_content) < 0.3 * len(prior_content)
-    ):
-        return True
-
-    return False
 
 
 # ---------------------------------------------------------------------------
@@ -1864,26 +753,6 @@ def _extend_existing_page_objects(plan: CodePlan, ctx: AppContext,
         logger.warning("Plan marked existing page object(s) as new; extending "
                        "them instead so no method is lost: %s", corrected)
     return corrected
-
-
-def _holds_scenarios_of_others(content: str, story_id: str, own_keys: set) -> bool:
-    """True when a feature file holds a scenario this story does not own: a
-    marker naming another owner, a marked test case not this story's (no
-    owner recorded), or an unmarked scenario (nobody's to drop)."""
-    story = (story_id or "").upper()
-    _header, blocks = parse_feature_file(content)
-    for block in blocks:
-        if block.kind != "scenario":
-            continue
-        if not block.jira_key:
-            return True
-        owner = (getattr(block, "owner", None) or "").upper()
-        if owner:
-            if owner != story:
-                return True
-        elif block.jira_key.upper() not in own_keys:
-            return True
-    return False
 
 
 def _retarget_test_files_owned_elsewhere(plan: CodePlan, story_id: str, own_keys,
@@ -1964,69 +833,11 @@ def _retarget_test_files_owned_elsewhere(plan: CodePlan, story_id: str, own_keys
 # The split is declared in the prompt itself, not here, so an editor can move
 # the boundary without touching Python.
 
-_CACHE_MARKER = "<!-- ===== CACHE BREAKPOINT: everything below is static ===== -->"
-
-# Newline used when assembling prompt blocks in this module.
-NL_JOIN = "\n"
-
-# Providers will not cache a prefix below roughly 1,024 tokens. Caching a
-# shorter span is worse than not caching: the write premium is charged and no
-# read ever hits. ~4 chars/token, with headroom.
-_MIN_CACHEABLE_CHARS = 4500
-
-# Every placeholder generate_file_content substitutes. None may appear below
-# the marker: a substituted value there would change the cached prefix on
-# every call, so each call would pay the cache-WRITE premium and no read would
-# ever hit - strictly worse than not caching. Checked at runtime and by a test.
-_SUBSTITUTED_PLACEHOLDERS = (
-    "{app_name}", "{file_path}", "{file_type}", "{file_purpose}",
-    "{feature_name}", "{existing_file_block}", "{validator_feedback_block}",
-    "{sibling_page_objects_block}", "{base_page_helpers_block}",
-    "{authoritative_steps_block}",
-    "{reference_feature_path}", "{reference_step_def_path}",
-    "{reference_page_object_path}", "{reference_feature_content}",
-    "{reference_step_def_content}", "{reference_page_object_content}",
-    "{page_inventory_json}", "{test_cases_text}",
-    "{starting_state_block}",
-)
 
 _GENERATE_SYSTEM_ROLE = (
     "You are a Senior Test Automation Engineer (SDET). "
     "Produce complete, working code."
 )
-
-
-def _split_prompt_for_cache(template: str) -> tuple:
-    """Split the generate template into (variable_part, static_part).
-
-    Degrades to (template, "") - the exact pre-caching behaviour - when the
-    marker is missing or when a substituted placeholder has leaked below it.
-    Caching is an optimisation; it must never be why a run fails.
-    """
-    if _CACHE_MARKER not in template:
-        return template, ""
-    variable_part, static_part = template.split(_CACHE_MARKER, 1)
-    if len(static_part) < _MIN_CACHEABLE_CHARS:
-        logger.warning(
-            "Prompt cache disabled: only %d chars below the cache marker, "
-            "under the ~%d providers require to cache a prefix at all. "
-            "A shorter prefix pays the cache-WRITE premium and never reads "
-            "back. Move the marker up.",
-            len(static_part), _MIN_CACHEABLE_CHARS,
-        )
-        return template, ""
-    leaked = [p for p in _SUBSTITUTED_PLACEHOLDERS if p in static_part]
-    if leaked:
-        logger.warning(
-            "Prompt cache disabled: %s found BELOW the cache marker in "
-            "agent2_coder_generate.md. A substituted value there changes the "
-            "cached prefix every call, which costs more than no caching. "
-            "Move it above the marker.",
-            ", ".join(leaked),
-        )
-        return template, ""
-    return variable_part, static_part
-
 
 
 def _build_reused_then_steps_block(file_plan, already_generated,
@@ -2066,107 +877,6 @@ def _build_reused_then_steps_block(file_plan, already_generated,
         lines += [f'- "{phrase}" - {path}:', fenced(source, "python"), ""]
     return "\n".join(lines).rstrip()
 
-
-def _build_authoritative_steps_block(file_plan, already_generated) -> str:
-    """Authoritative step list for a step-def file, from the batch's feature.
-
-    WHY THIS EXISTS:
-        The feature file and its step-def file are generated in SEPARATE LLM
-        calls, and the step-def call previously received only the raw test
-        cases - not the feature file generated moments earlier. The model
-        re-derived every Gherkin phrase independently, and each wording
-        difference between the two derivations became a coverage error plus
-        an unused-step error. Observed live: 25-27 validator errors on the
-        FIRST attempt, all of one class, before any repair had run.
-
-        This mirrors Hotfix v5, which injects sibling page-object method
-        signatures for exactly the same reason (cross-file naming drift).
-
-    THE GUARANTEE:
-        Steps are extracted with _extract_feature_steps - the SAME function
-        validate_step_definitions_complete uses. What the model is told to
-        implement and what the validator will demand are therefore the same
-        set by construction, not by hope.
-
-    Pairing: features/X.feature for tests/step_defs/test_X.py, matching the
-    validators' stem convention. Fallback: if the batch generated exactly one
-    feature file, it is the pair regardless of stem. Zero features, or
-    several with no stem match, returns '' - guessing would inject the wrong
-    contract, which is worse than none.
-    """
-    if getattr(file_plan, "file_type", "") != "step_definitions":
-        return ""
-    features = [
-        f for f in (already_generated or [])
-        if f.file_path.endswith(".feature")
-    ]
-    if not features:
-        return ""
-    stem = Path(file_plan.file_path).stem
-    want = stem[5:] if stem.startswith("test_") else stem
-    paired = [f for f in features if Path(f.file_path).stem == want]
-    if not paired and len(features) == 1:
-        paired = features
-    if len(paired) != 1:
-        return ""
-    feature = paired[0]
-    steps = _extract_feature_steps(feature.content)
-    if not steps:
-        return ""
-    # De-duplicate on (KEYWORD, phrase), not phrase alone.
-    #
-    # Keying on the phrase dropped the second keyword silently. A feature
-    # using one phrase as both a Given and a When produced a list containing
-    # only the first, and this block tells the model the list is EXACTLY the
-    # steps and that it must not write decorators for anything absent from
-    # it. So the model was forbidden from writing the very step the coverage
-    # validator then demanded, and four repair attempts could not resolve a
-    # contradiction between the instruction and the gate.
-    #
-    # The comment it replaces - "one decorator serves every occurrence" - is
-    # true of repeated occurrences under the SAME keyword and false across
-    # keywords: pytest-bdd matches on keyword and text together, so a @given
-    # does not satisfy a When step.
-    #
-    # The same mistake was fixed in the generation prompt's own final
-    # checklist. This block is the stronger of the two, because it forbids
-    # adding what it omits.
-    seen: set = set()
-    lines: list = []
-    for keyword, phrase in steps:
-        key = phrase.strip()
-        if not key or (keyword, key) in seen:
-            continue                # same keyword AND text: one decorator serves both
-        seen.add((keyword, key))
-        lines.append(f"  {len(seen)}. [{keyword}] {phrase}")
-    if not lines:
-        return ""
-    return NL_JOIN.join([
-        "## AUTHORITATIVE STEP LIST (from the feature file in this batch)",
-        "",
-        f"`{feature.file_path}` was generated moments ago and contains EXACTLY",
-        "these unique steps:",
-        "",
-        *lines,
-        "",
-        "HARD REQUIREMENTS for this step-definitions file:",
-        "1. Write EXACTLY ONE decorator for each listed [KEYWORD] + phrase",
-        "   PAIR. A phrase listed under two keywords needs BOTH decorators -",
-        "   stack them on one function:",
-        "",
-        "       @given(\"...\")",
-        "       @when(\"...\")",
-        "       def step(...):",
-        "",
-        "   That is correct pytest-bdd and both scenarios pass. Copy the",
-        "   phrase VERBATIM, or use a parsers.parse/parsers.re pattern that",
-        "   matches it exactly (for steps containing quoted values).",
-        "2. Do NOT invent decorators for phrases that are not in this list.",
-        "3. Do NOT rephrase, reorder words, add or drop articles, or change",
-        "   tense. The list above is the contract the validators will check",
-        "   this file against - any deviation is a guaranteed validation",
-        "   failure.",
-    ])
 
 def generate_file_content(
     llm: LLMClient,
@@ -2517,47 +1227,6 @@ def _select_new_test_cases(
     return new_cases, skipped
 
 
-class GateFailure(ValueError):
-    """The final gate refused the batch. A ValueError, as every gate refusal
-    always was, carrying the errors that remain so run() can tell the person
-    which rules the story could not satisfy (core.blocked)."""
-
-    def __init__(self, message: str, errors=None):
-        super().__init__(message)
-        self.errors = list(errors or [])
-
-
-class SpliceNeedsPageMethods(GateFailure):
-    """A change story's splice still needs page-object methods after the run
-    wrote its page objects: the steps named in `needs`, for `step_defs_path`.
-    run() routes it back to the page-object repair once (the splice runs
-    after the repair loop, so nothing else could add them)."""
-
-    def __init__(self, message: str, errors=None, needs=(), step_defs_path: str = ""):
-        super().__init__(message, errors)
-        self.needs = list(needs)
-        self.step_defs_path = step_defs_path
-
-
-_REFUSED_FILE_CHARS = 20000
-
-
-# The one light call that drafts a reserved page object's missing method (E289).
-# The light model reasons before it answers, from the same output budget: on
-# 2 Dec 2026 a call capped at 4,000 tokens spent them on reasoning and was cut
-# 920 characters into its answer, so no method was drafted. The budget is
-# Agent 1's for the same reason (agents/agent1_impact.py): a base for the
-# reasoning, plus room per method, within the model's ceiling.
-_RESERVED_METHOD_BASE_TOKENS = 12288
-_RESERVED_METHOD_PER_METHOD_TOKENS = 2048
-_RESERVED_METHOD_MAX_TOKENS = 32768
-
-
-def _reserved_method_output_budget(methods: int) -> int:
-    return min(_RESERVED_METHOD_MAX_TOKENS, _RESERVED_METHOD_BASE_TOKENS
-               + _RESERVED_METHOD_PER_METHOD_TOKENS * max(1, int(methods or 0)))
-
-
 def _reserved_method_suggester(generated_files, sites, ctx):
     """`suggest(errors) -> Markdown` for core.blocked.post_blocked_once, or
     None when `agents.agent2_coder.suggest_reserved_methods` is off.
@@ -2599,27 +1268,6 @@ def _reserved_method_suggester(generated_files, sites, ctx):
             allow=safety_settings().get("allow", []),
             rules=reserved.page_object_rules(load_prompt("agent2_coder_generate.md")))
     return suggest
-
-
-def show_refused_files(generated_files) -> None:
-    """Print each file the final gate refused, folded in the run log.
-
-    The errors name a file and a line, but the file itself was never kept: a
-    refused page object (4 Nov 2026, a page the inventory lacked) could not be
-    read afterwards, so why its methods were missing stayed a guess. The run
-    has already paid for the files; the log keeps them for the person."""
-    for f in generated_files or []:
-        content = getattr(f, "content", "") or ""
-        if len(content) > _REFUSED_FILE_CHARS:
-            content = content[:_REFUSED_FILE_CHARS] + "\n... (cut)"
-        # Generated text is not trusted: a line of it must never be read as a
-        # workflow command, so commands are off while it prints.
-        token = uuid.uuid4().hex
-        print(f"::group::Refused by the final gate: {getattr(f, 'file_path', '?')}")
-        print(f"::stop-commands::{token}")
-        print(content)
-        print(f"::{token}::")
-        print("::endgroup::", flush=True)
 
 
 def _validate_generated_files(
@@ -2858,7 +1506,6 @@ def _validate_generated_files(
         )
 
 
-
 # ---------------------------------------------------------------------------
 # Self-correcting retry loop (handles weak-model step coverage failures)
 # ---------------------------------------------------------------------------
@@ -2891,135 +1538,9 @@ def _validate_generated_files(
             errors=remaining,
         )
 
-def _group_validator_errors_by_file(
-    validator_errors: list[str],
-) -> dict[str, list[str]]:
-    """Group validator error messages by the file they refer to.
-
-    Validator errors follow the convention: `<error type> in '<file_path>':`
-    so we extract the file path with a single regex that matches any error
-    prefix. This works for:
-      - `Step coverage error in '...':` (coverage validator)
-      - `Import resolution error in '...':` (import validator)
-      - any future validators that follow the same convention
-
-    The line-number segment is optional: the selector validator reports
-    `... error in '<path>' line 125:` so it can point at the offending call,
-    and without tolerating that the error matched nothing, was dropped here,
-    and the file never got a repair attempt (PRJ-103, 31 Jul 2026).
-
-    Returns: {file_path: [error_messages_for_that_file]}
-
-    The FIRST `in '<path>'` names the file, whatever words precede it. The
-    pattern used to require the literal word "error" before "in", so a rule
-    worded `Row index used as a cell index in '<path>' line N:` or `Drifted
-    step wording in '<path>':` was dropped here without a word: the file never
-    got a repair attempt and the story failed at the final gate on a defect
-    the loop was never shown (PRJ-111, 11 Oct 2026). Only the first quoted
-    path counts, so a message that mentions a second file later - "(in
-    '<feature>')" - is still routed to the file it is about.
-    """
-    grouped: dict[str, list[str]] = {}
-    first_path = re.compile(r"^[^'\n]*?\bin '([^']+)'(?: line \d+)?:")
-    conventional = re.compile(r"error in '([^']+)'(?: line \d+)?:")
-    dropped = []
-    for err in validator_errors:
-        # The conventional form wins wherever it appears, exactly as before;
-        # the first-path form only rescues a rule worded without "error".
-        match = conventional.search(str(err)) or first_path.search(str(err))
-        if not match:
-            dropped.append(err)
-            continue
-        path = match.group(1)
-        grouped.setdefault(path, []).append(err)
-    if dropped:
-        # Not silent any more: final validation still raises these, but the
-        # log now says they got no targeted repair, and why.
-        logger.warning(
-            "%d validator error(s) name no file in the `<rule> in '<path>':` "
-            "form, so no repair can be targeted at them: %s",
-            len(dropped), "; ".join(str(e)[:120] for e in dropped))
-    return grouped
-
 
 # Backward-compat alias — older tests reference the old name
 _group_coverage_errors_by_step_def = _group_validator_errors_by_file
-
-
-def _rules_persisting(before, after) -> list:
-    """Rule names that fired both before and after a repair attempt.
-
-    Keyed on the RULE, not the message, because the message carries the step
-    text and the step text is exactly what a stuck model changes. Every error
-    this project raises opens with `<Rule name> error in '<path>'`, so the
-    rule is the text before " error in " (or before " in '" for a rule
-    worded without the word "error").
-    """
-    def rules(errors):
-        found = set()
-        for error in errors or ():
-            match = re.match(r"([^'\n]*?)\s+in '", str(error))
-            if not match:
-                continue
-            head = match.group(1).strip()
-            head = head.removesuffix(" error")
-            if head and len(head) < 60:
-                found.add(head)
-        return found
-
-    return sorted(rules(before) & rules(after))
-
-
-def _not_converging_hint(persisting: list) -> str:
-    """Say what a rule surviving several attempts usually means.
-
-    A list of symptoms is what the gate already prints. What a reader needs
-    is the reading: a rule that survives repeated rewording is one the
-    generated code cannot satisfy, and that is nearly always because the TEST
-    CASE asks for something this application cannot show. No amount of
-    regeneration fixes that.
-    """
-    if not persisting:
-        return ""
-    return (
-        f" {', '.join(persisting)} survived both. A rule that "
-        f"outlives repeated rewording is one the code cannot satisfy: usually "
-        f"the test case asks for something this application cannot show - an "
-        f"exact count on state the app keeps between runs, or a flow the "
-        f"inventory does not describe. Regenerating will not fix it. Check the "
-        f"test case against the inventory, and if it cannot be automated as "
-        f"written, say so on the Jira issue rather than relabelling the step "
-        f"until the gate stops noticing."
-    )
-
-
-def _absence_claim_errors(generated_files: list, test_cases: list | None) -> list[str]:
-    """validators.absence_claims.absence_claims_missing over this batch.
-
-    Pairs each scenario with its test case by its `# JIRA:` marker. Before the
-    markers are injected (inside the repair loop) the pairing is the one the
-    marker injector itself would make, computed on a copy, so the same test
-    case is judged against the same scenario at every stage.
-    """
-    if not test_cases:
-        return []
-    scenarios: dict = {}
-    for gf in generated_files or []:
-        path = getattr(gf, "file_path", "") or ""
-        if not path.endswith(".feature"):
-            continue
-        content = getattr(gf, "content", "") or ""
-        _h, blocks = parse_feature_file(content)
-        if not any(b.jira_key for b in blocks if b.kind == "scenario"):
-            try:
-                _h, blocks = parse_feature_file(_inject_markers_into_feature(content, test_cases))
-            except Exception as e:                                 # noqa: BLE001
-                logger.warning("Absence-claim pairing skipped for %s: %s", path, e)
-                continue
-        for b in blocks:
-            if b.kind == "scenario" and b.jira_key:
-                scenarios.setdefault(b.jira_key, (path, b.text()))
-    return absence_claims_missing(test_cases, scenarios)
 
 
 def _collect_repairable_errors(generated_files: list[GeneratedFile]) -> list[str]:
@@ -3130,77 +1651,6 @@ def _collect_repairable_errors(generated_files: list[GeneratedFile]) -> list[str
         )
     )
     return _route_to_generated_file(errors, generated_files)
-
-
-_ROUTABLE = (re.compile(r"error in '([^']+)'(?: line \d+)?:"),
-             re.compile(r"^[^'\n]*?\bin '([^']+)'(?: line \d+)?:"))
-
-
-def _route_to_generated_file(errors: list, generated_files) -> list:
-    """Make every repairable error name the file it is about, in the form the
-    repair loop reads.
-
-    The grouper routes an error by `<rule> in '<path>':`. An error worded any
-    other way was dropped there: the model never saw it, and the story died at
-    the final gate on feedback no repair was given (PRJ-187, 20 Oct 2026 -
-    a rule worded `<path>: step ...`). A format convention per validator has
-    failed more than once, so the routing is guaranteed here instead: an error
-    already in the routable form is kept as it is; otherwise the generated
-    file it names first is put in front of it. A message that names no
-    generated file is left as it is - there is no file to repair, and the
-    final gate still reports it.
-    """
-    paths = [f.file_path for f in generated_files or ()]
-    routed = []
-    for err in errors:
-        text = str(err)
-        if any(r.search(text) for r in _ROUTABLE):
-            routed.append(text)
-            continue
-        named = sorted((text.find(p), -len(p), p) for p in paths if p and p in text)
-        routed.append(f"Validator error in '{named[0][2]}': {text}" if named else text)
-    return routed
-
-
-_MISSING_METHOD = re.compile(
-    r"Method resolution error in '[^']+': line \d+ calls `\w+\.(\w+)\(\)`, "
-    r"but `(\w+)` does not define `\w+`")
-
-
-def _methods_defined(content: str) -> set:
-    """{(class name, method name)} a page-object file's classes define."""
-    try:
-        tree = ast.parse(content or "")
-    except SyntaxError:
-        return set()
-    return {(node.name, item.name) for node in tree.body if isinstance(node, ast.ClassDef)
-            for item in node.body if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef))}
-
-
-def _still_missing(errors: list, defined: set) -> list:
-    """`errors` without the method-resolution items a page object repaired
-    earlier in this attempt now answers.
-
-    10 Nov 2026: a committed page object joined the batch and was repaired
-    first, adding the six methods the steps call - but the step definitions'
-    feedback, computed before that repair, still said the class "does not
-    define" them and offered other names. The repair believed it, moved the
-    calls to a reserved page object, and the story was refused as "not
-    converging". Feedback is only true of the code it was computed on."""
-    out = []
-    for err in errors:
-        hit = _MISSING_METHOD.search(str(err))
-        if hit and (hit.group(2), hit.group(1)) in defined:
-            continue
-        out.append(err)
-    return out
-
-
-def _page_objects_first(grouped: dict) -> dict:
-    """The repair order: page objects before the files that call them, so a
-    step definition is repaired against the methods it can now call."""
-    return dict(sorted(grouped.items(),
-                       key=lambda kv: 0 if _normalize_path(kv[0]).startswith("pages/") else 1))
 
 
 def _bring_in_page_objects(generated_files, plan, errors, root=None) -> list[str]:
@@ -3562,410 +2012,6 @@ def _attempt_step_coverage_repair(
     return generated_files
 
 
-def _print_dry_run_preview(output: CodeGenerationOutput) -> None:
-    """ASCII-safe preview of generated code (Windows cp1252 compatible)."""
-    print("\n" + "=" * 60)
-    print("DRY RUN -- Generated code preview")
-    print("=" * 60)
-    print(f"\n[Branch]    {output.branch_name}")
-    print(f"[PR Title]  {output.pr_title}")
-    print(f"[Feature]   {output.feature_name}")
-
-    print(f"\n[PR Body]")
-    print("-" * 60)
-    print(output.pr_body.encode("ascii", "replace").decode("ascii"))
-
-    if output.notes:
-        print(f"\n[Notes from LLM]")
-        print("-" * 60)
-        print(output.notes.encode("ascii", "replace").decode("ascii"))
-
-    for f in output.files:
-        print(f"\n{'=' * 60}")
-        status = "NEW" if f.is_new_file else "UPDATE"
-        print(f"[FILE]  {f.file_path}  ({status})")
-        if f.purpose:
-            print(f"   Purpose: {f.purpose.encode('ascii', 'replace').decode('ascii')}")
-        print(f"   Size: {len(f.content)} chars")
-        print(f"   Preview (first 30 lines):")
-        print(f"{'-' * 60}")
-        lines = f.content.split("\n")
-        for i, line in enumerate(lines[:30], 1):
-            safe_line = line.encode("ascii", "replace").decode("ascii")
-            print(f"   {i:3} | {safe_line}")
-        if len(lines) > 30:
-            print(f"   ... (and {len(lines) - 30} more lines)")
-
-
-_CALL = re.compile(r"\.(\w+)\s*\(")
-
-
-def methods_called_in_open_prs(host, dirs=("tests/", "pages/")) -> set | None:
-    """Every method name an open pull request's added lines call (`.name(`),
-    in its step definitions and page objects. None when the open pull
-    requests cannot be read - the caller then orphans nothing."""
-    found: set = set()
-    try:
-        for pr in host.list_open_prs(strict=True):
-            for f in host.get_pr_changed_files(pr["number"]) or []:
-                if not str(f.get("filename", "")).startswith(dirs):
-                    continue
-                for line in (f.get("patch") or "").splitlines():
-                    if line.startswith("+") and not line.startswith("+++"):
-                        found |= set(_CALL.findall(line))
-    except Exception as e:                                         # noqa: BLE001
-        logger.warning(f"Open pull requests could not be read ({e}); no page method "
-                       "is orphaned this run.")
-        return None
-    return found
-
-
-def unchanged_files_dropped(host, files) -> tuple:
-    """(files to commit, paths left out): an existing file whose generated
-    content equals main's is left out. A file that cannot be read is kept."""
-    keep, unchanged = [], []
-    for f in files:
-        if not f.is_new_file:
-            try:
-                if host.get_file_content(f.file_path, branch="main") == f.content:
-                    unchanged.append(f.file_path)
-                    logger.info(f"{f.file_path}: generated exactly as on main - not committed")
-                    continue
-            except Exception:                                      # noqa: BLE001
-                pass
-        keep.append(f)
-    return keep, unchanged
-
-
-def unchanged_section(paths) -> str:
-    """The pull request's note on planned files that needed no change."""
-    if not paths:
-        return ""
-    return ("\n\n---\n## Planned, but unchanged\n\n"
-            "The plan named these files; each already had everything this story needs, "
-            "so they are not part of this pull request (any description of a change to "
-            "them above does not apply):\n"
-            + "".join(f"- `{p}`\n" for p in paths))
-
-
-def _resolve_unused_revision_branch(gh, base_branch: str) -> str:
-    """Find the lowest unused -revN suffix for a regeneration branch.
-
-    Starts from rev2 (rev1 = original). Used so the original PR stays open
-    as historical record while the regen creates a new branch + PR.
-    """
-    rev_n = 2
-    while gh.branch_exists(f"{base_branch}-rev{rev_n}"):
-        rev_n += 1
-    return f"{base_branch}-rev{rev_n}"
-
-
-# ---------------------------------------------------------------------------
-# JIRA marker injection (used by both normal mode and regen mode)
-# ---------------------------------------------------------------------------
-def _ensure_jira_markers_on_feature_files(
-    generated_files: list, test_cases: list[dict]
-) -> list:
-    """Inject `# JIRA: <KEY> (hash: <H>)` markers above each Scenario in
-    every generated feature file. Idempotent: existing markers are
-    refreshed in place; new ones are inserted.
-
-    Matching strategy — ORDER-BASED with title-similarity safety check:
-        Scenarios generated by the LLM follow the order of the Test Cases
-        provided in the prompt. So scenarios[i] maps to test_cases[i].
-        This is robust against LLM paraphrasing (e.g., Pro adding "Verify"
-        prefixes, dropping articles), which would break exact-string matching.
-
-        For each positional pair we do a token-overlap similarity check
-        (≥0.3) as a sanity guard. Low similarity → skip rather than
-        guess. This avoids mislabeling.
-
-        If a scenario already carries a marker (e.g., from a previous
-        ai-update splice), we refresh by the EXISTING key, not by
-        position — so reordered scenarios stay correctly labelled.
-
-    This is framework-generic: no app names, no project-specific keywords.
-    """
-    if not test_cases:
-        return generated_files
-
-    rewritten = []
-    for gf in generated_files:
-        if not gf.file_path.endswith(".feature"):
-            rewritten.append(gf)
-            continue
-        new_content = _inject_markers_into_feature(gf.content, test_cases)
-        if new_content != gf.content:
-            logger.info(f"Injected JIRA markers into {gf.file_path}")
-        else:
-            logger.info(
-                f"JIRA marker injection ran on {gf.file_path} but produced "
-                "no changes — either markers already present and current, "
-                "or positional/similarity matching skipped all scenarios. "
-                "Check earlier log for warnings."
-            )
-        rewritten.append(GeneratedFile(
-            file_path=gf.file_path,
-            content=new_content,
-            is_new_file=gf.is_new_file,
-            purpose=gf.purpose,
-        ))
-    return rewritten
-
-
-# Stopwords for token-overlap similarity. Generic English filler words,
-# nothing app-specific.
-_TITLE_STOPWORDS = frozenset({
-    "the", "a", "an", "is", "to", "of", "in", "on", "at", "and", "or",
-    "for", "from", "with", "after", "before", "i", "be", "should", "will",
-    "can", "able", "as", "by", "into", "out", "that", "this", "these",
-    "those", "it", "its", "verify", "test", "ensure", "check",
-})
-
-
-def _title_similarity(a: str, b: str) -> float:
-    """Token-overlap similarity in [0, 1]. Framework-generic.
-
-    Compares normalized token sets (Jaccard index). Handles paraphrasing
-    where content words are preserved but connectives change.
-    """
-    def _tokens(s: str) -> set[str]:
-        s = re.sub(r"[^a-z0-9 ]", " ", (s or "").lower())
-        return {t for t in s.split() if t and t not in _TITLE_STOPWORDS}
-
-    ta, tb = _tokens(a), _tokens(b)
-    if not ta or not tb:
-        return 0.0
-    return len(ta & tb) / len(ta | tb)
-
-
-def greedy_title_pairing(titles: dict, test_cases: list[dict]) -> tuple[dict, set]:
-    """Pair scenario titles with test cases by best title match.
-
-    `titles` maps any hashable scenario id to its title. Every scenario is
-    scored against every test case's `summary` (`_title_similarity`); the
-    scenario whose best score is highest picks first, and each test case is
-    claimed at most once.
-
-    Returns ({scenario id: (score, test case)}, {indexes of claimed cases}).
-    No floor is applied here: callers decide what score is good enough.
-    Shared by marker injection and the marker backfill (scripts/backfill_markers.py),
-    so both pair the same way.
-    """
-    pairing: dict = {
-        sid: sorted(
-            ((_title_similarity(title, c.get("summary", "")), i)
-             for i, c in enumerate(test_cases)),
-            key=lambda pair: -pair[0],
-        )
-        for sid, title in titles.items()
-    }
-    claimed: set = set()
-    chosen: dict = {}
-    ranked = sorted(
-        ((scores[0][0], sid) for sid, scores in pairing.items() if scores),
-        key=lambda pair: -pair[0],
-    )
-    for _, sid in ranked:
-        for score, i in pairing[sid]:
-            if i not in claimed:
-                claimed.add(i)
-                chosen[sid] = (score, test_cases[i])
-                break
-    return chosen, claimed
-
-
-def _bare_key_comment_above(lines: list, scenario_idx: int, key: str):
-    """Index of a hash-less "# JIRA: <key>" comment in the scenario's preamble
-    (tags, comments, blank lines above it), else None."""
-    bare = re.compile(rf"^\s*#\s*JIRA:\s*{re.escape(key)}\s*$", re.IGNORECASE)
-    keyword_indent = _indent_of(lines[scenario_idx])
-    j = scenario_idx - 1
-    while j >= 0 and (lines[j].strip() == "" or _is_preamble_line(lines[j], keyword_indent)):
-        if bare.match(lines[j]):
-            return j
-        j -= 1
-    return None
-
-
-def _inject_markers_into_feature(content: str, test_cases: list[dict]) -> str:
-    """Add/refresh JIRA markers above each scenario. Returns new content.
-
-    Algorithm:
-      1. Scan the file for scenario start lines, and detect any existing
-         markers above each.
-      2. For each (scenario, test_case) position-pair:
-         - If existing marker present → refresh hash (preserve key).
-         - Else verify title-similarity >= 0.3, then insert marker.
-         - Else log warning and skip (safer than mislabeling).
-      3. Apply edits to a copy of the lines (refreshes in place, inserts
-         done in reverse order so indices stay valid).
-    """
-    lines = content.splitlines(keepends=True)
-
-    # First pass: locate scenario lines and any existing markers above them
-    scenario_starts: list[int] = []
-    existing_marker_above: dict[int, tuple[int, tuple[str, str]]] = {}
-    # maps scenario_line_idx -> (marker_line_idx, (key, hash))
-
-    for i, line in enumerate(lines):
-        stripped = line.lstrip()
-        if stripped.startswith("Scenario Outline:") or stripped.startswith("Scenario:"):
-            scenario_starts.append(i)
-            # Search the scenario's whole preamble - tags, comments and
-            # blank lines above it - so a marker written above the tags
-            # (`# JIRA ...` / `@smoke` / `Scenario:`) is found, not doubled.
-            j = i - 1
-            keyword_indent = _indent_of(line)
-            while j >= 0 and (lines[j].strip() == ""
-                              or _is_preamble_line(lines[j], keyword_indent)):
-                parsed = parse_marker(lines[j])
-                if parsed:
-                    existing_marker_above[i] = (j, parsed)
-                    break
-                j -= 1
-
-    if not scenario_starts:
-        return content
-
-    n_scenarios = len(scenario_starts)
-    n_cases = len(test_cases)
-    if n_scenarios != n_cases:
-        logger.warning(
-            f"Feature file has {n_scenarios} scenarios but {n_cases} test case(s) "
-            f"were provided. Will pair the first {min(n_scenarios, n_cases)} positionally."
-        )
-
-    out_lines = list(lines)
-    refreshes: list[tuple[int, str]] = []   # (line_idx, new_line)
-    inserts: list[tuple[int, str]] = []     # (insert_at_idx, marker_line)
-
-    # Pair each scenario with the test case it MATCHES, not the one at the same
-    # index.
-    #
-    # Positional pairing assumes the feature file lists scenarios in the order
-    # the test cases arrived. A run arrived with the two lists exactly
-    # reversed - scenario 1 opposite the last case, scenario 4 opposite the
-    # first - so every pair scored under 0.07, every marker was skipped, and
-    # the feature file shipped with no traceability at all. `ai-update` cannot
-    # splice a scenario that has no marker, so that story lost incremental
-    # updates permanently over a sort order.
-    #
-    # Greedy best-match, highest score first, each case claimed once. When the
-    # orders already agree the best match IS the positional one, so nothing
-    # changes for a run that was working. The 0.3 floor still applies to the
-    # best available pair: a scenario with no plausible case stays unmarkered
-    # rather than mislabelled, which was the right call and stays the default.
-    _chosen, _claimed = greedy_title_pairing(
-        {
-            _idx: lines[_idx].lstrip().partition(":")[2].strip()
-            for _idx in scenario_starts[:min(n_scenarios, n_cases)]
-            if _idx not in existing_marker_above   # keeps its own key; handled below
-        },
-        test_cases,
-    )
-
-    for k in range(min(n_scenarios, n_cases)):
-        scenario_idx = scenario_starts[k]
-        tc = test_cases[k]
-
-        if scenario_idx in existing_marker_above:
-            # Already-markered scenario: refresh hash by EXISTING key (not
-            # by position), so an ai-update reorder doesn't relabel.
-            marker_idx, (existing_key, _existing_hash) = existing_marker_above[scenario_idx]
-            matching_tc = next((t for t in test_cases if t["key"] == existing_key), None)
-            if matching_tc is None:
-                # Key no longer in Jira — leave the orphan marker alone.
-                # The ai-update flow can detect and remove orphans later.
-                continue
-            old_line = out_lines[marker_idx]
-            indent = old_line[: len(old_line) - len(old_line.lstrip())]
-            # Keep the owner and impacted-by the marker already records: a
-            # hash refresh must never erase the trace (C6).
-            old = parse_marker_fields(old_line) or {}
-            new_marker = format_marker(
-                matching_tc["key"], matching_tc.get("description", ""),
-                owner=old.get("owner") or matching_tc.get("owner"),
-                impacted_by=tuple(old.get("impacted_by", ())) + tuple(matching_tc.get("impacted_by", ())))
-            refreshes.append((marker_idx, f"{indent}{new_marker}\n"))
-            continue
-
-        # No existing marker: best-match, gated by title-similarity.
-        scenario_line = lines[scenario_idx]
-        title = scenario_line.lstrip().partition(":")[2].strip()
-        sim, tc = _chosen.get(scenario_idx, (0.0, tc))
-
-        # If only one pair exists, accept it unconditionally (no ambiguity).
-        if min(n_scenarios, n_cases) > 1 and sim < 0.3:
-            logger.warning(
-                f"Skipping marker for scenario #{k+1} '{title[:60]}' — "
-                f"low title similarity ({sim:.2f}) with {tc['key']} "
-                f"'{tc.get('summary', '')[:60]}'. Likely scenario reorder; "
-                "leave it unmarkered rather than mislabel. ai-update won't "
-                "splice this scenario until a marker is added."
-            )
-            continue
-
-        indent = scenario_line[: len(scenario_line) - len(scenario_line.lstrip())]
-        new_marker = format_marker(tc["key"], tc.get("description", ""),
-                                   owner=tc.get("owner"), impacted_by=tc.get("impacted_by", ()))
-        # The model sometimes writes a bare "# JIRA: KEY" itself. It is not a
-        # marker (no hash), so inserting beside it left two JIRA lines on the
-        # scenario. Complete that line in place instead.
-        bare = _bare_key_comment_above(lines, scenario_idx, tc["key"])
-        if bare is not None:
-            refreshes.append((bare, f"{indent}{new_marker}\n"))
-            continue
-        inserts.append((scenario_idx, f"{indent}{new_marker}\n"))
-
-    # Apply edits. Refreshes don't shift indices.
-    for idx, new_line in refreshes:
-        out_lines[idx] = new_line
-    # Inserts shift everything after — go in reverse so earlier indices stay valid.
-    for insert_pos, marker_line in sorted(inserts, key=lambda p: -p[0]):
-        out_lines.insert(insert_pos, marker_line)
-
-    # Name the test cases that ended up with no scenario.
-    #
-    # The count mismatch was warned about earlier - "3 scenarios but 4 test
-    # case(s)" - and that told nobody WHICH one was left out. The story then
-    # opened a pull request claiming four test cases and delivering three,
-    # and the gap was invisible until somebody counted.
-    #
-    # Fewer scenarios than cases is sometimes deliberate: two cases can share
-    # one scenario. So this is a warning, not a gate - but it now names the
-    # case, so the decision is a decision rather than an oversight. A scenario
-    # carries ONE test case's marker, so a shared one leaves the other case
-    # untraceable: run() names it in the pull request and on the story
-    # (agents/agent2_coverage.py, F-13).
-    _unpaired = [tc for _i, tc in enumerate(test_cases) if _i not in _claimed]
-    if _unpaired:
-        logger.warning(
-            "%d test case(s) got no scenario of their own: %s. If that is "
-            "deliberate - one scenario covering several cases - say so in the "
-            "pull request body. If it is not, the story is shipping less "
-            "coverage than it claims.",
-            len(_unpaired),
-            ", ".join(
-                str((tc or {}).get("key") or (tc or {}).get("summary") or tc)[:60]
-                for tc in _unpaired
-            ),
-        )
-
-    return "".join(out_lines)
-
-
-# ---------------------------------------------------------------------------
-# Incremental update flow (ai-update label) — surgical scenario splicing
-# ---------------------------------------------------------------------------
-def _find_unused_update_branch(gh, base_branch: str) -> str:
-    """Find the lowest unused -updateN suffix for an incremental-update branch."""
-    n = 2
-    while gh.branch_exists(f"{base_branch}-update{n}"):
-        n += 1
-    return f"{base_branch}-update{n}"
-
-
 def _locate_feature_file_for_story(
     story_id: str,
     test_cases: list[dict],
@@ -4136,95 +2182,6 @@ def _regenerate_step_defs_whole(
 # App-agnostic — uses only the generic Gherkin/step-def matching primitives.
 # ─────────────────────────────────────────────────────────────────────────
 
-_STEP_DECORATOR_NAMES = {"given", "when", "then"}
-
-
-def _is_parseable_step_def(content: str) -> bool:
-    """True if `content` is a real, parseable step-def file we can splice into:
-    non-empty, valid Python, and containing at least one step decorator.
-
-    Distinct from `_looks_like_useful_python` (which also enforces a minimum
-    size to detect *degraded LLM output*). A legitimate one-scenario step-def
-    file can be small, so the splice gate must not reject it on size alone.
-    """
-    if not content or not content.strip():
-        return False
-    try:
-        ast.parse(content)
-    except SyntaxError:
-        return False
-    return any(dec in content for dec in ("@given", "@when", "@then"))
-
-
-def _missing_feature_steps(
-    feature_content: str, step_def_content: str
-) -> list[tuple[str, str]]:
-    """Return the (keyword, phrase) steps in `feature_content` that have NO
-    matching decorator in `step_def_content`, de-duplicated, order-preserved.
-
-    Uses the same extraction + matching backends as the coverage validator, so
-    "covered" here means what pytest-bdd would resolve at runtime.
-    """
-    required = _extract_feature_steps(feature_content)
-    decorators = _extract_decorator_phrases(step_def_content)
-    missing: list[tuple[str, str]] = []
-    seen: set[tuple[str, str]] = set()
-    for keyword, phrase in required:
-        if keyword is None:  # malformed And/But with no prior concrete keyword
-            continue
-        covered = any(
-            dec_kind == keyword and _phrase_matches(phrase, dec_phrase, ptype)
-            for dec_kind, dec_phrase, ptype in decorators
-        )
-        key = (keyword, phrase)
-        if not covered and key not in seen:
-            seen.add(key)
-            missing.append(key)
-    return missing
-
-
-def _extract_new_step_functions(snippet: str) -> list[str]:
-    """Extract decorated step-definition function blocks (source text, decorators
-    included) from an LLM snippet. Returns [] if it doesn't parse or has none."""
-    code = extract_code_from_response(snippet)
-    try:
-        tree = ast.parse(code)
-    except SyntaxError:
-        return []
-    lines = code.splitlines()
-    blocks: list[str] = []
-    for node in tree.body:
-        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            continue
-        deco_names: set[str] = set()
-        for d in node.decorator_list:
-            f = d.func if isinstance(d, ast.Call) else d
-            name = getattr(f, "id", None) or getattr(f, "attr", None)
-            if name:
-                deco_names.add(name)
-        if not (deco_names & _STEP_DECORATOR_NAMES):
-            continue
-        start = min([node.lineno] + [d.lineno for d in node.decorator_list]) - 1
-        end = node.end_lineno
-        blocks.append("\n".join(lines[start:end]))
-    return blocks
-
-
-def _ensure_parsers_import(content: str) -> str:
-    """Insert `from pytest_bdd import parsers` after the last top-level import
-    if the content uses `parsers.` but never imports it. Best-effort; returns
-    content unchanged if no import anchor is found."""
-    lines = content.splitlines()
-    last_import = None
-    for i, line in enumerate(lines):
-        s = line.strip()
-        if s.startswith("import ") or s.startswith("from "):
-            last_import = i
-    if last_import is None:
-        return content
-    lines.insert(last_import + 1, "from pytest_bdd import parsers")
-    return "\n".join(lines)
-
 
 # What a spliced step function says when no page-object method checks its
 # sentence (F43). The splice stops on it: ai-update writes step definitions
@@ -4301,16 +2258,6 @@ def _splice_page_objects(gh, step_defs_path: str, batch_files=None,
     except Exception:                                          # noqa: BLE001
         committed = []
     return list(committed) + batch
-
-
-_NEED_ON_CLASS = re.compile(r"^\s*([A-Z][A-Za-z0-9_]*)\s*:\s*(.+)$", re.S)
-
-
-def _need_target(need: str) -> tuple:
-    """("Class", "check") from "Class: check", the writer's naming of the page
-    object that shows it; (None, need) when it names none."""
-    m = _NEED_ON_CLASS.match(need or "")
-    return (m.group(1), m.group(2).strip()) if m else (None, (need or "").strip())
 
 
 def _extend_page_objects_for_splice(llm, gh, plan, generated_files, need, test_cases,
@@ -4420,34 +2367,6 @@ def _new_repairable_errors(step_defs_path: str, before: str, after: str, page_ob
     old = set(errors(before)) if before else set()
     return [e for e in errors(after)
             if e not in old and f"'{_normalize_path(step_defs_path)}'" in e.replace("\\", "/")]
-
-
-def _page_methods_written_in_run(gh, batch_files) -> list[str]:
-    """`Class.method` for each public method a page object written in THIS
-    run defines that its committed copy on main does not: what the run
-    added for the story. Fails soft: unreadable main counts every method."""
-    import ast as _ast
-    out: list[str] = []
-    for f in batch_files or []:
-        path = getattr(f, "file_path", "") or ""
-        content = getattr(f, "content", "") or ""
-        if not (path.startswith("pages/") and path.endswith(".py") and content):
-            continue
-        try:
-            committed = gh.get_file_content(path, branch="main") or ""
-        except Exception:                                      # noqa: BLE001
-            committed = ""
-
-        def methods(text: str) -> set:
-            try:
-                tree = _ast.parse(text)
-            except SyntaxError:
-                return set()
-            return {f"{c.name}.{n.name}" for c in _ast.walk(tree) if isinstance(c, _ast.ClassDef)
-                    for n in c.body if isinstance(n, (_ast.FunctionDef, _ast.AsyncFunctionDef))
-                    and not n.name.startswith("_")}
-        out += sorted(methods(content) - methods(committed))
-    return out
 
 
 def _new_method_resolution_errors(step_defs_path: str, before: str, after: str,
@@ -4711,42 +2630,6 @@ def _hand_back_update(jira, story_id: str, stop: Exception) -> None:
         jira.remove_label(story_id, label)
     except Exception as e:                                         # noqa: BLE001
         logger.warning(f"Could not remove '{label}' from {story_id}: {e}")
-
-
-def _refused_before(jira, story_id: str, input_fp: str) -> bool:
-    """Did the final gate refuse this exact input before - with main unchanged
-    where that refusal's fix lives? Jira reads only, no model call; fails open
-    (an unreadable story runs).
-
-    A refusal a person fixes on main (a method added to a reserved page
-    object, a page or element added to the inventory) left the story skipped
-    on every scan until someone ran Agent 2 by key: the story's text had not
-    changed, and nothing linked the person's pull request to it. The blocked
-    comment records that part of main (core.blocked.remedy_token); once it
-    differs, the story runs again here as a normal first run."""
-    from core import blocked
-    try:
-        comments = jira.get_comments(story_id)
-        if not blocked.blocked_on(comments, input_fp):
-            return False
-        changed = blocked.remedy_changed(blocked.latest_head(comments, input_fp),
-                                         blocked.remedy_digest)
-        if changed:
-            logger.warning(
-                f"{story_id}: the final gate refused this input before, and what its fix "
-                f"needed has changed on main since ({', '.join(changed)}). Running it "
-                f"again as a first run.")
-            return False
-        logger.warning(
-            f"{story_id}: the final gate refused this story and neither it nor "
-            f"its test cases have changed since ({blocked.BLOCKED_MARKER} "
-            f"inputs: {input_fp}), nor what its fix needs on main. Skipped - no model "
-            f"call. Edit a test case or the story, merge the fix it names, or run "
-            f"Agent 2 with its key, to try again.")
-        return True
-    except Exception as e:                                     # noqa: BLE001
-        logger.warning(f"Could not read {story_id}'s comments ({e}); running it.")
-    return False
 
 
 def run_update(story_id: str, dry_run: bool = False, skip_if_blocked: bool = False) -> dict:
@@ -5270,39 +3153,6 @@ def run_update(story_id: str, dry_run: bool = False, skip_if_blocked: bool = Fal
         "pr_url": pr_url,
         "not_automated": [g.key for g in agent2_coverage.blocking(coverage_gaps)],
     }
-
-
-# ---------------------------------------------------------------------------
-# Core agent workflow
-# ---------------------------------------------------------------------------
-def title_for_story(title: str, story_id: str) -> str:
-    """A pull request title names the story it belongs to, and no other key.
-
-    The model picks keys from its input, where test-case keys outnumber the
-    story's. Any other issue key in the title is removed (with the brackets or
-    separators it leaves behind) and the story key is appended if absent, so
-    the title, the branch and the board all name the same owner.
-    """
-    from integrations.tracker import key_regex
-    keys = key_regex()
-    text = title or ""
-    for key in set(keys.findall(text)) - {story_id}:
-        text = re.sub(rf"(?<![A-Za-z0-9_]){re.escape(key)}(?![A-Za-z0-9_])", "", text)
-    text = re.sub(r"\(\s*[,;/&]*\s*\)|\[\s*[,;/&]*\s*\]", "", text)   # emptied brackets
-    text = re.sub(r"([(\[])\s*[,;/&]\s*", r"\1", text)                  # leading separator
-    text = re.sub(r"\s*[,;/&]\s*([)\]])", r"\1", text)                  # trailing separator
-    text = re.sub(r"\s{2,}", " ", text).strip(" -:,;")
-    if story_id not in keys.findall(text):
-        text = f"{text} ({story_id})" if text else story_id
-    return text
-
-
-def _run_notes_section() -> str:
-    """What the reviewer must know about how this pull request was made: calls
-    that ran on the fallback model, checks that could not run. "" if none."""
-    from core.llm_client import fallback_note, skipped_checks_note
-    note = fallback_note()
-    return (f"\n\n---\n{note}\n" if note else "") + skipped_checks_note()
 
 
 def run(story_id: str, dry_run: bool = False, is_regenerate: bool = False,
@@ -6173,141 +4023,6 @@ def run(story_id: str, dry_run: bool = False, is_regenerate: bool = False,
     return result
 
 
-def _feature_titles(content: str) -> list[str]:
-    """Scenario titles of a feature file - the parser core/in_flight.py uses."""
-    _h, blocks = parse_feature_file(content)
-    return [t for t in (_scenario_title(b) for b in blocks) if t]
-
-
-def _wait_for_in_flight(jira, story_id: str, dry_run: bool, files=(), scenarios=(),
-                        inputs: str = "") -> dict:
-    """Stop this story for now: another open pull request is changing what it
-    needs (core/in_flight.py). Nothing is generated or committed and no label
-    changes, so the next scan retries it. One Jira comment says why - posted
-    once per reason, not on every 30-minute scan. Any model call already made
-    (the plan) is recorded and the counter reset, so it never lands in the
-    next story's numbers."""
-    from core.in_flight import post_wait_once
-    from core.llm_client import log_usage_summary, reset_usage
-    files, scenarios = list(files), list(scenarios)
-    prs = sorted({c["pr"] for c in files} | {s["pr"] for s in scenarios})
-    for c in files:
-        logger.warning(f"{story_id} waits: {c['path']} is being changed by open PR #{c['pr']}")
-    for s in scenarios:
-        logger.warning(f"{story_id} waits: {s['key']} ('{s['scenario']}') is already "
-                       f"added by open PR #{s['pr']}")
-    usage = log_usage_summary(f"story {story_id} (waiting)")
-    reset_usage()
-    if not dry_run:
-        post_wait_once(jira, story_id, files, scenarios, inputs)
-        if usage.get("llm_calls"):
-            from core.usage_ledger import post_usage_to_story
-            post_usage_to_story(story_id, "Agent 2 (Coder, waiting)", usage, jira=jira)
-    return {"story_id": story_id, "status": "waiting_for_open_pr", "waiting_for": prs,
-            "files_generated": 0}
-
-
-def _last_in_flight_check(gh, jira, story_id: str, files, dry_run: bool, inputs: str = ""):
-    """The wait result if another open pull request changes ANY file this run is
-    about to commit, else None (F-1).
-
-    The earlier checks look at the files the plan names and the owners' feature
-    and step files. Other writers add files after them - a regeneration's or a
-    change story's orphan cleanup comments methods out of page objects no plan
-    named - and generation takes minutes, during which another pull request may
-    open. So, right before the branch is created: a fresh snapshot of the open
-    pull requests, against every file in the batch. Fails open, like every
-    in-flight check."""
-    from core import in_flight
-    clashes = in_flight.file_conflicts([f.file_path for f in files],
-                                       in_flight.snapshot(gh, story_id))
-    return (_wait_for_in_flight(jira, story_id, dry_run, files=clashes, inputs=inputs)
-            if clashes else None)
-
-
-# ---------------------------------------------------------------------------
-# CLI
-# ---------------------------------------------------------------------------
-_SCAN_MARKERS = {
-    "pr_opened": "OK",
-    "deferred": "DEFER",
-    "skipped_all_duplicates": "SKIP",
-    "waiting_for_open_pr": "WAIT",
-    "blocked": "BLOCK",
-    "failed": "FAIL",
-}
-
-
-def _scan_summary_lines(results: list[dict]) -> list[str]:
-    """One line per story, saying what happened and - on failure - why.
-
-    A scan of several stories used to end with `[FAIL] <STORY>: failed`.
-    The reason was captured into the result dict by the loop's except clause
-    and then never printed, so reading a multi-story run meant scrolling back
-    through the log of every OTHER story to find the traceback.
-
-    That matters more the more stories run at once, which is the whole point
-    of scanning several.
-    """
-    counts: dict = {}
-    for r in results:
-        counts[r.get("status", "unknown")] = counts.get(r.get("status", "unknown"), 0) + 1
-
-    tally = ", ".join(f"{n} {status.replace('_', ' ')}"
-                      for status, n in sorted(counts.items()))
-    lines = [f"Agent 2 scan finished - {len(results)} story/stories: {tally}"]
-
-    for r in results:
-        status = r.get("status", "unknown")
-        marker = _SCAN_MARKERS.get(status, "??")
-        story = r.get("story_id", "?")
-        detail = ""
-        if r.get("pr_url"):
-            detail = f" -> {r['pr_url']}"
-        elif r.get("branch_name"):
-            detail = f" (branch {r['branch_name']})"
-        lines.append(f"[{marker}] {story}: {status}{detail}")
-        if r.get("not_automated"):
-            lines.append(f"       not automated: {', '.join(r['not_automated'])} "
-                         "(see the story's [agent2:incomplete] comment)")
-
-        # The reason, on the line below, indented. One story's failure should
-        # be readable without hunting for it among the others.
-        error = (r.get("error") or "").strip()
-        if error:
-            first = error.splitlines()[0]
-            lines.append(f"       {first[:300]}")
-    return lines
-
-
-def _print_scan_summary(results: list[dict]) -> None:
-    lines = _scan_summary_lines(results)
-    print("\n" + "=" * 60)
-    for line in lines:
-        print(f"   {line}" if not line.startswith("Agent 2") else f"[OK] {line}")
-    print("=" * 60)
-
-    # Also into the CI job summary, where a multi-story run is actually read.
-    # Without this the only record is the log, and the log of a five-story
-    # scan is long enough that nobody reaches the end of it.
-    import os
-
-    summary_path = os.getenv("GITHUB_STEP_SUMMARY")
-    if not summary_path:
-        return
-    try:
-        with open(summary_path, "a", encoding="utf-8") as handle:
-            handle.write("\n## Agent 2 (Coder)\n\n")
-            handle.write(f"{lines[0]}\n\n")
-            for line in lines[1:]:
-                if line.startswith("["):
-                    handle.write(f"- `{line}`\n")
-                else:
-                    handle.write(f"  - {line.strip()}\n")
-    except Exception:                                     # noqa: BLE001
-        logger.debug("could not write the scan summary to GITHUB_STEP_SUMMARY")
-
-
 _clock = time.monotonic          # the scan deadline's clock; replaced in tests
 
 
@@ -6336,31 +4051,6 @@ def story_mode(story_id: str, jira=None, agent_config=None) -> str:
     if update in labels:
         return "update"
     return "regenerate" if regenerate in labels else "normal"
-
-
-def plan_scan(passes, max_stories: int) -> tuple:
-    """(to_run, deferred) for one scan (F-4).
-
-    `passes` is [(mode, [story, ...])] in pass order (normal, regenerate,
-    update). A story already taken by an earlier pass is not taken again (a
-    selection that overlaps is a configuration slip, logged). At most
-    `max_stories` are run - the budget is for the whole scan, not per pass;
-    the rest are deferred with the reason: their labels are unchanged, so the
-    next scan takes them. Returns ([(mode, story)], [(mode, story, why)])."""
-    to_run, deferred, seen = [], [], set()
-    for mode, stories in passes:
-        for story in stories or []:
-            if story["key"] in seen:
-                logger.warning(
-                    f"Skipping {story['key']} in the {mode} pass - already taken by an "
-                    "earlier pass. Check config: each selection must require its own label.")
-                continue
-            seen.add(story["key"])
-            if len(to_run) < max(0, int(max_stories)):
-                to_run.append((mode, story))
-            else:
-                deferred.append((mode, story, f"over max_stories_per_run ({max_stories})"))
-    return to_run, deferred
 
 
 def main():

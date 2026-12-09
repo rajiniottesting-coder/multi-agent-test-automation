@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[2]
 # Every module that CONSUMES a tracker. usage_ledger lives in core/ because it
 # is shared infrastructure, not an agent - but it calls the tracker, so it is
 # held to the same no-provider-coupling rule.
-AGENT_FILES = sorted((ROOT / "agents").glob("agent*.py")) + [
+AGENT_FILES = sorted((ROOT / "agents").glob("agent*.py")) + sorted((ROOT / "agents" / "agent2").glob("*.py")) + [
     ROOT / "core" / "usage_ledger.py"]
 
 
@@ -163,7 +163,7 @@ def test_keyword_call_sites_still_resolve():
     from pathlib import Path
     root = Path(__file__).resolve().parents[2]
     kwargs_used = set()
-    for f in sorted((root / "agents").glob("agent*.py")):
+    for f in sorted((root / "agents").rglob("*.py")):          # agents/agent2/ too (P1-10)
         for m in re.finditer(r"\b(?:jira|tracker)\.(\w+)\(([^)]*)\)", f.read_text(encoding="utf-8")):
             for kw in re.findall(r"(\w+)\s*=", m.group(2)):
                 kwargs_used.add((m.group(1), kw))
