@@ -19,7 +19,10 @@
 # A run that recorded nothing new (a framework push that ran the unit tests
 # only) stops after step 1. No model is called anywhere here.
 #
-# Needs: Settings -> Pages -> Source: GitHub Actions.
+# Publishing needs Settings -> Pages -> Source: GitHub Actions. Without Pages
+# (a private repository on GitHub's free plan has none) steps 1 and 2 run as
+# ever and the pages are kept on the store branch (latest/); step 3 skips the
+# site, and the summary says so in one line.
 # ─────────────────────────────────────────────────────────────
 
 name: Reports
@@ -142,20 +145,30 @@ jobs:
             printf '%s' "<!doctype html><meta charset=utf-8><title>Allure report</title><p>The Allure report of the latest recorded run is no longer available: a run's report is kept for 3 days. It returns with the next run. <a href='../index.html'>Back to the dashboard</a></p>" > site/allure/index.html
           fi
 
-      - name: Configure Pages
-        # Pages switched off (Settings -> Pages) must not cost the results:
-        # 8-9 Dec 2026 every run failed here ("Get Pages site failed: Not
-        # Found") and recorded, built and kept nothing. Now the run records,
-        # builds and keeps the pages on the store (store/latest); only the
-        # publishing waits for Pages, with a warning that says so.
-        id: pages
+      - name: Is GitHub Pages on?
+        # Pages is a repository setting (Settings -> Pages), and a private
+        # repository on GitHub's free plan has none. Without it the run still
+        # records, builds and keeps the pages on the store (latest/); only
+        # publishing waits for Pages. 8-9 Dec 2026 every run failed at
+        # Configure Pages ("Get Pages site failed: Not Found") and kept
+        # nothing (#635); then each run warned. Pages off is a chosen state:
+        # it is asked here, quietly, and the summary says where the pages are.
+        id: has_pages
         if: github.event_name == 'workflow_dispatch' || steps.record.outputs.recorded != '0'
-        continue-on-error: true
-        uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b  # v5
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh api "repos/$GITHUB_REPOSITORY/pages" --silent 2>/dev/null; then
+            echo "on=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "on=false" >> "$GITHUB_OUTPUT"
+            echo "GitHub Pages is off for this repository: the pages are kept on the store branch (latest/) and not published."
+          fi
 
-      - name: Pages is not enabled
-        if: steps.pages.outcome == 'failure'
-        run: echo "::warning::GitHub Pages is not enabled for this repository (Settings -> Pages -> Source - GitHub Actions). The results are recorded and the pages kept on the store branch (store/latest/); nothing is published until Pages is on."
+      - name: Configure Pages
+        id: pages
+        if: steps.has_pages.outputs.on == 'true'
+        uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b  # v5
 
       - name: Build the site
         # On the active sprint's last day it also records the sprint's summary
@@ -209,7 +222,7 @@ jobs:
           echo "Store saved: $(git ls-files | wc -l) file(s), $(du -sh --exclude=.git . | cut -f1)."
 
       - name: Upload the site
-        if: (github.event_name == 'workflow_dispatch' || steps.record.outputs.recorded != '0') && steps.pages.outcome == 'success'
+        if: steps.has_pages.outputs.on == 'true'
         uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa  # v3
         with:
           path: site
@@ -217,7 +230,7 @@ jobs:
 
       - name: Deploy to GitHub Pages
         id: deploy
-        if: (github.event_name == 'workflow_dispatch' || steps.record.outputs.recorded != '0') && steps.pages.outcome == 'success'
+        if: steps.has_pages.outputs.on == 'true'
         uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e  # v4
 
       - name: Summary
@@ -228,7 +241,7 @@ jobs:
             echo "Runs recorded this time: ${{ steps.record.outputs.recorded || '0' }}"
             if [ -n "${{ steps.deploy.outputs.page_url }}" ]; then
               echo "Published: ${{ steps.deploy.outputs.page_url }}"
-            elif [ "${{ steps.pages.outcome }}" = "failure" ]; then
+            elif [ "${{ steps.has_pages.outputs.on }}" = "false" ]; then
               echo "Not published: GitHub Pages is not enabled. The pages are on the store branch (latest/)."
             else
               echo "Nothing new to publish."
