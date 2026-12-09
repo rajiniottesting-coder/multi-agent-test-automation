@@ -82,7 +82,7 @@ def post(tracker, data: dict, pdf: Path | None, site_url: str | None,
          force: bool = False, settings: dict | None = None) -> str | None:
     """Record the sprint's summary; the issue's key, or None when nothing was
     recorded (no sprint, switched off, the tracker cannot)."""
-    from integrations.tracker import capability
+    from integrations.tracker import capability, tracker_text
     try:
         if settings is None:
             from core.ops_settings import section
@@ -98,8 +98,7 @@ def post(tracker, data: dict, pdf: Path | None, site_url: str | None,
         issue_type = settings.get("sprint_summary_issue_type") or "Task"
         name = title(sprint)
         text = summary_markdown(data, site_url)
-        render = capability(tracker, "render_markdown")
-        body = render(text) if render else text
+        body = tracker_text(tracker, text)
         attach = capability(tracker, "add_attachment")
         key = _existing(tracker, issue_type, name)
         if key and not force:

@@ -500,3 +500,36 @@ def test_the_plan_prompt_says_which_key():
         "the prompt must say which key explicitly - 'jira-key' alone is what "
         "let the model reach for the test cases, which appear first in its input"
     )
+
+def test_agent0_impact_review_round_trips_on_a_markdown_tracker(tracker, monkeypatch):
+    """Agent 0's review and report on a tracker that stores Markdown as given
+    (no render_markdown): the review table and the data block are Markdown, a
+    person's decision reads back, the repeat check finds the stored report, and
+    the hand-over reads the decisions - no Jira markup anywhere (9 Dec 2026)."""
+    import agents.agent0_impact as a0
+    from core import impact_analysis as ia
+    from core.impact_handover import decisions_from_review
+    from core.impact_settings import impact_settings
+
+    monkeypatch.setattr(a0, "_reserved_paths", lambda: set())
+    s = impact_settings()
+    s = {**s, "shadow_mode": False}
+    row = {"id": "C1", "ref": "ACME-12", "key": "ACME-12", "file": "features/a.feature",
+           "title": "Log in", "owner": "ACME-1", "layer": 1, "score": 0.9, "tier": "must-update",
+           "reason": "the **login** button moved", "evidence": "e", "blocked_by": []}
+    report = {"change_ref": "ACME-1", "content_hash": "h1", "graph_sha": "g", "ranked": [row],
+              "by_owner": {"ACME-1": ["ACME-12"]}, "unaffected": [], "not_judged": [],
+              "no_component": False, "dropped_assessments": [],
+              "seeds": {"elements": [], "methods": [], "pages": [], "dropped": []}}
+
+    assert a0.publish(tracker, "ACME-1", report, s)["action"] == "review-created"
+    review = tracker.get_subtasks("ACME-1")[0]
+    stored = review["description"] + "\n".join(tracker.get_comments("ACME-1"))
+    assert "| Test case | Owner |" in stored and "```json" in stored
+    assert "{code" not in stored and "||" not in stored
+    assert ia.extract(review["description"]) == report
+    assert a0.publish(tracker, "ACME-1", report, s)["action"] == "unchanged"   # repeat check
+
+    tracker.set_description(review["key"], review["description"].replace("|approve|", "| retire |"))
+    tracker.stories[review["key"]]["status"] = "Done"
+    assert decisions_from_review(tracker, "ACME-1") == (review["key"], {"ACME-12": "retire"})

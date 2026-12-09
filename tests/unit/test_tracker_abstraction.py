@@ -174,3 +174,84 @@ def test_keyword_call_sites_still_resolve():
         assert kw in _params(proto), (
             f"agents call {method}({kw}=...) but the Protocol has no such "
             f"parameter — a new adapter would break at runtime")
+
+# ── text: Markdown in the framework, the tracker's markup only in its adapter ──
+
+# Tokens of Jira's wiki markup that WRITE structure: a code macro, a table
+# header row, a heading. Reading them back is core/json_block.py's job (and
+# core/acceptance_coverage.py reads human-written text in either dialect, from
+# comments not string literals).
+_TRACKER_MARKUP = (re.compile(r"\{code(:[a-z]+)?\}"), re.compile(r"\{noformat\}"),
+                   re.compile(r"(^|\n)\|\|\w"), re.compile(r"(^|\n)h[1-6]\. "))
+_MARKUP_READERS = {"core/json_block.py"}
+
+
+def test_no_tracker_markup_is_written_outside_the_adapters():
+    """The framework writes Markdown; the adapter's render_markdown turns it
+    into the tracker's markup (integrations.tracker.tracker_text). A `{code:json}`
+    block or a `||header||` row written in agents/, core/ or scripts/ shows
+    as raw text in any tracker but Jira - and a reader expecting it cannot
+    read the data back there (9 Dec 2026: four such writers)."""
+    import ast
+    offenders = []
+    for folder in ("agents", "core", "scripts"):
+        for f in sorted((ROOT / folder).rglob("*.py")):
+            rel = f.relative_to(ROOT).as_posix()
+            if rel in _MARKUP_READERS:
+                continue
+            for node in ast.walk(ast.parse(f.read_text(encoding="utf-8"))):
+                if isinstance(node, ast.Constant) and isinstance(node.value, str):
+                    if any(p.search(node.value) for p in _TRACKER_MARKUP):
+                        offenders.append(f"{rel}:{node.lineno}: {node.value[:60]!r}")
+    assert not offenders, "tracker markup written outside an adapter:\n" + "\n".join(offenders)
+
+
+class _MarkdownTracker:
+    """A tracker that stores Markdown as given: no render_markdown."""
+
+
+class _BrokenRenderer:
+    def render_markdown(self, markdown):
+        raise RuntimeError("down")
+
+
+def test_tracker_text_renders_through_the_adapter_or_leaves_markdown():
+    from unittest.mock import MagicMock
+
+    from integrations.jira_markup import markdown_to_jira_wiki
+    from integrations.tracker import tracker_text
+    md = "| A | B |\n|---|---|\n|x|y|\n\n```json\n{\"k\": 1}\n```"
+
+    class _Jira:
+        render_markdown = staticmethod(markdown_to_jira_wiki)
+
+    assert tracker_text(_Jira(), md) == "||A||B||\n|x|y|\n\n{code:json}\n{\"k\": 1}\n{code}"
+    assert tracker_text(_MarkdownTracker(), md) == md
+    assert tracker_text(_BrokenRenderer(), md) == md
+    assert tracker_text(MagicMock(), md) == md           # a renderer that returns no text
+
+
+def test_machine_data_reads_back_from_markdown_and_from_jira():
+    """Every block the agents read back - a defect's triage data, Agent 0's
+    report, a revision snapshot - reads back as a Markdown tracker stores it
+    and as the Jira adapter stores it, and a quoted failure that is itself
+    JSON above the data is not taken for the data."""
+    from core import defects, impact_analysis, impact_trace
+    from integrations.jira_markup import markdown_to_jira_wiki
+
+    class _Jira:
+        render_markdown = staticmethod(markdown_to_jira_wiki)
+
+    state = {"test": "tests/step_defs/test_x.py::test_y", "cause": "app", "cause_text": "c",
+             "remedy": "r", "failure": "404", "times": 1, "first_seen": "d", "last_seen": "d",
+             "fingerprint": "f"}
+    for tracker in (_MarkdownTracker(), _Jira()):
+        text = defects.render(tracker, dict(state))
+        assert defects.state_of(text)["test"] == state["test"]
+        assert ("{code:json}" in text) is isinstance(tracker, _Jira)
+    report = {"change_ref": "AB-9", "content_hash": "h", "ranked": []}
+    for stored in (impact_analysis.embed(report), markdown_to_jira_wiki(impact_analysis.embed(report))):
+        assert impact_analysis.extract("```\n[]\n```\n" + stored) == report
+    snap = impact_trace.snapshot("AB-9", "t", "{code}quoted{code}", "h1", "h2")
+    for stored in (snap, markdown_to_jira_wiki(snap)):
+        assert impact_trace.parse_snapshot(stored)["old_description"] == "{code}quoted{code}"
