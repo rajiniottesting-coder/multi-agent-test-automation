@@ -32,3 +32,7 @@ needs. Exact counts ("2 items left", "the list is empty") are safe to assert.
 - The "Active" filter lists only todos that are not done; completed todos are hidden. The "All" filter lists every todo regardless of status (completed ones shown as completed, active ones as active).
 - Switching filters does not change the counter: it always reads the number of active todos whichever filter is shown (for example "2 items left" under both Active and All).
 - When every todo is completed, the Active filter shows an empty list while the counter reads "0 items left"; switching to All still shows all the completed todos with the same "0 items left" counter.
+- Double-clicking a todo's label opens it for editing: the todo switches into edit mode showing an editable field pre-filled with the current text and focused.
+- When an edit is saved with Enter, surrounding whitespace is trimmed from the saved text (editing "  Call mom  " saves "Call mom"), matching the trimming applied when adding.
+- Saving an edit as empty or whitespace-only text deletes the todo instead of leaving it blank; if it was the last todo the list becomes empty and the footer disappears.
+- Pressing Escape during an edit closes the field immediately and discards the in-progress text, leaving the original label unchanged.
