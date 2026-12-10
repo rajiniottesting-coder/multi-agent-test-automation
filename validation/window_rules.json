@@ -1,41 +1,306 @@
 {
-  "_": "VALIDATION WINDOW ONLY (never merged): core/_window.py. One rule per injected event; each scoped by workflow and, for one story, its key.",
-  "rules": [
-    {"row": "E296", "when": {"workflow": "Agent 2 - Coder", "story": "SCRUM-531"}, "call": "text:step_defs", "n": [1],
-     "do": "step_sel", "args": {"keys": {"contact_us_page": "contact_heading"}, "key": "contact_heading"}},
-    {"row": "E142", "when": {"workflow": "Agent 2 - Coder", "story": "SCRUM-531"}, "call": "text:feature", "n": [1],
-     "do": "feature_table", "args": {"field": "name", "value": "Jane Doe"}},
-    {"row": "E152", "when": {"workflow": "Agent 2 - Coder", "story": "SCRUM-532"}, "call": "CodePlan", "n": [1],
-     "do": "plan_drop_files", "args": {"paths": ["pages/products_page.py"]}},
-    {"row": "E101", "when": {"workflow": "Agent 2 - Coder", "story": "SCRUM-533"}, "call": "text:page_object", "n": [1],
-     "do": "po_no_inventory_page", "args": {}},
-    {"row": "E134", "when": {"workflow": "Agent 2 - Coder", "story": "SCRUM-534"}, "call": "CodePlan", "n": [1],
-     "do": "plan_keep_all", "args": {}},
-    {"row": "E270", "when": {"workflow": "Agent 2 - Coder", "story": "SCRUM-535"}, "call": "CodePlan", "n": [1],
-     "do": "plan_refuse", "args": {"reason": "the price shown on each product card is on pages/products, none of which are in the app inventory"}},
-    {"row": "E295", "when": {"workflow": "Agent 2 - Coder", "story": "SCRUM-536"}, "call": "text:step_defs", "n": [1, 2, 3, 4, 5, 6, 7, 8],
-     "do": "step_call", "args": {"fixture": "nav_page", "method": "go_to_home"}},
-    {"row": "E295", "when": {"workflow": "Agent 2 - Coder", "story": "SCRUM-536"}, "call": "ReservedMethodDrafts", "n": [1],
-     "do": "raise", "args": {"message": "Error code: 529 - {'type': 'overloaded_error', 'message': 'Overloaded (injected)'}"}},
-    {"row": "E291", "when": {"workflow": "Agent 2 - Coder", "story": "SCRUM-537"}, "call": "text:step_defs", "n": [1, 2, 3, 4, 5, 6, 7, 8],
-     "do": "step_call", "args": {"fixture": "nav_page", "method": "go_to_home"}},
-    {"row": "E291", "when": {"workflow": "Agent 2 - Coder", "story": "SCRUM-537"}, "call": "ReservedMethodDrafts", "n": [1],
-     "do": "budget", "args": {"message": "Story SCRUM-537 reached its model budget ($8.00 of $8.00, budget.per_story_usd) (injected)"}},
-    {"row": "E160", "when": {"workflow": "Agent 2 - Coder", "story": "SCRUM-538"}, "call": "CodePlan", "n": [1],
-     "do": "plan_refuse", "args": {"reason": "the order history needs a sign-in as {EMAIL} with the token {TOKEN}, which no login role of this suite provides"}},
-    {"row": "E180", "when": {"workflow": "Agent 2 - Coder", "story": "SCRUM-539"}, "call": "text:step_defs", "n": [1],
-     "do": "step_snapshot", "args": {"fixture": "cart_page", "line": "assert \"Blue Top\" in cart_page.product_names()"}},
-    {"row": "E66", "when": {"workflow": "Agent 0 - Impact Analyst"}, "call": "NoteRewrites", "n": [1],
-     "do": "rewrites_add_invented", "args": {"sentence": "The button then reads \"Start Practising Now\"."}},
-    {"row": "E272", "when": {"workflow": "Agent 2 - Review fix"}, "call": "ReviewFixPlan", "n": [1],
-     "do": "fix_plan_force", "args": {}},
-    {"row": "E38", "when": {"workflow": "Agent 3 - Reviewer"}, "call": "*", "n": [1, 2, 3, 4, 5, 6],
-     "do": "raise", "args": {"message": "Error code: 401 - {'error': {'message': 'Incorrect API key provided: {TOKEN} (account {EMAIL})', 'type': 'invalid_request_error'}}"}},
-    {"row": "E38", "when": {"workflow": "Pipeline health"}, "call": "*", "n": [1, 2, 3, 4, 5, 6],
-     "do": "raise", "args": {"message": "Error code: 401 - {'error': {'message': 'Incorrect API key provided: {TOKEN} (account {EMAIL})', 'type': 'invalid_request_error'}}"}},
-    {"row": "E170", "when": {"workflow": "Raise defects from a pull request"}, "call": "artifact_download", "n": [1, 2, 3],
-     "do": "raise", "args": {"message": "403 Client Error: Server failed to authenticate the request for url: {SIGNED_URL}"}},
-    {"row": "E298", "when": {"workflow": "Inventory Health"}, "call": "page_status", "n": [1],
-     "do": "status", "args": {"page": "contact_us", "status": 521}}
-  ]
+ "_": "VALIDATION WINDOW ONLY (never merged): core/_window.py. One rule per injected event; each scoped by workflow and, for one story, its key.",
+ "rules": [
+  {
+   "row": "E296",
+   "when": {
+    "workflow": "Agent 2 - Coder",
+    "story": "SCRUM-531"
+   },
+   "call": "text:step_defs",
+   "n": [
+    1
+   ],
+   "do": "step_sel",
+   "args": {
+    "keys": {
+     "contact_us_page": "contact_heading"
+    },
+    "key": "contact_heading"
+   }
+  },
+  {
+   "row": "E142",
+   "when": {
+    "workflow": "Agent 2 - Coder",
+    "story": "SCRUM-531"
+   },
+   "call": "text:feature",
+   "n": [
+    1
+   ],
+   "do": "feature_table",
+   "args": {
+    "field": "name",
+    "value": "Jane Doe"
+   }
+  },
+  {
+   "row": "E152",
+   "when": {
+    "workflow": "Agent 2 - Coder",
+    "story": "SCRUM-532"
+   },
+   "call": "CodePlan",
+   "n": [
+    1
+   ],
+   "do": "plan_drop_files",
+   "args": {
+    "paths": [
+     "pages/products_page.py"
+    ]
+   }
+  },
+  {
+   "row": "E101",
+   "when": {
+    "workflow": "Agent 2 - Coder",
+    "story": "SCRUM-533"
+   },
+   "call": "text:page_object",
+   "n": [
+    1
+   ],
+   "do": "po_no_inventory_page",
+   "args": {}
+  },
+  {
+   "row": "E134",
+   "when": {
+    "workflow": "Agent 2 - Coder",
+    "story": "SCRUM-534"
+   },
+   "call": "CodePlan",
+   "n": [
+    1
+   ],
+   "do": "plan_keep_all",
+   "args": {}
+  },
+  {
+   "row": "E270",
+   "when": {
+    "workflow": "Agent 2 - Coder",
+    "story": "SCRUM-535"
+   },
+   "call": "CodePlan",
+   "n": [
+    1
+   ],
+   "do": "plan_refuse",
+   "args": {
+    "reason": "the price shown on each product card is on pages/products, none of which are in the app inventory"
+   }
+  },
+  {
+   "row": "E295",
+   "when": {
+    "workflow": "Agent 2 - Coder",
+    "story": "SCRUM-536"
+   },
+   "call": "text:step_defs",
+   "n": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+   ],
+   "do": "step_call",
+   "args": {
+    "fixture": "nav_page",
+    "method": "go_to_home"
+   }
+  },
+  {
+   "row": "E295",
+   "when": {
+    "workflow": "Agent 2 - Coder",
+    "story": "SCRUM-536"
+   },
+   "call": "ReservedMethodDrafts",
+   "n": [
+    1
+   ],
+   "do": "raise",
+   "args": {
+    "message": "Error code: 529 - {'type': 'overloaded_error', 'message': 'Overloaded (injected)'}"
+   }
+  },
+  {
+   "row": "E291",
+   "when": {
+    "workflow": "Agent 2 - Coder",
+    "story": "SCRUM-537"
+   },
+   "call": "text:step_defs",
+   "n": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+   ],
+   "do": "step_call",
+   "args": {
+    "fixture": "nav_page",
+    "method": "go_to_home"
+   }
+  },
+  {
+   "row": "E291",
+   "when": {
+    "workflow": "Agent 2 - Coder",
+    "story": "SCRUM-537"
+   },
+   "call": "ReservedMethodDrafts",
+   "n": [
+    1
+   ],
+   "do": "budget",
+   "args": {
+    "message": "Story SCRUM-537 reached its model budget ($8.00 of $8.00, budget.per_story_usd) (injected)"
+   }
+  },
+  {
+   "row": "E160",
+   "when": {
+    "workflow": "Agent 2 - Coder",
+    "story": "SCRUM-538"
+   },
+   "call": "CodePlan",
+   "n": [
+    1
+   ],
+   "do": "plan_refuse",
+   "args": {
+    "reason": "the order history needs a sign-in as {EMAIL} with the token {TOKEN}, which no login role of this suite provides"
+   }
+  },
+  {
+   "row": "E180",
+   "when": {
+    "workflow": "Agent 2 - Coder",
+    "story": "SCRUM-539"
+   },
+   "call": "text:step_defs",
+   "n": [
+    1
+   ],
+   "do": "step_snapshot",
+   "args": {
+    "fixture": "cart_page",
+    "line": "assert \"Blue Top\" in cart_page.product_names()"
+   }
+  },
+  {
+   "row": "E66",
+   "when": {
+    "workflow": "Agent 0 - Impact Analyst"
+   },
+   "call": "NoteRewrites",
+   "n": [
+    1
+   ],
+   "do": "rewrites_add_invented",
+   "args": {
+    "path": "prompts/app_context/home.md",
+    "contains": "The home page has a \"Test Cases\" button",
+    "replace": [
+     "\"Test Cases\" button",
+     "\"Practice Test Cases\" button"
+    ],
+    "reason": "The button on the home page that reads \"Test Cases\" today reads \"Practice Test Cases\".",
+    "sentence": "The button then reads \"Start Practising Now\"."
+   }
+  },
+  {
+   "row": "E272",
+   "when": {
+    "workflow": "Agent 2 - Review fix"
+   },
+   "call": "ReviewFixPlan",
+   "n": [
+    1
+   ],
+   "do": "fix_plan_force",
+   "args": {}
+  },
+  {
+   "row": "E38",
+   "when": {
+    "workflow": "Agent 3 - Reviewer"
+   },
+   "call": "*",
+   "n": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6
+   ],
+   "do": "raise",
+   "args": {
+    "message": "Error code: 401 - {'error': {'message': 'Incorrect API key provided: {TOKEN} (account {EMAIL})', 'type': 'invalid_request_error'}}"
+   }
+  },
+  {
+   "row": "E38",
+   "when": {
+    "workflow": "Pipeline health"
+   },
+   "call": "*",
+   "n": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6
+   ],
+   "do": "raise",
+   "args": {
+    "message": "Error code: 401 - {'error': {'message': 'Incorrect API key provided: {TOKEN} (account {EMAIL})', 'type': 'invalid_request_error'}}"
+   }
+  },
+  {
+   "row": "E170",
+   "when": {
+    "workflow": "Raise defects from a pull request"
+   },
+   "call": "artifact_download",
+   "n": [
+    1,
+    2,
+    3
+   ],
+   "do": "raise",
+   "args": {
+    "message": "403 Client Error: Server failed to authenticate the request for url: {SIGNED_URL}"
+   }
+  },
+  {
+   "row": "E298",
+   "when": {
+    "workflow": "Inventory Health"
+   },
+   "call": "page_status",
+   "n": [
+    1
+   ],
+   "do": "status",
+   "args": {
+    "page": "contact_us",
+    "status": 521
+   }
+  }
+ ]
 }

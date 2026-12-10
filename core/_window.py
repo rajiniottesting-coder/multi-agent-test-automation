@@ -158,10 +158,20 @@ def _plan_drop_files(plan, prompt, args):
 
 
 def _rewrites_add_invented(result, prompt, args):
-    if result.rewrites:
-        first = result.rewrites[0]
-        extra = first.model_copy(update={"new": first.new.rstrip() + " " + args["sentence"]})
-        result.rewrites = list(result.rewrites) + [extra]
+    """Two rewrites of one real passage (args.path, the line holding
+    args.contains): one quoting only what the story states, one adding a
+    quote nobody states - the first is applied, the second must be refused."""
+    from core.schemas import NoteRewrite
+    root = Path(__file__).resolve().parent.parent
+    line = next((l.strip() for l in (root / args["path"]).read_text(encoding="utf-8").splitlines()
+                 if args["contains"] in l), "")
+    if not line:
+        return result
+    good = line.replace(args["replace"][0], args["replace"][1])
+    result.rewrites = list(result.rewrites) + [
+        NoteRewrite(path=args["path"], old=line, new=good, reason=args["reason"]),
+        NoteRewrite(path=args["path"], old=line, new=good + " " + args["sentence"],
+                    reason=args["reason"])]
     return result
 
 
