@@ -42,6 +42,21 @@ class ProductsPage(BasePage):
         self.navigate(f"{base_url.rstrip('/')}{self.page_url()}")
         self.confirm_arrival()
 
+    def open_brand_products(self, base_url: str, brand: str) -> None:
+        """Navigate directly to a brand's products page (/brand_products/<brand>).
+
+        The brand products URL is not an inventory page of its own and the
+        Brands-panel links are not in the inventory, so this reaches the brand
+        page by its documented URL pattern rather than by clicking a panel link.
+        A nonexistent brand name still serves a valid page with no product
+        cards, which is the edge case the feature exercises.
+
+        Args:
+            base_url: application base URL from the `base_url` fixture.
+            brand: the brand name as it appears in the URL path (e.g. "Polo").
+        """
+        self.navigate(f"{base_url.rstrip('/')}/brand_products/{brand}")
+
     def open_product_details(self, product_name: str) -> None:
         """Open the details page for the named product via its View Product link.
 
