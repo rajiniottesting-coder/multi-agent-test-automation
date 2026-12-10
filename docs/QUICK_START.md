@@ -21,7 +21,7 @@ write and approve stories.
 |---|---|
 | Trying the framework | This repository: its own project (Automation Exercise) at the root, TodoMVC in `examples/todomvc/` |
 | A new application in this repository | A folder with its own `config/config.yaml` ([Where the new application's project lives](./REUSE_FOR_NEW_PROJECT.md#where-the-new-applications-project-lives)) |
-| A new application in its own repository | [templates/client/](../templates/client/README.md): the project files only; the agents run from the framework's container image |
+| A new application in its own repository | [templates/client/](../templates/client/README.md): the project files, and the framework's own pipeline copied into it (`scripts/client_sync.py`) - Agents 0 to 5 on a pinned release |
 
 ## 2. Install and configure
 
