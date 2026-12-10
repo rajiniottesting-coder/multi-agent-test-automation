@@ -30,3 +30,30 @@ def test_only_the_story_key_remains(title, expected):
 
 def test_an_empty_title_becomes_the_story_key():
     assert title_for_story("", "ABC-2") == "ABC-2"
+
+
+# The branch, by the same rule (scan.branch_for_story). A name with no key at
+# all failed a story AFTER its code was generated: the model wrote a
+# placeholder (`auto/<PRJ>-STORY-signup-form`) and the strict check raised.
+from types import SimpleNamespace
+
+from agents.agent2_coder import branch_for_story
+from config import assert_valid_branch_for_pipeline
+
+_FILES = [SimpleNamespace(file_path="pages/signup_page.py"),
+          SimpleNamespace(file_path="features/signup_form.feature")]
+
+
+@pytest.mark.parametrize("name,files,expected", [
+    ("auto/ABC-2-widget-flow", _FILES, "auto/ABC-2-widget-flow"),         # the story: kept
+    ("auto/ABC-23-widget-flow", _FILES, "auto/ABC-2-widget-flow"),        # a test case: replaced
+    ("auto/ABC-STORY-signup-form", _FILES, "auto/ABC-2-signup-form"),     # a placeholder: rebuilt
+    ("auto/<STORY KEY>-signup-form", _FILES, "auto/ABC-2-signup-form"),
+    ("feature/widget-flow", [], "feature/ABC-2-widget-flow"),            # no feature file: its words
+    ("widget flow", [], "auto/ABC-2-widget-flow"),                       # no prefix: auto/
+    ("", [], "auto/ABC-2"),
+])
+def test_the_branch_always_names_the_story(name, files, expected):
+    branch = branch_for_story(name, "ABC-2", files)
+    assert branch == expected
+    assert assert_valid_branch_for_pipeline(branch) == "ABC-2"

@@ -111,6 +111,13 @@ project must do, or "Nothing to change".
   defaults.
 
 ### Fixed
+- Agent 2 no longer fails a story whose code is ready because the model's
+  branch name holds no story key (a placeholder such as
+  `auto/<PRJ>-STORY-<feature>`): the branch is rebuilt as
+  `auto/<story>-<feature>` from the feature file the plan writes, the same way
+  a branch named after a test case was already corrected
+  (`agents.agent2.scan.branch_for_story`). Before, the strict check raised
+  after every file had been generated, so the whole generation was lost.
 - A re-run CI run's report is read from its latest attempt: a re-run uploads
   its report under the same name, and the first one listed - the first
   attempt's - was read, so defects were raised (or not) from the attempt
