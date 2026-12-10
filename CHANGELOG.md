@@ -111,6 +111,12 @@ project must do, or "Nothing to change".
   defaults.
 
 ### Fixed
+- A context update retried by a later Agent 0 scan (`context-update-retry`)
+  no longer opens a new attempt on the story's cost ledger. It recorded
+  "change story analysed again" after Agent 1 had drafted, which moved the
+  draft's cost into a finished attempt and restarted the story's budget
+  although nothing was analysed again; the retry's calls now join the
+  attempt in progress.
 - The onboarding check and the Setup check now check that every fixture the
   project's own step definitions request exists (`fixtures`) - the check
   Agent 2's gate already ran on generated code. A client project made with

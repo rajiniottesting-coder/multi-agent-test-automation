@@ -290,7 +290,7 @@ def _restart_budget_for_a_new_attempt(tracker, story_key: str) -> None:
         logger.warning("Budget restart for %s not checked: %s", story_key, e)
 
 
-def _post_usage(tracker, story_key: str) -> None:
+def _post_usage(tracker, story_key: str, opens_attempt: bool = True) -> None:
     """Put this story's Agent 0 model cost on the story's ledger, so Agent 5's
     end-to-end table includes the analysis. Best-effort; never raises.
 
@@ -298,7 +298,13 @@ def _post_usage(tracker, story_key: str) -> None:
     reset) already holds entries from agents that run AFTER it, those belong
     to an earlier attempt - a retry after an undo, or a story re-analysed
     once drafted - so a reset boundary goes first. Agent 0's own entries from
-    re-analyses within one attempt accumulate, as rework on an attempt does."""
+    re-analyses within one attempt accumulate, as rework on an attempt does.
+
+    `opens_attempt` False: the model calls belong to the attempt in progress
+    and never open a new one - a context update retried by a later scan
+    (retry_context_updates) runs after Agent 1 may have drafted, and a reset
+    there moved the draft's cost into a finished attempt and restarted the
+    story's budget although nothing was analysed again."""
     from core.llm_client import log_usage_summary, reset_usage
     from core.usage_ledger import (
         IMPACT_ANALYST,
@@ -311,7 +317,7 @@ def _post_usage(tracker, story_key: str) -> None:
         reset_usage()
         if not usage.get("llm_calls"):
             return                       # stage 0 or nothing judged: no cost to record
-        if has_usage(story_key, tracker, ignore_agents=(IMPACT_ANALYST,)):
+        if opens_attempt and has_usage(story_key, tracker, ignore_agents=(IMPACT_ANALYST,)):
             post_reset_to_story(story_key, reason="change story analysed again",
                                 jira=tracker)
         post_usage_to_story(story_key, IMPACT_ANALYST, usage, jira=tracker)
@@ -427,7 +433,7 @@ def retry_context_updates(tracker, host, llm, settings: dict, root: Path,
                 tracker.remove_label(st["key"], label)
             except Exception as e:                                 # noqa: BLE001
                 logger.warning("Could not remove %s from %s: %s", label, st["key"], e)
-        _post_usage(tracker, st["key"])
+        _post_usage(tracker, st["key"], opens_attempt=False)   # the same attempt
         out.append(result)
     return out
 
