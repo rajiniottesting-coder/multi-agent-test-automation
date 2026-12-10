@@ -111,6 +111,10 @@ project must do, or "Nothing to change".
   defaults.
 
 ### Fixed
+- The page exploration (PW1) says "it loaded but did not render" for a page
+  the check could not read because none of its elements appeared, instead of
+  "it sent the browser to another page" - a redirect is reported only when
+  the page was neither unreachable nor unrendered.
 - The browser tools that need one sign-in (the nightly inventory check, the
   inventory draft, the page exploration, the locator check) sign in again
   when a role has per-worker accounts. With APP_USER_<ROLE>, _W1 and _W2 set
