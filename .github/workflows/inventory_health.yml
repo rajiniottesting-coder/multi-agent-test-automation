@@ -193,7 +193,7 @@ jobs:
           rm -f reports/drift.json
           PAGE=()
           if [ -n "$PAGE_KEY" ]; then PAGE=(--page "$PAGE_KEY"); fi
-          python -m scripts.check_inventory_staleness --compare --fail-on-breakage \
+          python -m scripts.check_inventory_staleness --compare --headings --fail-on-breakage \
             --json reports/drift.json "${PAGE[@]}" \
             2>&1 | tee reports/inventory-health-retry.txt
           echo "code=${PIPESTATUS[0]}" >> "$GITHUB_OUTPUT"
