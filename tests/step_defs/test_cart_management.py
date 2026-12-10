@@ -1,3 +1,4 @@
+# E360 window (throw-away, closed unmerged): a second browser run at the same time.
 """Step definitions for features/cart_management.feature.
 
 Binds cart-management Gherkin steps to page-object methods. The cart in these
