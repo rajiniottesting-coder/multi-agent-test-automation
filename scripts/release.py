@@ -129,13 +129,17 @@ def contents_problems(framework: Path) -> list[str]:
 
 
 # ── the shipped framework names no application ─────────────────────────────
-# The image and the release are reused by other projects: nothing in them may
-# name this repository's own applications - their names, hosts, tracker keys,
-# login roles. The identifiers are read from those projects themselves
-# (config.yaml, features), so a new example project is covered with no edit.
+# The container image is reused by other projects: nothing in it may name this
+# repository's own applications - their names, hosts, tracker keys, login
+# roles. The identifiers are read from those projects themselves (config.yaml,
+# features, step definitions), so a new example project is covered with no
+# edit. (The release archive still carries the manual, which describes them.)
 
 _MARKER_KEY = re.compile(r"#\s*[A-Z]+:\s*([A-Z][A-Z0-9_]*)-\d+")
 _ROLE = re.compile(r'\blog in as an? "([A-Za-z][\w -]*)" user', re.I)
+# A login variable named anywhere in a project's own files, however its
+# features word the sign-in; a worker's or an environment's suffix is the role's.
+_ROLE_VAR = re.compile(r"\bAPP_USER_([A-Z][A-Z0-9_]*?)(?:_W\d+)?\b")
 
 
 def own_project_roots(root: Path = ROOT) -> list[Path]:
@@ -163,6 +167,13 @@ def app_identifiers(root: Path = ROOT) -> dict:
         host = urlsplit(str(app.get("base_url") or "")).hostname or ""
         if host and host not in ("localhost", "127.0.0.1"):
             found[host.removeprefix("www.")] = f"application host ({where})"
+        own = [project / "config" / "config.yaml", project / ".env.example",
+               *sorted((project / "tests" / "step_defs").glob("*.py"))]
+        for path in own:
+            text = path.read_text(encoding="utf-8", errors="replace") if path.is_file() else ""
+            for role in _ROLE_VAR.findall(text):
+                if role not in ("ROLE", "NAME") and not role.startswith("<"):
+                    found.setdefault(f"APP_USER_{role}", f"login role ({where})")
         for feature in (project / "features").rglob("*.feature"):
             text = feature.read_text(encoding="utf-8", errors="replace")
             for key in _MARKER_KEY.findall(text):
