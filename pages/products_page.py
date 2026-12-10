@@ -101,6 +101,26 @@ class ProductsPage(BasePage):
         """
         return self.is_showing(self.sel("all_products_heading"), timeout_ms=timeout_ms)
 
+    def is_product_listed(self, product_name: str, timeout_ms: Optional[int] = None) -> bool:
+        """True once a product card containing `product_name` is shown. WAITS for it.
+
+        The waiting form for asserting a named product APPEARS on the listing:
+        it re-checks the card family until a card containing the name renders,
+        rather than snapshotting the names while the listing is still loading.
+        Containment, not equality — a card's text carries the price and the
+        action labels as well as the name.
+
+        Call this only where the product IS expected. It can answer 'no' only
+        by exhausting its timeout, so never negate it to assert absence.
+        """
+        self.wait_for_row(
+            self.sel("product_cards"),
+            product_name,
+            present=True,
+            timeout_ms=timeout_ms,
+        )
+        return True
+
     def product_names(self) -> list[str]:
         """Every product name shown on the listing, in DOM order.
 
