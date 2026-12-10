@@ -246,8 +246,9 @@ class RepoHost(Protocol):
                               filename: str) -> Optional[bytes]:
         """One file from an artifact a CI run uploaded, or None.
 
-        The artifact is the run's first whose name starts with
-        `artifact_prefix`; the file is the member whose base name is exactly
+        The artifact is the run's newest whose name starts with
+        `artifact_prefix` (a re-run attempt uploads one of the same name);
+        the file is the member whose base name is exactly
         `filename`. None when the run, the artifact or the file cannot be read
         - callers treat that as "no evidence", never as an error.
         """
