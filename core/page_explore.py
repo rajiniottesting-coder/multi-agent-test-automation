@@ -333,7 +333,37 @@ def family_of(path: str, candidates, min_members: int = 3) -> dict | None:
         return None
     param = (_slug(parent.rsplit("/", 1)[-1]) or "item") + "_id"
     return {"url": f"{parent}/{{{param}}}", "sample": path, "members": len(members),
-            "examples": members[:3]}
+            "examples": members[:3],
+            "second": next((m for m in members if m != path), "")}
+
+
+def common_to_records(drift: dict, name: str, other: dict | None) -> tuple:
+    """(drift, only_first): a page template read at two of its records keeps
+    only the elements both readings give with the same selector. The rest -
+    the first record's own heading ("<Brand> - Madame Products"), a link naming
+    it - would give the template a key that matches one record only (10 Dec
+    2026: a template was proposed with a heading key named after the record
+    read). `only_first` is [{"element", "selector"}] for the pull request.
+    `other` None (the second read failed): the first reading as it is."""
+    if not other:
+        return drift, []
+    first = dict(((drift or {}).get("new_elements") or {}).get(name) or {})
+    seconds = {(v.get("selector") if isinstance(v, dict) else v)
+               for v in (((other.get("new_elements") or {}).get(name)) or {}).values()}
+
+    def sel(v):
+        return v.get("selector") if isinstance(v, dict) else v
+    keep = {k: v for k, v in first.items() if sel(v) in seconds}
+    only_first = [{"element": k, "selector": sel(v)} for k, v in first.items()
+                  if sel(v) not in seconds]
+    out = copy.deepcopy(drift)
+    out.setdefault("new_elements", {})[name] = keep
+    decl = (out.get("new_element_declarations") or {}).get(name)
+    if isinstance(decl, dict):
+        for k, v in list(decl.items()):
+            if isinstance(v, list):
+                decl[k] = [n for n in v if n in keep]
+    return out, only_first
 
 
 def link_prompt(template: str, story: dict, test_cases, wanted, reasons, candidates) -> str:
@@ -563,7 +593,7 @@ def parse_body(body: str) -> tuple | None:
 
 def render_body(story_id: str, name: str, path: str, how: str, upd, *,
                 inventory_path: str, not_visited=(), template=(), components=(),
-                component_notes=()) -> str:
+                component_notes=(), one_record=()) -> str:
     """The pull request's description: what was explored, why that page, and
     what was left out."""
     from core.inventory_update import _table
@@ -605,6 +635,11 @@ def render_body(story_id: str, name: str, path: str, how: str, upd, *,
                     [el, sel, ("Covered by", lambda r: f"`{r['covered_by']}`")])
     lines += _table("Not added - over the limit (`live_browser.explore_max_elements`)",
                     upd.over_cap, [el, sel])
+    lines += _table("Not added - one record's own (a second record's page has another)",
+                    list(one_record), [el, sel],
+                    "The page is a template: a key here would match the record read only. "
+                    "A test checks such an element with its own record's words (a method "
+                    "that takes them).")
     lines += _table("Not added - refused", upd.refused,
                     [el, sel, ("Reason", lambda r: r["refused"])])
     if not_visited:

@@ -3060,7 +3060,10 @@ as before.
    a **template**: the page proposed is the template - `url:
    /brand/{brand_id}`, named after the parent segment, read at the chosen link
    (`url_sample`), as a page per record is in the inventory - never a page
-   named after the one record read;
+   named after the one record read. It is read at a second record too, and
+   only the elements both readings give with the same selector are proposed:
+   the first record's own (a heading naming it) would be a key that matches
+   that record only, and is listed apart for a person;
 3. reads that page with the nightly check itself
    (`check_inventory_staleness --inventory <inventory with the page> --page
    <page> --compare --headings`) and keeps its elements by the nightly

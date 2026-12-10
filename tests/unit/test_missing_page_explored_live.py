@@ -843,7 +843,8 @@ def test_several_links_under_one_parent_are_one_page_template():
     cands, _ = pe.candidate_links(FAMILY_FOUND, INV, BASE)
     fam = pe.family_of("/catalog/Beta", cands)
     assert fam == {"url": "/catalog/{catalog_id}", "sample": "/catalog/Beta", "members": 3,
-                   "examples": ["/catalog/Alpha", "/catalog/Beta", "/catalog/Gamma"]}
+                   "examples": ["/catalog/Alpha", "/catalog/Beta", "/catalog/Gamma"],
+                   "second": "/catalog/Alpha"}
     assert pe.family_of("/catalog/Beta", cands, min_members=4) is None    # too few links
     assert pe.family_of("/reports_list", cands) is None                   # a page of its own
     assert pe.page_name([], "/catalog/Beta", INV, fam) == "catalog"
@@ -865,8 +866,8 @@ def test_a_record_page_is_proposed_as_its_template_read_at_the_chosen_one(setup,
     out, tracker, host = go({"story": "PRJ-7", "pages": [], "reasons": ["needs Beta's page"]},
                             links=FAMILY_FOUND, llm=llm)
     assert out["status"] == "proposed" and out["page"] == "catalog"
-    assert out["path"] == "/catalog/{catalog_id}" and reads == [("catalog",
-                                                                 "/catalog/{catalog_id}")]
+    assert out["path"] == "/catalog/{catalog_id}"
+    assert reads == [("catalog", "/catalog/{catalog_id}")] * 2      # two records read
     (title, body, branch), = host.prs
     page = json.loads(host.files[(branch, "app_inventory/app.json")])["pages"]["catalog"]
     assert page["url"] == "/catalog/{catalog_id}" and page["url_sample"] == "/catalog/Beta"
@@ -920,3 +921,24 @@ def test_a_heading_with_markup_inside_is_named_by_the_heading_holding_its_text()
     assert i.heading_elements([text], counts, {'h2:has-text("Shelf - Garden Products")'},
                               set()) == {}
     assert i.heading_selectors('Say "hi"') == []
+
+
+def test_a_template_keeps_only_what_a_second_record_has_too():
+    """10 Dec 2026, live: a template was proposed with the heading of the one
+    record read (`brand_madame_products_heading`), a key that matches that
+    record only."""
+    first = _drift("catalog", {"view_link": "a.view", "beta_items_heading": 'text="Beta items"'},
+                   families=["view_link"])
+    second = _drift("catalog", {"view_link": "a.view", "alpha_items_heading":
+                                'text="Alpha items"'})
+    kept, only = pe.common_to_records(first, "catalog", second)
+    assert kept["new_elements"]["catalog"] == {"view_link": "a.view"}
+    assert only == [{"element": "beta_items_heading", "selector": 'text="Beta items"'}]
+    assert pe.common_to_records(first, "catalog", None) == (first, [])   # second read failed
+    upd = iu.build_update(kept, {"pages": {"catalog": {"url": "/catalog/{catalog_id}",
+                                                       "url_sample": "/catalog/Beta",
+                                                       "elements": {}}}},
+                          set(), allow_removal=False)
+    body = pe.render_body("PRJ-7", "catalog", "/catalog/{catalog_id}", "x", upd,
+                          inventory_path="inv.json", one_record=only)
+    assert "one record's own" in body and "beta_items_heading" in body
