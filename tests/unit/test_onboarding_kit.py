@@ -754,6 +754,34 @@ def test_a_project_folder_in_a_client_runs_the_releases_code(monkeypatch, tmp_pa
     assert qa_project.environment("", tmp_path) == {"QA_DIR": "."}
 
 
+def test_the_trackers_settings_are_the_ones_its_adapter_declares(monkeypatch, tmp_path, capsys):
+    """No workflow names a tracker: the job gets the names the configured
+    adapter declares (required and optional), from the secrets first, else
+    the variables - another tracker's adapter declares its own."""
+    from integrations import tracker
+    from scripts import tracker_settings as ts
+    assert tracker.required_env("jira") == ["JIRA_URL", "JIRA_EMAIL", "JIRA_API_TOKEN", "JIRA_PROJECT_KEY"]
+    assert tracker.optional_env("jira") == ["JIRA_BOARD_ID"]
+    secret, plain = ts.settings(["A", "B", "C", "D"], {"A": "s", "B": "s2", "X": "no"},
+                                {"B": "v", "C": "v2", "D": ""})
+    assert secret == {"A": "s", "B": "s2"} and plain == {"C": "v2"}
+
+    monkeypatch.setattr(tracker, "_REQUIRED_ENV", {**tracker._REQUIRED_ENV, "other": ["OT_TOKEN", "OT_URL"]})
+    monkeypatch.setattr(tracker, "_OPTIONAL_ENV", {**tracker._OPTIONAL_ENV, "other": ["OT_BOARD"]})
+    monkeypatch.setattr(tracker, "_configured_type", lambda: "other")
+    for k in ("TF_BUILD", "GITLAB_CI", "JENKINS_URL", "QA_ENV_FILE"):
+        monkeypatch.delenv(k, raising=False)
+    envfile = tmp_path / "env"
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    monkeypatch.setenv("GITHUB_ENV", str(envfile))
+    monkeypatch.setenv("TRACKER_SECRETS_JSON", json.dumps({"OT_TOKEN": "t0k", "JIRA_API_TOKEN": "no"}))
+    monkeypatch.setenv("TRACKER_VARS_JSON", json.dumps({"OT_BOARD": "7", "JIRA_URL": "no"}))
+    assert ts.main([]) == 0
+    assert set(envfile.read_text().splitlines()) == {"OT_TOKEN=t0k", "OT_BOARD=7"}
+    out = capsys.readouterr().out
+    assert "t0k" not in out and "not set - OT_URL" in out
+
+
 def test_the_framework_action_finds_this_repository_or_a_clients_release(tmp_path):
     """.github/actions/qa-framework: no .framework-version at the checkout's
     root - the framework's own repository; one - a client project, whose
