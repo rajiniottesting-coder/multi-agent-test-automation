@@ -127,6 +127,8 @@ def _forms(value: str) -> list:
         value, json.dumps(value)[1:-1], quote(value, safe=""), quote_plus(value)) if f))
 
 
+# Lower than the 8 of redact(): a trace holds a short password too, and
+# nothing in it is prose a short value could be mistaken in. Do not align them.
 def scrub_file(path, env=None, min_len: int = 4) -> int:
     """Remove every credential value (`_secret_values`: the application's logins
     and every variable named like a credential) from a failure-evidence file in
