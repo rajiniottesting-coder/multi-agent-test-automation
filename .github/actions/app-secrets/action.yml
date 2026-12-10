@@ -1,0 +1,31 @@
+# The application's login secrets for the job's later steps, by their names
+# (scripts/app_secrets.py): every secret named APP_USER_<ROLE>... or
+# APP_PASSWORD... - whatever roles the application's features sign in as - and
+# no other. A workflow therefore lists no role: the roles are the
+# application's, and a client project's synced copy of the workflow cannot be
+# edited to add its own.
+#
+# Call it right before the first step that signs in to the application, with
+#   secrets: ${{ toJSON(secrets) }}
+# The values stay masked in the log (GitHub masks every secret's value).
+name: App secrets
+description: Hands the application's login secrets (APP_USER_*, APP_PASSWORD*) to the job's later steps.
+inputs:
+  secrets:
+    description: The repository's secrets as JSON - toJSON(secrets)
+    required: true
+  names-only:
+    description: Hand on APP_SECRET_NAMES (the names that are set) instead of the values
+    required: false
+    default: "false"
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        APP_SECRETS_JSON: ${{ inputs.secrets }}
+        NAMES_ONLY: ${{ inputs.names-only }}
+      run: |
+        ARGS=()
+        if [ "$NAMES_ONLY" = "true" ]; then ARGS=(--names-only); fi
+        python3 "${QA_FRAMEWORK_ROOT:-$GITHUB_WORKSPACE}/scripts/app_secrets.py" "${ARGS[@]}"

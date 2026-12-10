@@ -214,23 +214,30 @@ def set_outputs(values: dict) -> None:
         print("\n".join(lines))
 
 
-def export_env(values: dict) -> None:
-    """Environment variables for the job's later steps."""
+def export_env(values: dict, secret: bool = False) -> bool:
+    """Environment variables for the job's later steps. False when they could
+    not be handed on. `secret`: the values are credentials - they never go to
+    the log (where a channel is missing only their names are printed), and on
+    Azure Pipelines they are set as secret variables."""
     if not values:
-        return
+        return True
     lines = [f"{k}={_single_line(v)}" for k, v in values.items()]
     sys_ = system()
     if sys_ == "github" and os.environ.get("GITHUB_ENV"):
         if _append(os.environ["GITHUB_ENV"], lines):
-            return
+            return True
     elif sys_ == "azure":
+        flag = ";issecret=true" if secret else ""
         for k, v in values.items():
-            print(f"##vso[task.setvariable variable={k}]{_single_line(v)}")
-        return
+            print(f"##vso[task.setvariable variable={k}{flag}]{_single_line(v)}")
+        return True
     elif os.environ.get("QA_ENV_FILE") and _append(os.environ["QA_ENV_FILE"], lines):
-        return
-    if sys_ != "local":
+        return True
+    if secret:
+        print("not handed on (no channel for the job's environment): " + ", ".join(values))
+    elif sys_ != "local":
         print("\n".join(lines))
+    return False
 
 
 def add_summary(markdown: str) -> bool:
