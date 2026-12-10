@@ -18,6 +18,7 @@ tracker or the repository host cannot be used.
 from __future__ import annotations
 
 import argparse
+import copy
 import json
 import logging
 import os
@@ -229,6 +230,14 @@ def explore(req: dict, *, tracker, host, inventory: dict, original: str, ctx, s:
         _comment(tracker, story_id, pe.not_found_comment(f"`{path}` was chosen but {problem}"),
                  dry_run)
         return {"story": story_id, "status": "not_read", "why": problem}
+    one_record = []
+    if family and family.get("second"):
+        # Read at a second record too: only what both have belongs to the
+        # template (pe.common_to_records).
+        other_stub = copy.deepcopy(stub)
+        other_stub["pages"][name]["url_sample"] = family["second"]
+        other, _why = read_page(other_stub, name)
+        drift, one_record = pe.common_to_records(drift, name, other)
     drift, template = pe.template_content(drift, name, stub)
     cfg = _cfg()
     upd = iu.build_update(drift, stub, set(),
@@ -243,7 +252,7 @@ def explore(req: dict, *, tracker, host, inventory: dict, original: str, ctx, s:
     new = pe.proposed(inventory, upd.inventory, name)
     body = pe.render_body(story_id, name, url, how, upd, inventory_path=ctx.inventory_file,
                           not_visited=not_visited, template=template, components=components,
-                          component_notes=component_notes)
+                          component_notes=component_notes, one_record=one_record)
     page_url = url
     if dry_run:
         print(f"\n--dry-run: page {name} ({page_url}), {len(upd.added)} element(s). The pull "
