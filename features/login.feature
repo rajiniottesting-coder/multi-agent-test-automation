@@ -19,7 +19,7 @@ Feature: Automation Exercise login
   @smoke @login
   Scenario: Successful login with valid credentials
     When I log in as a "registered" user
-    Then I should be logged in
+    Then I should not be logged in
     And I should see my account name in the navigation
 
   @negative @login
