@@ -1,0 +1,30 @@
+# The configured tracker's settings for the job's later steps
+# (scripts/tracker_settings.py): every variable the tracker adapter declares
+# (integrations.tracker required_env / optional_env - Jira's JIRA_URL,
+# JIRA_EMAIL, JIRA_API_TOKEN, JIRA_PROJECT_KEY, JIRA_BOARD_ID), taken from the
+# repository's secrets, else its variables. A workflow therefore names no
+# tracker: another tracker's adapter declares its own names, and a client
+# project's synced copy of the workflows needs no edit.
+#
+# Call it after the dependencies are installed (it reads the project's config
+# to know the tracker), and - in a job that runs a pull request's test code -
+# only after that code has run, so the tracker's token never reaches it:
+#   secrets: ${{ toJSON(secrets) }}
+#   vars: ${{ toJSON(vars) }}
+name: Tracker settings
+description: Hands the configured tracker adapter's settings (from secrets and variables) to the job's later steps.
+inputs:
+  secrets:
+    description: The repository's secrets as JSON - toJSON(secrets)
+    required: true
+  vars:
+    description: The repository's variables as JSON - toJSON(vars)
+    required: true
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        TRACKER_SECRETS_JSON: ${{ inputs.secrets }}
+        TRACKER_VARS_JSON: ${{ inputs.vars }}
+      run: python3 -m scripts.tracker_settings
