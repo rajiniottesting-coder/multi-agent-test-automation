@@ -183,6 +183,36 @@ def title_for_story(title: str, story_id: str) -> str:
     return text
 
 
+def branch_for_story(name: str, story_id: str, files=()) -> str:
+    """The branch Agent 2 pushes names the story it belongs to - always.
+
+    The plan's branch name is the model's, and three shapes reach here:
+      - it names the story: kept as it is;
+      - it names another key (a test case's - they outnumber the story's in
+        the input): that key is replaced by the story's;
+      - it names no key at all (a placeholder such as `auto/PRJ-STORY-x`, or
+        no key): rebuilt as `<prefix><story>-<slug>`, the slug from the
+        feature file the plan writes (else the name's own words), the prefix
+        the name's own (`auto/` when it has none).
+    A name is never a reason to fail a story whose code is otherwise ready:
+    every agent after Agent 2 finds the story by the key in its branch.
+    """
+    from integrations.tracker import key_regex
+    keys = key_regex()
+    text = (name or "").strip()
+    found = keys.search(text)
+    if found:
+        key = found.group(1)
+        return text if key == story_id else text.replace(key, story_id, 1)
+    prefix, _, tail = text.rpartition("/")
+    prefix = f"{prefix}/" if prefix else "auto/"
+    feature = next((str(getattr(f, "file_path", f)) for f in files or ()
+                    if str(getattr(f, "file_path", f)).endswith(".feature")), "")
+    words = feature.rsplit("/", 1)[-1][:-len(".feature")] if feature else tail
+    slug = re.sub(r"[^a-z0-9]+", "-", words.lower()).strip("-")
+    return f"{prefix}{story_id}-{slug}" if slug else f"{prefix}{story_id}"
+
+
 def _run_notes_section() -> str:
     """What the reviewer must know about how this pull request was made: calls
     that ran on the fallback model, checks that could not run. "" if none."""

@@ -293,6 +293,7 @@ from agents.agent2.scan import (  # noqa: E402,F401
     methods_called_in_open_prs,
     plan_scan,
     title_for_story,
+    branch_for_story,
     unchanged_files_dropped,
     unchanged_section,
 )
@@ -3855,36 +3856,24 @@ def run(story_id: str, dry_run: bool = False, is_regenerate: bool = False,
             "uses_planned": uses_planned,
         }
 
-    # Real run — branch must contain a Jira key for downstream agents to work
-    branch_key = assert_valid_branch_for_pipeline(output.branch_name)
-
-    # ...and it must be THIS story's key, not one of its test cases.
-    #
-    # The plan prompt asks for `auto/<jira-key>-<feature>` without saying which
-    # key, so the model used whichever appeared first in its input - the test
-    # cases. A story about a shopping session became
-    # `auto/<TESTCASE>-shopping-session` while the story itself was a
-    # different key.
-    #
-    # Three places then disagreed about who owns the work: the branch said one
-    # thing, the PR body another, the board a third. Agent 5 reads the BRANCH,
-    # so the usage ledger posted its cost comment to a test case - and the
-    # story's Jira page quietly had no record of what it cost.
-    #
-    # Corrected rather than rejected. The model chose a reasonable key from an
-    # ambiguous instruction; failing the story over a name would waste a
-    # generation that is otherwise fine.
-    if branch_key != story_id:
-        corrected = output.branch_name.replace(branch_key, story_id, 1)
+    # Real run - the branch must name THIS story: every agent after Agent 2
+    # finds the story by the key in its branch (Agent 5 posts the cost and the
+    # report there). The plan's name is the model's: it may name a test case
+    # (they come first in its input - a story about a shopping session became
+    # `auto/<TESTCASE>-shopping-session`) or no key at all (a placeholder,
+    # `auto/<PRJ>-STORY-signup-form`, which failed a story after its code
+    # was generated). Corrected rather than rejected: a name is no reason to
+    # waste a generation that is otherwise fine (scan.branch_for_story).
+    corrected = branch_for_story(output.branch_name, story_id, output.files)
+    if corrected != output.branch_name:
         logger.warning(
-            "Branch %r is named after %s, which is not the story being "
-            "processed (%s) - almost certainly one of its test cases. "
+            "Branch %r does not name the story being processed (%s). "
             "Renaming to %r so the branch, the pull request and the board "
-            "agree, and so Agent 5 posts usage to the story.",
-            output.branch_name, branch_key, story_id, corrected,
+            "agree, and so Agent 5 posts to the story.",
+            output.branch_name, story_id, corrected,
         )
         output.branch_name = corrected
-        assert_valid_branch_for_pipeline(output.branch_name)
+    assert_valid_branch_for_pipeline(output.branch_name)
 
     # The same ambiguity reaches the TITLE: PR #157 went out as "... (PRJ-223)",
     # a test case's key, after its branch had been corrected to the story.
