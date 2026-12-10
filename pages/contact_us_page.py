@@ -7,7 +7,12 @@ inventory; this file holds none of its own.
 Conventions followed (see pages/login_page.py for the worked example):
   - INVENTORY_PAGE set, selectors resolved via self.sel("<key>")
   - business-verb method names that say WHAT they act on
-  - every method uses a BasePage helper; no raw self.page.* calls
+  - every method uses a BasePage helper; no raw self.page.* calls, with ONE
+    documented exception: reading an element's on-screen box for the layout
+    check. BasePage has no helper for it, so it lives in a single private
+    method here (_vertical_extent_of) and is flagged for promotion:
+      BASEPAGE-REQUEST: get_bounding_box(locator) - on-screen box of the
+      first match after waiting for it to be visible, for layout assertions
   - presence asserted with a WAITING reader; absence proved on a page that
     is first shown to BE loaded, because the success element is PERMANENT
     (not conditional in the sense of leaving the DOM — it is in the DOM from
@@ -18,7 +23,7 @@ Conventions followed (see pages/login_page.py for the worked example):
 
 App: https://automationexercise.com
 """
-from typing import Optional
+from typing import Optional, Tuple
 
 import logging
 
@@ -32,6 +37,17 @@ class ContactUsPage(BasePage):
     """Contact Us form. Selectors: see `contact_us` in the app inventory."""
 
     INVENTORY_PAGE = "contact_us"
+
+    # Inventory keys of the form controls the heading must sit above, in the
+    # order a reader meets them. Keys, not selectors: each is resolved through
+    # self.sel() at use.
+    _FORM_CONTROL_KEYS = (
+        "contact_name_input",
+        "contact_email_input",
+        "contact_subject_input",
+        "contact_message_input",
+        "contact_submit_button",
+    )
 
     # ── actions ──────────────────────────────────────────────
     def open_contact_us(self, base_url: str) -> None:
@@ -102,3 +118,52 @@ class ContactUsPage(BasePage):
         while it is still showing, so the expected (absent) case costs nothing.
         """
         return self.is_loaded() and self.is_gone(self.sel("contact_success_message"))
+
+    def get_contact_heading_text(self) -> str:
+        """The 'Get In Touch' heading text, as displayed. WAITS for it to appear.
+
+        Returned as the page shows it; CSS may transform the letter case, so
+        callers should compare case-insensitively.
+        """
+        self.wait_visible(self.sel("contact_heading"))
+        return self.get_text(self.sel("contact_heading"))
+
+    def is_contact_heading_above_form(self) -> bool:
+        """True when the heading sits above every contact form control. WAITS.
+
+        Waits for the heading and for each of the Name, Email, Subject and
+        Message fields and the Submit button to be visible, then compares their
+        on-screen positions: the heading's bottom edge must be at or above the
+        top edge of every control. Times out (raises) if any of them never
+        appears, so call this only where the form IS expected.
+
+        Logs the offending control and both positions when the layout does not
+        hold, so a failure says more than `assert False`.
+        """
+        _, heading_bottom = self._vertical_extent_of(self.sel("contact_heading"))
+        for key in self._FORM_CONTROL_KEYS:
+            control_top, _ = self._vertical_extent_of(self.sel(key))
+            if heading_bottom > control_top:
+                logger.warning(
+                    "Contact heading (bottom y=%.1f) is not above %s (top y=%.1f)",
+                    heading_bottom,
+                    key,
+                    control_top,
+                )
+                return False
+        return True
+
+    # ── internals ────────────────────────────────────────────
+    def _vertical_extent_of(self, locator: str) -> Tuple[float, float]:
+        """(top, bottom) page-y of the element, after waiting for it to show.
+
+        BASEPAGE-REQUEST: get_bounding_box(locator) - BasePage offers no way to
+        read an element's on-screen box, so this is the one raw Playwright read
+        in this file. Raises if the element has no box (not rendered), which
+        wait_visible() makes a genuine layout fault rather than a race.
+        """
+        self.wait_visible(locator)
+        box = self.page.locator(locator).bounding_box()
+        if box is None:
+            raise AssertionError(f"Element {locator!r} is visible but has no layout box")
+        return box["y"], box["y"] + box["height"]
