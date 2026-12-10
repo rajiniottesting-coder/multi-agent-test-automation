@@ -106,8 +106,13 @@ def required_settings(env: dict) -> set:
     return {env[n] for n in names if n in env}
 
 
+# A client repository's pipeline reads the framework release from these
+# (.github/actions/qa-framework); the framework's own repository needs neither.
+_CLIENT_ONLY = ("QA_FRAMEWORK_REPO", "QA_FRAMEWORK_TOKEN")
+
+
 def settings_checks(refs: dict, env: dict, present: dict | None,
-                    why_not: str = "") -> list[Check]:
+                    why_not: str = "", client: bool = False) -> list[Check]:
     """One check per secret or variable the workflows read. `present` is
     {"secrets": [names], "variables": [names]}, or None when it could not be
     listed."""
@@ -121,6 +126,8 @@ def settings_checks(refs: dict, env: dict, present: dict | None,
     required = required_settings(env)
     out = []
     for (kind, name), files in sorted(refs.items(), key=lambda kv: (kv[0][0], kv[0][1])):
+        if name in _CLIENT_ONLY and not client:
+            continue                       # the framework's repository is its own release
         other = "vars" if kind == "secrets" else "secrets"
         label = f"settings: {kind}.{name}"
         used = f"{len(files)} workflow(s), e.g. {files[0]}"
@@ -132,7 +139,7 @@ def settings_checks(refs: dict, env: dict, present: dict | None,
                              f"{_tab(kind)} - they get nothing",
                              f"Move {name} to the {_tab(kind)} tab (GUIDE.md 'CI secrets': "
                              "credentials are secrets, identifiers are variables)."))
-        elif (kind, name) in required:
+        elif (kind, name) in required or (client and name == "QA_FRAMEWORK_REPO"):
             out.append(Check(label, FAIL, f"not set - the agents stop without it ({used})",
                              f"Add {name} on the {_tab(kind)} tab (GUIDE.md 'CI secrets')."))
         elif name in ("GH_APP_CLIENT_ID", "GH_APP_PRIVATE_KEY", "GH_PAT"):
@@ -152,6 +159,63 @@ def present_in_environment(refs: dict, environ=os.environ) -> dict:
     for kind, name in refs:
         if (environ.get(f"SET_{name}") or "").strip().lower() == "true":
             out["secrets" if kind == "secrets" else "variables"].append(name)
+    return out
+
+
+def login_check(present: dict | None, environ=os.environ, from_environment: bool = False) -> Check:
+    """The application's login secrets (APP_USER_<ROLE>, APP_PASSWORD...).
+    No workflow names them - the roles are the application's
+    (scripts/app_secrets.py) - so they are found by their names: the setup
+    workflow hands on APP_SECRET_NAMES; elsewhere the host lists the secrets."""
+    from scripts.app_secrets import APP_CREDENTIAL
+    if from_environment:
+        names = [n for n in (environ.get("APP_SECRET_NAMES") or "").split(",") if n.strip()]
+    elif present is None:
+        return Check("settings: application login", WARN,
+                     "the repository's secrets could not be listed",
+                     "Check by hand that APP_USER_<ROLE> and APP_PASSWORD are set for every "
+                     "login role the features name (GUIDE.md 'CI secrets').")
+    else:
+        names = [n for n in present.get("secrets", []) if APP_CREDENTIAL.match(n)]
+    users = sorted(n for n in names if n.startswith("APP_USER_"))
+    if not users:
+        return Check("settings: application login", WARN,
+                     "no APP_USER_<ROLE> secret is set - a test that signs in cannot",
+                     "Add APP_USER_<ROLE> and APP_PASSWORD (or APP_PASSWORD_<ROLE>) secrets "
+                     "for each login role the features name; an application without a "
+                     "login needs none (GUIDE.md 'CI secrets').")
+    if not any(n.startswith("APP_PASSWORD") for n in names):
+        return Check("settings: application login", FAIL,
+                     f"{', '.join(users)} set, but no APP_PASSWORD secret",
+                     "Add APP_PASSWORD (or APP_PASSWORD_<ROLE>) on the secrets tab.")
+    return Check("settings: application login", OK, f"set: {', '.join(sorted(names))}")
+
+
+def tracker_settings_check(present: dict | None, environ=os.environ,
+                           from_environment: bool = False) -> list[Check]:
+    """The variables the configured tracker adapter declares
+    (integrations.tracker required_env / optional_env). No workflow names
+    them - .github/actions/tracker-settings hands on whichever the adapter
+    declares, from the secrets or the variables - so either tab will do."""
+    from integrations import tracker
+    kind = tracker.configured_type()
+    if not from_environment and present is None:
+        return [Check(f"settings: {kind}", WARN, "the repository's secrets could not be listed",
+                      f"Check by hand that {', '.join(tracker.required_env())} are set.")]
+    def is_set(name):
+        if from_environment:
+            return bool((environ.get(name) or "").strip())
+        return name in present.get("secrets", []) or name in present.get("variables", [])
+    out = []
+    for name in tracker.required_env():
+        out.append(Check(f"settings: {name}", OK if is_set(name) else FAIL,
+                         f"the {kind} adapter needs it" + ("" if is_set(name) else " - not set"),
+                         "" if is_set(name) else
+                         f"Add {name} on the secrets tab (a token) or the variables tab."))
+    for name in tracker.optional_env():
+        out.append(Check(f"settings: {name}", OK if is_set(name) else WARN,
+                         f"optional for the {kind} adapter" + ("" if is_set(name) else " - not set"),
+                         "" if is_set(name) else f"Set {name} when a feature needs it (GUIDE.md)."))
     return out
 
 
@@ -334,7 +398,10 @@ def run(root: Path, *, apply: bool = False, crawl: bool = False,
         present, why = present_in_environment(refs), ""
     else:
         present, why = (None, host_why) if host is None else _call(host, "actions_setting_names")
-    sections.append(("2. Secrets and variables", settings_checks(refs, env, present, why)))
+    client = (Path(root) / ".framework-version").is_file() and (Path(root) / ".github").is_dir()
+    sections.append(("2. Secrets and variables", settings_checks(refs, env, present, why, client)
+                     + tracker_settings_check(present, from_environment=from_environment)
+                     + [login_check(present, from_environment=from_environment)]))
     sections.append(("3. Agent identity", [identity_check(present)]))
 
     existing, lwhy = (None, host_why) if host is None else _call(host, "label_names")

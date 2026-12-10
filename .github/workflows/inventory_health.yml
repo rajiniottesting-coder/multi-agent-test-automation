@@ -94,6 +94,11 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      - name: The framework (this repository, or the release a client project is pinned to)
+        uses: ./.github/actions/qa-framework
+        with:
+          repository: ${{ vars.QA_FRAMEWORK_REPO }}
+          token: ${{ secrets.QA_FRAMEWORK_TOKEN }}
 
       - name: Set up Python 3.13
         uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5
@@ -104,18 +109,23 @@ jobs:
       - name: Install Python dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install --require-hashes -r requirements.lock
+          pip install --require-hashes -r "$QA_FRAMEWORK_ROOT/requirements.lock"
 
       - name: Cache Playwright browsers
         id: playwright-cache
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830  # v4
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ hashFiles('requirements.lock') }}
+          key: playwright-${{ runner.os }}-${{ hashFiles('requirements.lock', '.qa-framework/requirements.lock') }}
 
       - name: Install Playwright browsers
         # OS-level apt packages are not cached and need reinstalling each run.
-        run: bash scripts/install_browser.sh chromium
+        run: bash "$QA_FRAMEWORK_ROOT/scripts/install_browser.sh" chromium
+
+      - name: The application's login secrets (APP_USER_*, APP_PASSWORD*)
+        uses: ./.github/actions/app-secrets
+        with:
+          secrets: ${{ toJSON(secrets) }}
 
       - name: Verify inventory selectors
         id: verify
@@ -129,8 +139,6 @@ jobs:
         # --compare adds the elements no selector covers, for Agent 0.
         continue-on-error: true
         env:
-          APP_PASSWORD: ${{ secrets.APP_PASSWORD }}
-          APP_USER_REGISTERED: ${{ secrets.APP_USER_REGISTERED }}
           PAGE_KEY: ${{ github.event.inputs.page }}
           CI: 'true'
         run: |
@@ -172,8 +180,6 @@ jobs:
         if: always() && steps.verify.outputs.code != '0'
         continue-on-error: true
         env:
-          APP_PASSWORD: ${{ secrets.APP_PASSWORD }}
-          APP_USER_REGISTERED: ${{ secrets.APP_USER_REGISTERED }}
           PAGE_KEY: ${{ github.event.inputs.page }}
           CI: 'true'
         run: |
@@ -237,6 +243,14 @@ jobs:
             -f mode=drift -f drift_report_run="${{ github.run_id }}"
           echo "Agent 0's drift analysis started on this run's report."
 
+      - name: The tracker's settings (the ones its adapter declares)
+        # Every later step of the job has them; none here runs a pull request's code.
+        if: ${{ !cancelled() }}
+        uses: ./.github/actions/tracker-settings
+        with:
+          secrets: ${{ toJSON(secrets) }}
+          vars: ${{ toJSON(vars) }}
+
       - name: Report
         # always() so a crashed verify step still produces a summary rather
         # than a bare red X with nothing to read. The headline is decided by
@@ -248,10 +262,6 @@ jobs:
         env:
           CODE: ${{ steps.verify.outputs.code }}
           RETRY_CODE: ${{ steps.retry.outputs.code }}
-          JIRA_URL: ${{ vars.JIRA_URL }}
-          JIRA_EMAIL: ${{ secrets.JIRA_EMAIL }}
-          JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
-          JIRA_PROJECT_KEY: ${{ vars.JIRA_PROJECT_KEY }}
         run: >-
           python -m scripts.inventory_health_report --code "$CODE" --retry-code "$RETRY_CODE"
           --output reports/inventory-health.txt --app-probe reports/app_probe.json --alert

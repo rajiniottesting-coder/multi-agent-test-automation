@@ -361,6 +361,7 @@ def _run_wait(tmp_path, gh_body, max_wait="0"):
     (bin_dir / "gh").write_text("#!/bin/sh\n" + gh_body)
     (bin_dir / "gh").chmod(0o755)
     env = dict(os.environ, PATH=f"{bin_dir}:{os.environ['PATH']}", GH_TOKEN="x", REPO="o/r",
+               QA_FRAMEWORK_ROOT=str(PROJECT_ROOT),    # .github/actions/qa-framework in CI
                RUN_ID="20", BRANCH="mine", MAX_WAIT_SECONDS=max_wait)
     return subprocess.run(["bash", "-e", "-c", _wait_step()["run"]], cwd=PROJECT_ROOT,
                           env=env, capture_output=True, text=True, timeout=60, check=False)

@@ -75,6 +75,11 @@ jobs:
           # reviewing with the old reviewer forever: PR #148 was reviewed by
           # code from before #149 and #150 until its branch was updated.
           ref: ${{ github.event.pull_request.base.ref || github.ref }}
+      - name: The framework (this repository, or the release a client project is pinned to)
+        uses: ./.github/actions/qa-framework
+        with:
+          repository: ${{ vars.QA_FRAMEWORK_REPO }}
+          token: ${{ secrets.QA_FRAMEWORK_TOKEN }}
 
       - name: Select the project (scripts/qa_project.py)
         # The pull request's project: the one folder all its files are in
@@ -95,11 +100,19 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          if [ -f requirements.lock ]; then
-            pip install --require-hashes -r requirements.lock
+          if [ -f "$QA_FRAMEWORK_ROOT/requirements.lock" ]; then
+            pip install --require-hashes -r "$QA_FRAMEWORK_ROOT/requirements.lock"
           else  # a checkout of a commit older than the lock (SECURITY.md)
-            pip install -r requirements.txt
+            pip install -r "$QA_FRAMEWORK_ROOT/requirements.txt"
           fi
+
+      - name: The tracker's settings (the ones its adapter declares)
+        # Every later step of the job has them; none here runs a pull request's code.
+        if: ${{ !cancelled() }}
+        uses: ./.github/actions/tracker-settings
+        with:
+          secrets: ${{ toJSON(secrets) }}
+          vars: ${{ toJSON(vars) }}
 
       - name: Run Agent 3 (Reviewer)
         working-directory: ${{ env.QA_DIR || '.' }}
@@ -109,7 +122,7 @@ jobs:
           # GitHub reserves GITHUB_* prefix for its own use:
           #   GitHub Secret: GH_REPO  →  Env Var: GITHUB_REPO  (what code reads)
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GITHUB_REPO: ${{ vars.GH_REPO }}
+          GITHUB_REPO: ${{ vars.GH_REPO || github.repository }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           OPENAI_API_BASE: ${{ vars.OPENAI_API_BASE }}
           LLM_MODEL: ${{ vars.LLM_MODEL || 'claude-opus-4-6' }}
@@ -123,9 +136,5 @@ jobs:
           # for manual workflow_dispatch we override it here:
           PR_NUMBER: ${{ github.event.inputs.pr_number }}
           # Jira creds — kept here for forward-compat (Agent 5 will need these)
-          JIRA_URL: ${{ vars.JIRA_URL }}
-          JIRA_EMAIL: ${{ secrets.JIRA_EMAIL }}
-          JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
-          JIRA_PROJECT_KEY: ${{ vars.JIRA_PROJECT_KEY }}
         run: |
           python -m agents.agent3_reviewer

@@ -50,6 +50,11 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
         with:
           ref: main          # the merge target; agent code lives here
+      - name: The framework (this repository, or the release a client project is pinned to)
+        uses: ./.github/actions/qa-framework
+        with:
+          repository: ${{ vars.QA_FRAMEWORK_REPO }}
+          token: ${{ secrets.QA_FRAMEWORK_TOKEN }}
 
       - name: Select the project (scripts/qa_project.py)
         # The merged pull request's project (examples/<app> or the root), so
@@ -75,20 +80,24 @@ jobs:
       - name: Install Python dependencies
         run: |
           python -m pip install --upgrade pip
-          if [ -f requirements.lock ]; then
-            pip install --require-hashes -r requirements.lock
+          if [ -f "$QA_FRAMEWORK_ROOT/requirements.lock" ]; then
+            pip install --require-hashes -r "$QA_FRAMEWORK_ROOT/requirements.lock"
           else  # a checkout of a commit older than the lock (SECURITY.md)
-            pip install -r requirements.txt
+            pip install -r "$QA_FRAMEWORK_ROOT/requirements.txt"
           fi
+
+      - name: The tracker's settings (the ones its adapter declares)
+        # Every later step of the job has them; none here runs a pull request's code.
+        if: ${{ !cancelled() }}
+        uses: ./.github/actions/tracker-settings
+        with:
+          secrets: ${{ toJSON(secrets) }}
+          vars: ${{ toJSON(vars) }}
 
       - name: Move story to Done
         id: done
         working-directory: ${{ env.QA_DIR || '.' }}
         env:
-          JIRA_URL: ${{ vars.JIRA_URL }}
-          JIRA_EMAIL: ${{ secrets.JIRA_EMAIL }}
-          JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
-          JIRA_PROJECT_KEY: ${{ vars.JIRA_PROJECT_KEY }}
           # A branch name is chosen by whoever pushed it and may hold shell
           # syntax: it reaches the script as a variable, never pasted into it.
           BRANCH: ${{ github.event.pull_request.head.ref || inputs.branch }}
@@ -117,10 +126,6 @@ jobs:
         if: ${{ steps.done.outputs.story_code != 'false' }}
         working-directory: ${{ env.QA_DIR || '.' }}
         env:
-          JIRA_URL: ${{ vars.JIRA_URL }}
-          JIRA_EMAIL: ${{ secrets.JIRA_EMAIL }}
-          JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
-          JIRA_PROJECT_KEY: ${{ vars.JIRA_PROJECT_KEY }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           OPENAI_API_BASE: ${{ vars.OPENAI_API_BASE }}
           LLM_MODEL: ${{ vars.LLM_MODEL || 'claude-opus-4-6' }}
@@ -130,7 +135,7 @@ jobs:
           LLM_PRICE_INPUT_PER_1M: ${{ vars.LLM_PRICE_INPUT_PER_1M }}
           LLM_PRICE_OUTPUT_PER_1M: ${{ vars.LLM_PRICE_OUTPUT_PER_1M }}
           GITHUB_TOKEN: ${{ steps.identity.outputs.token }}
-          GITHUB_REPO: ${{ vars.GH_REPO }}
+          GITHUB_REPO: ${{ vars.GH_REPO || github.repository }}
           BRANCH: ${{ github.event.pull_request.head.ref || inputs.branch }}
           DRY_RUN: ${{ inputs.dry_run }}
         run: |
@@ -145,10 +150,6 @@ jobs:
         if: github.event_name == 'pull_request'
         working-directory: ${{ env.QA_DIR || '.' }}
         env:
-          JIRA_URL: ${{ vars.JIRA_URL }}
-          JIRA_EMAIL: ${{ secrets.JIRA_EMAIL }}
-          JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
-          JIRA_PROJECT_KEY: ${{ vars.JIRA_PROJECT_KEY }}
           # The built-in token: `actions: write` above lets it start a
           # workflow (workflow_dispatch runs even when this token starts it).
           GITHUB_TOKEN: ${{ github.token }}
