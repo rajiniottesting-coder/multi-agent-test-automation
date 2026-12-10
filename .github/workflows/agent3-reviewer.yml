@@ -17,7 +17,7 @@
 #
 # REQUIRED REPO SECRETS (set under Settings -> Secrets and variables -> Actions):
 #   - OPENAI_API_KEY    : LLM API key / bearer token
-#   - GH_REPO           : repo full name, e.g. "rajiniottesting-coder/multi-agent-test-automation"
+#   - GH_REPO           : repo full name, "<owner>/<name>" (optional: the run's repository)
 #                         NOTE: NOT named GITHUB_REPO because GitHub reserves the
 #                         GITHUB_* prefix for itself and won't let you create such secrets.
 #                         We map it to env var GITHUB_REPO inside the runner.
