@@ -362,6 +362,19 @@
         "apis_list_for_practice_heading": "text=\"APIs List for practice\"",
         "feedback_us_link": "a[href='#feedback']"
       }
+    },
+    "category_products": {
+      "url": "/category_products/{category_products_id}",
+      "components": [
+        "Products"
+      ],
+      "elements": {
+        "add_cart_link": "a[href='javascript:void();']",
+        "men_link": "a[href='#Men']",
+        "view_product_link": "a[href^='/product_details/']",
+        "women_dress_products_heading": "h2:has-text(\"Women - Dress Products\")"
+      },
+      "url_sample": "/category_products/1"
     }
   },
   "_starting_state": {
