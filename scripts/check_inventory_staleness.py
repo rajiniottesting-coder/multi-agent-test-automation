@@ -354,11 +354,15 @@ def main() -> int:
             new_by_page[name] = found["elements"]
             if args.headings:
                 texts = page_headings(page)
-                wanted = [sel for sel in map(introspect.heading_selector, texts) if sel]
+                wanted = [sel for t in texts for sel in introspect.heading_selectors(t)]
                 heading_counts, _ids = count_on_page(page, wanted, test_attrs)
+                # A heading another page's key already names (a side panel
+                # shown on both) is that page's, not this page's identity
+                # (10 Dec 2026: "Brands" and "Category" were proposed again).
                 new_by_page[name].update(introspect.heading_elements(
                     texts, heading_counts,
-                    set(selectors.values()) | set(always_selectors), set(found["elements"])))
+                    set(selectors.values()) | set(always_selectors) | set(shared),
+                    set(found["elements"])))
             if (found["multi_match"] or found["conditional"] or found["unstable"]
                     or found["shared"] or found["transient"]):
                 new_declared[name] = {k: found[k] for k in

@@ -338,6 +338,9 @@ live_browser:
   explore_max_pages: 15              # inventory pages whose links are read
   explore_max_links: 40              # candidate links shown to the model
   explore_max_elements: 30           # elements a proposed page gets
+  explore_family_min: 3              # this many links under one parent path
+                                     # (/brands/a, /brands/b, ...) are ONE page template:
+                                     # proposed as /brands/{brands_id}, read at the chosen one
   explore_never_visit: ["logout", "log_out", "signout", "sign_out", "delete", "remove",
                         "unsubscribe", "deactivate", "close_account"]
   # PW2: a test failing on main because a selector matches nothing -> the element

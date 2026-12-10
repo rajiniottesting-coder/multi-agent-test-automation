@@ -41,8 +41,11 @@ from core.app_context import PROJECT_ROOT, AppContext
 logger = logging.getLogger("explore_missing_pages")
 
 AGENT_NAME = "Agent 2 (Coder, page exploration)"
+# The link's text CONTENT, not innerText: innerText is the letter case CSS shows
+# (`POLO` for a link written `Polo`), and a name is taken from these words.
 _LINKS_JS = ("els => els.map(e => ({href: e.getAttribute('href') || '', "
-             "text: (e.innerText || e.getAttribute('aria-label') || e.title || '').trim()}))")
+             "text: ((e.textContent || '').replace(/\\s+/g, ' ').trim() "
+             "|| e.getAttribute('aria-label') || e.title || '').trim()}))")
 
 
 def collect_links(inventory: dict, base_url: str, max_pages: int) -> tuple:
@@ -199,13 +202,24 @@ def explore(req: dict, *, tracker, host, inventory: dict, original: str, ctx, s:
             return {"story": story_id, "status": "no_fit", "why": why}
         how = f"{why} (chosen among {len(candidates)} link(s) by one model call)"
     story = tracker.get_story(story_id) or {}
-    name = pe.page_name(wanted, path, inventory)
+    # One of several pages built from one template (/x/a, /x/b ...): proposed
+    # as the template, read at the chosen one (pe.family_of).
+    family = pe.family_of(path, candidates, int(s.get("explore_family_min") or 3))
+    name = pe.page_name(wanted, path, inventory, family)
     # Named as the inventory's other pages are: the story's Components, else
-    # the words of the link that opened the page (pe.components_for).
-    texts = next((c["texts"] for c in candidates if c["path"] == path), [])
+    # the words of the link that opened the page (pe.components_for) - not for
+    # a template, whose link names one record: its page name in words.
+    texts = ([] if family else
+             next((c["texts"] for c in candidates if c["path"] == path), []))
     components = pe.components_for(story.get("components"), texts, name, inventory, PROJECT_ROOT)
     component_notes = pe.component_notices_for(story.get("components"), inventory, PROJECT_ROOT)
-    stub, refused = pe.with_page(inventory, name, path, components)
+    url = family["url"] if family else path
+    if family:
+        how += (f". `{path}` is one of {family['members']} linked pages built from one "
+                f"template ({', '.join(f'`{m}`' for m in family['examples'])} ...), so the "
+                f"page is `{url}`, read at `{path}` (`url_sample`); if they are different "
+                "pages, close this and add the one you need by hand")
+    stub, refused = pe.with_page(inventory, name, url, components, sample=path)
     if refused:
         _comment(tracker, story_id, pe.not_found_comment(f"`{path}` cannot be added: {refused}"),
                  dry_run)
@@ -227,27 +241,29 @@ def explore(req: dict, *, tracker, host, inventory: dict, original: str, ctx, s:
             f"`{path}` was read, but no element on it has a durable selector"), dry_run)
         return {"story": story_id, "status": "empty"}
     new = pe.proposed(inventory, upd.inventory, name)
-    body = pe.render_body(story_id, name, path, how, upd, inventory_path=ctx.inventory_file,
+    body = pe.render_body(story_id, name, url, how, upd, inventory_path=ctx.inventory_file,
                           not_visited=not_visited, template=template, components=components,
                           component_notes=component_notes)
+    page_url = url
     if dry_run:
-        print(f"\n--dry-run: page {name} ({path}), {len(upd.added)} element(s). The pull "
+        print(f"\n--dry-run: page {name} ({page_url}), {len(upd.added)} element(s). The pull "
               f"request body would be:\n\n{body}\n")
-        return {"story": story_id, "status": "dry_run", "page": name, "path": path,
+        return {"story": story_id, "status": "dry_run", "page": name, "path": page_url,
                 "added": len(upd.added)}
     branch = _unused_branch(host, f"{s['explore_branch_prefix']}{name.replace('_', '-')}")
     host.create_branch(branch, "main")
     try:
         host.create_or_update_file(ctx.inventory_file, iu.dump_like(original, new),
                                    f"chore(inventory): add page {name}, explored live", branch)
-        url = host.open_pull_request(f"chore(inventory): add page {name}, explored live",
-                                     body, branch, "main")
+        pr_url = host.open_pull_request(f"chore(inventory): add page {name}, explored live",
+                                        body, branch, "main")
     except Exception:
         host.delete_branch(branch)        # never leave a half-written branch
         raise
-    _comment(tracker, story_id, pe.story_comment(story_id, name, path, url, len(upd.added)),
-             dry_run)
-    return {"story": story_id, "status": "proposed", "page": name, "path": path, "pr": url}
+    _comment(tracker, story_id, pe.story_comment(story_id, name, page_url, pr_url,
+                                                 len(upd.added)), dry_run)
+    return {"story": story_id, "status": "proposed", "page": name, "path": page_url,
+            "pr": pr_url}
 
 
 def _cfg() -> dict:
