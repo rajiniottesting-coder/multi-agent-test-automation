@@ -747,6 +747,30 @@ class TestLiveReviewLoop:
         assert [r["context"] for r in out] == ["proposed"]
         assert "context-update-retry" not in fake.issues["SBX-5"]["labels"]
 
+    def test_a_context_retry_keeps_the_story_s_attempt(self, world, monkeypatch):
+        """The retry's model calls join the attempt in progress: no reset, even
+        when Agent 1 has drafted since (10 Dec 2026, a retry recorded
+        'change story analysed again' after Agent 1's draft)."""
+        fake, jira, root, _g = world
+        s = _settings(enabled=True, shadow_mode=False,
+                      context_update={"enabled": True, "branch_prefix": "context-update/"})
+        import core.context_update as cu
+        import core.llm_client as lc
+        import core.usage_ledger as ul
+        monkeypatch.setattr(cu, "propose_for_story",
+                            lambda *a, **k: {"context": "proposed", "url": "u"})
+        monkeypatch.setattr(lc, "log_usage_summary", lambda *a, **k: {"llm_calls": 2})
+        monkeypatch.setattr(ul, "has_usage", lambda *a, **k: True)       # Agent 1 drafted
+        resets, posted = [], []
+        monkeypatch.setattr(ul, "post_reset_to_story", lambda *a, **k: resets.append(a))
+        monkeypatch.setattr(ul, "post_usage_to_story", lambda *a, **k: posted.append(a))
+        fake.issues["SBX-5"]["labels"].append("context-update-retry")
+        out = a0.retry_context_updates(jira, MagicMock(), MagicMock(), s, root)
+        assert [r["context"] for r in out] == ["proposed"]
+        assert resets == [] and len(posted) == 1                   # recorded, same attempt
+        a0._post_usage(jira, "SBX-5")                                # a new analysis still resets
+        assert len(resets) == 1
+
     def test_live_loop_review_handover_reconcile_outcome(self, world, tmp_path):
         fake, jira, root, g = world
         # The context-update pull request has its own tests
