@@ -1,0 +1,110 @@
+# Where the framework's code is for this job (the client-repository pipeline).
+#
+# Every agent workflow runs in two kinds of repository:
+#   - the framework's own: its code is the checkout itself;
+#   - a client project made from templates/client/: its workflows and these
+#     actions are copies (scripts/client_sync.py, hash-checked), and the code
+#     is the framework release named in its `.framework-version`, checked out
+#     here into .qa-framework/ (ignored by git).
+# A client is recognised by `.framework-version` at the checkout's root - the
+# framework repository has none.
+#
+# Exports, for the job's later steps:
+#   QA_FRAMEWORK_ROOT   the framework's code (absolute); workflows call its
+#                       files as "$QA_FRAMEWORK_ROOT/scripts/..."
+#   QA_FRAMEWORK_SELF   true in the framework's own repository (its unit
+#                       tests and other framework-only steps run there only)
+# and for a client also QA_PROJECT_ROOT (the project's checkout) and PYTHONPATH (the
+# framework), so `python -m agents...` and `python -m scripts...` run the
+# release's code against the client's project, as templates/client/README.md
+# sets up by hand.
+#
+# Call it right after the job's LAST checkout of the workspace (a later
+# checkout cleans the workspace, .qa-framework/ with it) and before
+# setup-python, whose pip cache then finds the release's requirements files.
+name: QA framework
+description: Finds the framework's code - this repository, or the release a client project is pinned to.
+inputs:
+  repository:
+    description: The framework's repository (owner/name) - a client's QA_FRAMEWORK_REPO variable
+    required: false
+    default: ""
+  token:
+    description: A token that can read it (a client's QA_FRAMEWORK_TOKEN secret; private repositories)
+    required: false
+    default: ""
+  project:
+    description: The checkout holding the project, relative to the workspace (a job that checks out into a folder)
+    required: false
+    default: "."
+outputs:
+  root:
+    description: The framework's code (absolute path)
+    value: ${{ steps.where.outputs.root }}
+  version:
+    description: The release a client is pinned to ("" in the framework's repository)
+    value: ${{ steps.where.outputs.version }}
+runs:
+  using: composite
+  steps:
+    - id: where
+      shell: bash
+      env:
+        PROJECT: ${{ inputs.project }}
+      run: |
+        CHECKOUT=$(cd "$GITHUB_WORKSPACE/$PROJECT" && pwd)
+        echo "project=$CHECKOUT" >> "$GITHUB_OUTPUT"
+        if [ ! -f "$CHECKOUT/.framework-version" ]; then
+          echo "The framework's own repository: its code is the checkout."
+          {
+            echo "QA_FRAMEWORK_ROOT=$CHECKOUT"
+            echo "QA_FRAMEWORK_SELF=true"
+          } >> "$GITHUB_ENV"
+          {
+            echo "root=$CHECKOUT"
+            echo "version="
+            echo "ref="
+          } >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+        read -r VERSION REF < <(python3 -c "import json,sys; d=json.load(open(sys.argv[1])); print(d.get('framework_version') or '-', d.get('framework_ref') or '-')" "$CHECKOUT/.framework-version")
+        if [ "$VERSION" = "-" ]; then
+          echo "::error title=No framework version::.framework-version names no framework_version - run python -m scripts.client_sync."
+          exit 1
+        fi
+        # The release's tag; `framework_ref` (a commit or tag) tries the
+        # framework before a release is tagged - its own line in the record.
+        if [ "$REF" = "-" ]; then REF="v$VERSION"; fi
+        echo "A client project pinned to framework $VERSION (checks out $REF)."
+        {
+          echo "root=$GITHUB_WORKSPACE/.qa-framework"
+          echo "version=$VERSION"
+          echo "ref=$REF"
+        } >> "$GITHUB_OUTPUT"
+
+    - name: Check out the framework release
+      if: steps.where.outputs.version != ''
+      uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      with:
+        repository: ${{ inputs.repository }}
+        ref: ${{ steps.where.outputs.ref }}
+        token: ${{ inputs.token || github.token }}
+        path: .qa-framework
+
+    - name: Point the job at it
+      if: steps.where.outputs.version != ''
+      shell: bash
+      env:
+        FRAMEWORK: ${{ steps.where.outputs.root }}
+        CHECKOUT: ${{ steps.where.outputs.project }}
+      run: |
+        if [ ! -f "$FRAMEWORK/core/ci_env.py" ]; then
+          echo "::error title=The framework release was not checked out::Set the repository variable QA_FRAMEWORK_REPO (owner/name) and, for a private repository, the secret QA_FRAMEWORK_TOKEN."
+          exit 1
+        fi
+        {
+          echo "QA_FRAMEWORK_ROOT=$FRAMEWORK"
+          echo "QA_FRAMEWORK_SELF=false"
+          echo "QA_PROJECT_ROOT=$CHECKOUT"
+          echo "PYTHONPATH=$FRAMEWORK${PYTHONPATH:+:$PYTHONPATH}"
+        } >> "$GITHUB_ENV"

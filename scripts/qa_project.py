@@ -25,6 +25,7 @@ installed.
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import sys
 from pathlib import Path
@@ -88,8 +89,12 @@ def environment(folder: str, workspace: Path) -> dict:
     """The variables a run for `folder` sets ("" -> the root: QA_DIR only)."""
     if not folder:
         return {"QA_DIR": "."}
+    # The framework's code: the workspace in the framework's repository, the
+    # pinned release (QA_FRAMEWORK_ROOT, .github/actions/qa-framework) in a
+    # client's.
+    framework = (os.environ.get("QA_FRAMEWORK_ROOT") or "").strip() or str(workspace)
     return {"QA_DIR": folder, "QA_PROJECT_PATH": folder,
-            "QA_PROJECT_ROOT": str(workspace / folder), "PYTHONPATH": str(workspace)}
+            "QA_PROJECT_ROOT": str(workspace / folder), "PYTHONPATH": framework}
 
 
 def link_reports(folder: str, workspace: Path) -> None:

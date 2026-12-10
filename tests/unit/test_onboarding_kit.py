@@ -711,6 +711,84 @@ def test_every_setting_the_workflows_read_is_judged_by_name_and_tab():
     assert unlisted.status == onboarding.WARN and "HTTP 403" in unlisted.detail
 
 
+def test_only_the_applications_login_secrets_are_handed_on(monkeypatch, tmp_path, capsys):
+    from scripts import app_secrets
+    secrets = {"APP_USER_REGISTERED": "u", "APP_USER_ADMIN_W2": "a", "APP_PASSWORD": "p",
+               "APP_PASSWORD_ADMIN_STAGING": "q", "APP_USERX": "no", "APP_USER_": "no",
+               "JIRA_API_TOKEN": "no", "OPENAI_API_KEY": "no", "github_token": "no",
+               "APP_USER_EMPTY": ""}
+    assert sorted(app_secrets.app_credentials(secrets)) == [
+        "APP_PASSWORD", "APP_PASSWORD_ADMIN_STAGING", "APP_USER_ADMIN_W2", "APP_USER_REGISTERED"]
+    for k in ("GITHUB_ACTIONS", "GITHUB_ENV", "TF_BUILD", "GITLAB_CI", "JENKINS_URL",
+              "QA_ENV_FILE", "GITHUB_RUN_ID", "GITHUB_SHA", "GITHUB_OUTPUT",
+              "GITHUB_STEP_SUMMARY", "GITHUB_EVENT_PATH"):
+        monkeypatch.delenv(k, raising=False)
+    envfile = tmp_path / "env"
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    monkeypatch.setenv("GITHUB_ENV", str(envfile))
+    monkeypatch.setenv("APP_SECRETS_JSON", json.dumps(secrets))
+    assert app_secrets.main([]) == 0
+    assert set(envfile.read_text().splitlines()) == {
+        "APP_USER_REGISTERED=u", "APP_USER_ADMIN_W2=a", "APP_PASSWORD=p", "APP_PASSWORD_ADMIN_STAGING=q"}
+    out = capsys.readouterr().out
+    assert "=u" not in out and "=p" not in out                          # names only, never a value
+    envfile.write_text("")
+    assert app_secrets.main(["--names-only"]) == 0
+    assert envfile.read_text() == ("APP_SECRET_NAMES=APP_PASSWORD,APP_PASSWORD_ADMIN_STAGING,"
+                                   "APP_USER_ADMIN_W2,APP_USER_REGISTERED\n")
+    # no channel for the job's environment: the values never reach the log
+    monkeypatch.delenv("GITHUB_ENV")
+    assert app_secrets.main([]) == 1
+    out = capsys.readouterr().out
+    assert "APP_USER_REGISTERED" in out and "=u" not in out and "u\n" not in out
+    monkeypatch.setenv("APP_SECRETS_JSON", "[]")
+    assert app_secrets.main([]) == 1
+
+
+def test_a_project_folder_in_a_client_runs_the_releases_code(monkeypatch, tmp_path):
+    from scripts import qa_project
+    monkeypatch.delenv("QA_FRAMEWORK_ROOT", raising=False)
+    assert qa_project.environment("examples/x", tmp_path)["PYTHONPATH"] == str(tmp_path)
+    monkeypatch.setenv("QA_FRAMEWORK_ROOT", "/w/.qa-framework")
+    assert qa_project.environment("examples/x", tmp_path)["PYTHONPATH"] == "/w/.qa-framework"
+    assert qa_project.environment("", tmp_path) == {"QA_DIR": "."}
+
+
+def test_the_framework_action_finds_this_repository_or_a_clients_release(tmp_path):
+    """.github/actions/qa-framework: no .framework-version at the checkout's
+    root - the framework's own repository; one - a client project, whose
+    release (or `framework_ref`, tried before a release) is checked out."""
+    import os
+    import subprocess
+    import yaml
+    where = yaml.safe_load((REPO / ".github/actions/qa-framework/action.yml").read_text())["runs"]["steps"][0]["run"]
+
+    def run(record):
+        ws = tmp_path / f"ws{len(list(tmp_path.iterdir()))}"
+        (ws / "p").mkdir(parents=True)
+        if record is not None:
+            (ws / "p" / ".framework-version").write_text(json.dumps(record))
+        out, env = ws / "out", ws / "env"
+        out.touch()
+        env.touch()
+        r = subprocess.run(["bash", "-c", where], capture_output=True, text=True,
+                           env={**os.environ, "GITHUB_WORKSPACE": str(ws), "PROJECT": "p",
+                                "GITHUB_OUTPUT": str(out), "GITHUB_ENV": str(env)})
+        pairs = lambda f: dict(l.split("=", 1) for l in f.read_text().splitlines())  # noqa: E731
+        return r.returncode, pairs(out), pairs(env), ws
+
+    code, out, env, ws = run(None)
+    assert code == 0 and out["version"] == "" and out["root"] == str(ws / "p")
+    assert env == {"QA_FRAMEWORK_ROOT": str(ws / "p"), "QA_FRAMEWORK_SELF": "true"}
+    code, out, env, ws = run({"framework_version": "1.2.3"})
+    assert code == 0 and out["ref"] == "v1.2.3" and out["root"] == str(ws / ".qa-framework")
+    assert env == {}                        # set once the release is checked out
+    code, out, _, _ = run({"framework_version": "1.2.3", "framework_ref": "abc123"})
+    assert code == 0 and out["ref"] == "abc123"
+    code, _, _, _ = run({"files": {}})
+    assert code != 0
+
+
 def test_the_required_settings_are_the_agents_own_as_the_workflows_fill_them():
     refs, env = setup_script.workflow_references(_ROOT / ".github" / "workflows")
     required = setup_script.required_settings(env)
