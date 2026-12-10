@@ -833,6 +833,25 @@ def test_the_image_names_no_application_of_this_repository():
     assert release.neutrality_problems(release.ROOT, ids, files) == []
 
 
+def test_a_login_role_is_found_however_the_features_word_the_sign_in(tmp_path):
+    """The roles come from the login variables a project's own files name, not
+    only from features worded "I log in as a "<role>" user"."""
+    from scripts import release
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "config.yaml").write_text(
+        "app_under_test:\n  name: Shop\n  base_url: https://shop.example.test\n", encoding="utf-8")
+    (tmp_path / "tests" / "step_defs").mkdir(parents=True)
+    (tmp_path / "tests" / "step_defs" / "test_admin.py").write_text(
+        'ROLE_VARS = ("APP_USER_ADMIN_W1", "APP_USER_<ROLE>")\n', encoding="utf-8")
+    (tmp_path / "features").mkdir()
+    (tmp_path / "features" / "admin.feature").write_text(
+        "Feature: a\n  # JIRA: SHOP-12 (hash: 0)\n  Scenario: b\n    Given I am logged in as the admin\n",
+        encoding="utf-8")
+    ids = release.app_identifiers(tmp_path)
+    assert {"Shop", "shop.example.test", "SHOP-", "APP_USER_ADMIN"} <= set(ids)
+    assert not any("ROLE" in i for i in ids)
+
+
 def test_dockerignore_patterns_read_as_docker_reads_them():
     """`*` stops at a slash and `**` crosses folders, as in Docker - fnmatch's
     `*` crosses slashes, so `!docs/*.md` would have kept docs/a/b.md too."""
