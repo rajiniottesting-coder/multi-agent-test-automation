@@ -321,7 +321,7 @@ def explore_elements(req: dict, *, tracker, host, inventory: dict, original: str
     for page in sorted(needs)[:3]:
         drift, problem = read_page(inventory, page)
         if drift is None:
-            problems.append(f"`{page}` {problem}")
+            problems.append(f"`{page}`: {problem}")      # "`orders`: it did not load (...)"
             continue
         drift, template = pe.template_content(drift, page, inventory)
         upd = iu.build_update(drift, inventory, used,
