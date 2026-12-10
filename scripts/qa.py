@@ -43,6 +43,33 @@ COMMANDS = {
     "select-tests": ("scripts.select_tests", "The tests a pull request's changes need"),
     "agent4-step": ("scripts.agent4_steps", "Agent 4's pipeline steps: test-run, push-changes, pr-changes, "
                                             "safety, select, wait, run, retry, allure-history, allure"),
+    # Agent 4's run, after the browser: the report, the verdict and the triage
+    "collapse-reruns": ("scripts.collapse_junit_reruns", "Agent 4: keep each re-run test's final attempt"),
+    "app-probe": ("scripts.app_probe", "Agent 4: is the application up (gates the retry)"),
+    "finalise": ("scripts.finalise_junit", "Agent 4: mark the run's flaky and unavailable tests; the verdict"),
+    "run-summary": ("scripts.run_summary", "Agent 4: the run's summary"),
+    "heal-selectors": ("scripts.heal_selectors", "Agent 4: propose a fix for a selector that changed"),
+    "triage": ("scripts.triage_failures", "Agent 4: defects for failures on main"),
+    "raise-defects": ("scripts.raise_pr_defects", "Defects for a pull request labelled raise-defect"),
+    # Agent 0's reconciler and proposals, Agent 2's exploration
+    "reconcile": ("scripts.impact_reconcile", "Agent 0: settle stories labelled impact-applied"),
+    "propose-inventory": ("scripts.propose_inventory_update", "Agent 0: the inventory update a drift needs, as a pull request"),
+    "explore": ("scripts.explore_missing_pages", "Agent 2: explore the pages refused stories need"),
+    # the state flows after a merge
+    "propose-notes": ("scripts.propose_context_addition", "Story Done: the notes a merged story adds, as a pull request"),
+    "resume-explored": ("scripts.resume_explored_story", "Story Done: resume a story whose pages were explored"),
+    "sweep": ("scripts.sweep_stalled_prs", "Re-run a stalled pull request's review or test run"),
+    "watch-tracker": ("scripts.watch_tracker", "Health: stories stuck in a state"),
+    "deployment-signal": ("scripts.deployment_signal", "Tell the tracker a story was deployed"),
+    # the inventory checks and the reports
+    "verify-locators": ("scripts.verify_locators", "Check every inventory selector on the live application"),
+    "inventory-report": ("scripts.inventory_health_report", "The inventory health report and its alert"),
+    "record-results": ("scripts.record_results", "Reports: record a run's results in the store"),
+    "build-site": ("scripts.build_site", "Reports: build the reports site"),
+    # housekeeping (throw-away issues, the agents' writes, old artifacts)
+    "delete-issues": ("scripts.delete_issues", "Delete closed throw-away issues (test-data only)"),
+    "revert-writes": ("scripts.revert_issue_writes", "Undo the agents' writes on an issue"),
+    "cleanup-artifacts": ("scripts.cleanup_artifacts", "Delete old CI run artifacts"),
 }
 
 

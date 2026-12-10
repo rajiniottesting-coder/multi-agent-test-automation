@@ -1,8 +1,16 @@
 # What the container image leaves out: this repository's own application
-# project, its CI, the framework's own tests and local clutter - the same list
+# project, its own release/image/security workflows, the framework's own tests
+# and local clutter (the client pipeline - the agent workflows - is kept) - the same list
 # as the release archive (.gitattributes export-ignore, scripts/release.py).
 .git
-.github
+.github/CODEOWNERS
+.github/ISSUE_TEMPLATE
+.github/dependabot.yml
+.github/workflows/container.yml
+.github/workflows/prompt_regression.yml
+.github/workflows/release.yml
+.github/workflows/security.yml
+.env.example
 .env
 **/__pycache__
 **/*.pyc
