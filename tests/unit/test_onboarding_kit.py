@@ -1168,3 +1168,23 @@ def test_every_link_in_the_guides_resolves(guide):
             if anchor not in {slug(h) for h in headings}:
                 broken.append(target)
     assert not broken, f"{guide}: links that lead nowhere: {broken}"
+
+
+# Fixtures the project's own step definitions request (the gate's check, on
+# the files already there): a reference copied without the page object it
+# uses failed every browser run that reached it with `fixture ... not found`.
+def test_a_step_definition_asking_for_a_missing_page_object_fails(synthetic_app):
+    _w(synthetic_app, "tests/step_defs/conftest.py", '''
+        import pytest
+        @pytest.fixture
+        def credentials():
+            return ("user", "secret")
+    ''')
+    ok = onboarding.fixture_checks(synthetic_app)
+    assert [c.status for c in ok] == [onboarding.OK]
+    (synthetic_app / "pages" / "widget_page.py").unlink()
+    checks = onboarding.fixture_checks(synthetic_app)
+    assert [c.status for c in checks] == [onboarding.FAIL]
+    assert "widget_page" in checks[0].detail
+    assert "fixtures" in {c.name for c in onboarding.run_checks(
+        synthetic_app, inventory_file="qa/inventory.json")}
