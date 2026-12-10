@@ -268,10 +268,20 @@ def page(browser, config, request) -> Page:
             except Exception:
                 pass
             # Trace zip
+            trace = evidence_dir / f"{safe_name}.trace.zip"
             try:
-                context.tracing.stop(path=str(evidence_dir / f"{safe_name}.trace.zip"))
+                context.tracing.stop(path=str(trace))
             except Exception:
                 pass
+            # The trace records what was typed - a login form's password - and
+            # it is uploaded as a run artifact: the credentials go before anyone
+            # can download it (core.redaction.scrub_file). A trace that cannot
+            # be cleaned is not kept.
+            try:
+                from core.redaction import scrub_file
+                scrub_file(trace)
+            except Exception:
+                trace.unlink(missing_ok=True)
         else:
             # Passing test — discard the trace (don't write a zip)
             try:
