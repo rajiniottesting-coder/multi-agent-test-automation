@@ -52,6 +52,15 @@ project must do, or "Nothing to change".
   `QA_FRAMEWORK_TOKEN` in a client repository only.
 
 ### Changed
+- Agent 4's pipeline steps are commands any CI runs (`python -m scripts.qa
+  agent4-step <step>`, `scripts/agent4_steps.py`): reading test_run, whether a
+  push or a pull request needs the browser tests, the safety check, the
+  selection, the turn on the live application (the host's `pipeline_runs`,
+  the `pipelines` setting's file instead of a fixed name), the run, the retry
+  and the Allure report were ~180 lines of shell in `agent4_runner.yml`; the
+  workflow now runs one command per step, and `templates/ci/gitlab-ci.yml`
+  shows Agent 4's merge-request run with the same commands. `core.ci_env`
+  knows the commit before a push (`before_sha`).
 - The workflows name no tracker: each job hands the agents the variables the
   configured tracker adapter declares (`required_env`, and the new
   `optional_env` - Jira's `JIRA_BOARD_ID`), from the secrets else the
