@@ -60,6 +60,11 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
         with:
           persist-credentials: false
+      - name: The framework (this repository, or the release a client project is pinned to)
+        uses: ./.github/actions/qa-framework
+        with:
+          repository: ${{ vars.QA_FRAMEWORK_REPO }}
+          token: ${{ secrets.QA_FRAMEWORK_TOKEN }}
 
       - name: Set up Python 3.13
         uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5
@@ -70,7 +75,15 @@ jobs:
       - name: Install Python dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install --require-hashes -r requirements.lock
+          pip install --require-hashes -r "$QA_FRAMEWORK_ROOT/requirements.lock"
+
+      - name: The tracker's settings (the ones its adapter declares)
+        # Every later step of the job has them; none here runs a pull request's code.
+        if: ${{ !cancelled() }}
+        uses: ./.github/actions/tracker-settings
+        with:
+          secrets: ${{ toJSON(secrets) }}
+          vars: ${{ toJSON(vars) }}
 
       - name: Revert
         shell: bash            # -o pipefail: an item not done fails the run through tee
@@ -80,10 +93,6 @@ jobs:
           DELETE_PROPERTIES: ${{ inputs.delete_properties }}
           SET_PROPERTIES: ${{ inputs.set_properties }}
           CONFIRM: ${{ inputs.confirm }}
-          JIRA_URL: ${{ vars.JIRA_URL }}
-          JIRA_EMAIL: ${{ secrets.JIRA_EMAIL }}
-          JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
-          JIRA_PROJECT_KEY: ${{ vars.JIRA_PROJECT_KEY }}
         run: |
           python -m scripts.revert_issue_writes --issue "$ISSUE" --comments "$COMMENTS" \
             --delete-properties "$DELETE_PROPERTIES" --set-properties "$SET_PROPERTIES" \

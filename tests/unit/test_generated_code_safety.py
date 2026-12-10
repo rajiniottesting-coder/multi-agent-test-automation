@@ -344,7 +344,13 @@ def test_agent4_checks_before_any_step_that_has_the_login():
     assert "scripts.check_code_safety --all" in check["run"]      # files not listable
     assert "pull_request" in check["if"]
     assert "APP_PASSWORD" not in str(check.get("env", {}))
-    with_login = [i for i, s in enumerate(steps) if "secrets.APP_PASSWORD" in str(s.get("env", {}))]
+    # The login reaches the job through the app-secrets action (every
+    # APP_USER_* / APP_PASSWORD* secret, scripts/app_secrets.py), and from
+    # that step on every later step has it - so the hand-over itself must come
+    # after the check and only when it passed.
+    with_login = [i for i, s in enumerate(steps)
+                  if "secrets.APP_" in str(s.get("env", {}))
+                  or str(s.get("uses", "")).endswith("/actions/app-secrets")]
     assert with_login and all(i > at for i in with_login)
     for i in with_login:
         assert ("(github.event_name != 'pull_request' || steps.safety.outcome == 'success')"
@@ -470,3 +476,18 @@ def test_the_prompt_says_test_code_drives_the_application_and_nothing_else():
     for word in ("os.environ", "subprocess", "evaluate", "fixtures", "page-object"):
         assert word in section
     assert re.search(r"renamed or\s+not", section)
+
+
+def test_no_workflow_lists_the_applications_login_roles():
+    """The roles a test signs in as are the application's (APP_USER_<ROLE>):
+    a framework workflow names none - the app-secrets action hands on every
+    secret so named - so a client project's synced copy of the workflows needs
+    no edit for its own roles (the golden rule: no application-specific
+    information in framework files)."""
+    import re
+    named = []
+    for wf in sorted((ROOT / ".github" / "workflows").glob("*.yml")):
+        for n, line in enumerate(wf.read_text(encoding="utf-8").splitlines(), 1):
+            if re.search(r"secrets\.APP_(USER|PASSWORD)", line):
+                named.append(f"{wf.name}:{n}")
+    assert not named, f"use .github/actions/app-secrets instead: {named}"

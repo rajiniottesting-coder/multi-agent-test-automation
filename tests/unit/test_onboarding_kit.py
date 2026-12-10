@@ -634,20 +634,118 @@ def test_every_qa_command_runs_the_module_its_workflow_runs(tmp_path, capsys):
     assert qa.main(["sync", "--root", str(REPO), "--check"]) == 0
 
 
-def test_a_client_repository_runs_its_tests_as_test_run_says():
-    """P1-11, P1-12 for a project in its own repository (audit, 9 Dec 2026):
-    qa-tests.yml installed Chromium only and ran one worker, whatever
-    config.yaml's test_run said."""
+# The release-only workflows: what a client repository does NOT run.
+FRAMEWORK_ONLY_WORKFLOWS = {"container", "prompt_regression", "release", "security"}
+
+
+def test_a_client_repository_runs_the_frameworks_own_pipeline(tmp_path):
+    """A project in its own repository runs the SAME workflows the framework
+    runs - Agents 0 to 5, the hand-off, the sweeper, the health checks - copied
+    by client_sync and hash-checked, not a reduced template of its own (10 Dec
+    2026: the template ran the browser tests and Agents 1-3 only, L64)."""
+    from scripts import client_sync as cs
+    every = {p.stem for p in (REPO / ".github" / "workflows").glob("*.yml")}
+    files = cs.pipeline_files()
+    workflows = {Path(f).stem for f in files if f.startswith(".github/workflows/")}
+    assert workflows == every - FRAMEWORK_ONLY_WORKFLOWS, \
+        "a new workflow: add it to pipelines.client_files (core/ops_settings.py) or the framework-only set"
+    used = {m for f in files if f.startswith(".github/workflows/")
+            for m in re.findall(r"uses: \./(?:base/)?(\.github/actions/[\w-]+)", (REPO / f).read_text())}
+    assert {f"{u}/action.yml" for u in used} <= set(files), "an action a synced workflow uses"
+    assert not (REPO / "templates" / "client" / ".github").exists(), \
+        "the client's workflows come from client_sync, never a template copy"
+
+    client = tmp_path / "client"
+    (client / ".git").mkdir(parents=True)                       # a repository's root
+    (client / cs.RECORD).write_text('{"framework_ref": "0123abc"}')   # tried before a release
+    copied = cs.sync(client, REPO, "9.9.9")
+    assert set(files) <= set(copied)
+    record = json.loads((client / cs.RECORD).read_text())
+    assert record["pipeline"] is True and set(files) <= set(record["files"])
+    assert record["framework_ref"] == "0123abc"
+    assert cs.differences(client, REPO) == []
+    wf = client / ".github" / "workflows" / "agent4_runner.yml"
+    wf.write_text(wf.read_text() + "# edited\n")
+    assert cs.differences(client, REPO) == [".github/workflows/agent4_runner.yml"]
+
+    folder = tmp_path / "folder"                                # examples/<app>: no .git
+    folder.mkdir()
+    cs.sync(folder, REPO, "9.9.9")
+    assert not (folder / ".github").exists()
+    assert "pipeline" not in json.loads((folder / cs.RECORD).read_text())
+
+
+def test_every_synced_job_finds_the_framework_before_it_uses_it():
+    """In a client repository the framework's code is the pinned release in
+    .qa-framework/, not the checkout: every job of a synced workflow calls the
+    qa-framework action after its last checkout and before it sets up Python,
+    and calls the framework's files through $QA_FRAMEWORK_ROOT."""
     import yaml
-    wf = yaml.safe_load((REPO / "templates/client/.github/workflows/qa-tests.yml").read_text())
-    job = wf["jobs"]["test"]
-    steps = {st.get("name"): st for st in job["steps"]}
-    assert job["runs-on"] == "ubuntu-24.04" and job["env"]["QA_ENV"] == "${{ vars.QA_ENV }}"
-    assert "python -m core.test_run" in steps["Read how the tests run (test_run, environments)"]["run"]
-    install = steps["Install the browsers test_run lists"]["run"]
-    assert ".qa-framework/scripts/install_browser.sh" in install and "outputs.browsers" in install
-    assert "$PARALLEL" in steps["Browser tests"]["run"] and "WORKERS" in steps["Browser tests"]["env"]
-    assert "playwright install --with-deps chromium" not in str(job)
+    from scripts import client_sync as cs
+    bare = re.compile(r"(?<![\w/$\"{])(scripts/[\w.]+\.(py|sh)|core/[\w.]+\.py|"
+                      r"-r (base/)?requirements\.(lock|txt))")
+    for f in cs.pipeline_files():
+        if not f.startswith(".github/workflows/"):
+            continue
+        name = Path(f).stem
+        wf = yaml.safe_load((REPO / f).read_text())
+        for job_name, job in wf["jobs"].items():
+            steps = job.get("steps", [])
+            uses = [str(s.get("uses", "")) for s in steps]
+            checkouts = [i for i, u in enumerate(uses) if u.startswith("actions/checkout@")]
+            if not checkouts:
+                continue
+            where = [i for i, u in enumerate(uses) if u.endswith("/.github/actions/qa-framework")]
+            assert len(where) == 1, (name, job_name)
+            assert where[0] > checkouts[-1], (name, job_name, "after the last checkout")
+            python = [i for i, u in enumerate(uses) if u.startswith("actions/setup-python@")]
+            assert not python or where[0] < python[0], (name, job_name)
+            for i in python:                  # a client's lock files are the release's
+                dep = str((steps[i].get("with") or {}).get("cache-dependency-path") or "")
+                assert not dep or ".qa-framework/" in dep, (name, job_name, dep)
+            for s in steps:
+                for line in str(s.get("run", "")).splitlines():
+                    if line.strip().startswith("#"):
+                        continue
+                    assert not bare.search(line), (name, job_name, line)
+
+
+def test_every_local_action_is_used_from_a_checkout_the_job_has():
+    """A step's `uses: ./<folder>/.github/actions/<name>` resolves against the
+    job's own checkouts: Agent 0's pull-request job checks out into base/ and
+    head/, nothing at the workspace's root, so `./.github/actions/...` there
+    would not exist (Agent 3 on #656, 10 Dec 2026). Every action named exists."""
+    import yaml
+    wrong = []
+    for wf in sorted((REPO / ".github" / "workflows").glob("*.yml")):
+        for job_name, job in yaml.safe_load(wf.read_text())["jobs"].items():
+            steps = job.get("steps", [])
+            trees = {str((s.get("with") or {}).get("path") or ".").strip("./") or "."
+                     for s in steps if str(s.get("uses", "")).startswith("actions/checkout@")}
+            for s in steps:
+                uses = str(s.get("uses", ""))
+                if not uses.startswith("./"):
+                    continue
+                folder, _, action = uses[2:].partition(".github/actions/")
+                folder = folder.strip("/") or "."
+                if folder not in trees:
+                    wrong.append(f"{wf.name}:{job_name}: {uses} (checkouts: {sorted(trees)})")
+                if not (REPO / ".github" / "actions" / action / "action.yml").is_file():
+                    wrong.append(f"{wf.name}:{job_name}: {uses} names no action")
+    assert not wrong, wrong
+
+
+def test_the_unit_gate_and_the_copy_check_know_which_repository_they_run_in():
+    import yaml
+    steps = {s.get("name"): s for s in yaml.safe_load(
+        (REPO / ".github/workflows/agent4_runner.yml").read_text())["jobs"]["test"]["steps"]}
+    assert steps["Framework self-test (unit tests)"]["if"] == "env.QA_FRAMEWORK_SELF == 'true'"
+    check = steps["A client project's framework files match its release"]
+    assert check["if"] == "env.QA_FRAMEWORK_SELF == 'false'"
+    assert "scripts.client_sync" in check["run"] and "--check" in check["run"]
+    action = (REPO / ".github/actions/qa-framework/action.yml").read_text()
+    assert ".framework-version" in action and "path: .qa-framework" in action
+    assert "ref: ${{ steps.where.outputs.ref }}" in action
 
 
 def test_the_image_leaves_out_what_the_release_archive_leaves_out():
@@ -709,6 +807,28 @@ def test_every_setting_the_workflows_read_is_judged_by_name_and_tab():
                    "settings: vars.JIRA_BOARD_ID": onboarding.WARN}      # optional; GH_PAT: identity
     [unlisted] = setup_script.settings_checks(refs, env, None, "HTTP 403")
     assert unlisted.status == onboarding.WARN and "HTTP 403" in unlisted.detail
+
+
+def test_a_clients_release_settings_are_checked_only_in_a_client():
+    refs = {("vars", "QA_FRAMEWORK_REPO"): ["agent4_runner.yml"],
+            ("secrets", "QA_FRAMEWORK_TOKEN"): ["agent4_runner.yml"]}
+    none = {"secrets": [], "variables": []}
+    assert setup_script.settings_checks(refs, {}, none) == []            # the framework's own
+    got = {c.name: c.status for c in setup_script.settings_checks(refs, {}, none, client=True)}
+    assert got == {"settings: vars.QA_FRAMEWORK_REPO": onboarding.FAIL,  # the release is read from it
+                   "settings: secrets.QA_FRAMEWORK_TOKEN": onboarding.WARN}  # a public release needs none
+
+
+def test_the_login_secrets_are_found_by_their_names_not_a_role_list():
+    """No workflow names a login role (scripts/app_secrets.py), so the setup
+    check finds APP_USER_<ROLE> / APP_PASSWORD by name."""
+    ok = setup_script.login_check({"secrets": ["APP_USER_ADMIN", "APP_PASSWORD", "JIRA_API_TOKEN"]})
+    assert ok.status == onboarding.OK and ok.detail == "set: APP_PASSWORD, APP_USER_ADMIN"
+    assert setup_script.login_check({"secrets": ["APP_USER_ADMIN"]}).status == onboarding.FAIL
+    assert setup_script.login_check({"secrets": []}).status == onboarding.WARN
+    assert setup_script.login_check(None).status == onboarding.WARN
+    env = {"APP_SECRET_NAMES": "APP_PASSWORD_ADMIN,APP_USER_ADMIN"}  # pragma: allowlist secret
+    assert setup_script.login_check(None, env, from_environment=True).status == onboarding.OK
 
 
 def test_only_the_applications_login_secrets_are_handed_on(monkeypatch, tmp_path, capsys):
@@ -777,7 +897,8 @@ def test_the_trackers_settings_are_the_ones_its_adapter_declares(monkeypatch, tm
     monkeypatch.setenv("TRACKER_SECRETS_JSON", json.dumps({"OT_TOKEN": "t0k", "JIRA_API_TOKEN": "no"}))
     monkeypatch.setenv("TRACKER_VARS_JSON", json.dumps({"OT_BOARD": "7", "JIRA_URL": "no"}))
     assert ts.main([]) == 0
-    assert set(envfile.read_text().splitlines()) == {"OT_TOKEN=t0k", "OT_BOARD=7"}
+    assert set(envfile.read_text().splitlines()) == {"OT_TOKEN=t0k", "OT_BOARD=7",
+                                                     "TRACKER_ENV_NAMES=OT_BOARD,OT_TOKEN"}
     out = capsys.readouterr().out
     assert "t0k" not in out and "not set - OT_URL" in out
 
@@ -820,9 +941,26 @@ def test_the_framework_action_finds_this_repository_or_a_clients_release(tmp_pat
 def test_the_required_settings_are_the_agents_own_as_the_workflows_fill_them():
     refs, env = setup_script.workflow_references(_ROOT / ".github" / "workflows")
     required = setup_script.required_settings(env)
-    assert {("secrets", "JIRA_API_TOKEN"), ("vars", "JIRA_URL"), ("vars", "GH_REPO"),
-            ("secrets", "OPENAI_API_KEY")} <= required
+    assert {("vars", "GH_REPO"), ("secrets", "OPENAI_API_KEY")} <= required
     assert ("secrets", "GITHUB_TOKEN") not in refs
+    # No workflow names the tracker's settings: the tracker-settings step hands
+    # on the adapter's own names, and the setup check asks the adapter.
+    assert not [r for r in refs if r[1].startswith("JIRA_")]
+
+
+def test_the_setup_check_asks_the_tracker_adapter_for_its_settings(monkeypatch):
+    from integrations import tracker
+    present = {"secrets": ["JIRA_API_TOKEN", "JIRA_EMAIL"], "variables": ["JIRA_URL"]}
+    got = {c.name: c.status for c in setup_script.tracker_settings_check(present)}
+    assert got == {"settings: JIRA_URL": onboarding.OK, "settings: JIRA_EMAIL": onboarding.OK,
+                   "settings: JIRA_API_TOKEN": onboarding.OK,
+                   "settings: JIRA_PROJECT_KEY": onboarding.FAIL,
+                   "settings: JIRA_BOARD_ID": onboarding.WARN}
+    monkeypatch.setattr(tracker, "_REQUIRED_ENV", {**tracker._REQUIRED_ENV, "other": ["OT_TOKEN"]})
+    monkeypatch.setattr(tracker, "_configured_type", lambda: "other")
+    got = setup_script.tracker_settings_check(None, {"OT_TOKEN": "x"}, from_environment=True)
+    assert [(c.name, c.status) for c in got] == [("settings: OT_TOKEN", onboarding.OK)]
+    assert setup_script.tracker_settings_check(None)[0].status == onboarding.WARN
 
 
 @pytest.mark.parametrize("present, status", [
@@ -866,9 +1004,11 @@ def test_the_setup_workflow_passes_every_setting_the_workflows_read():
     text = (workflows / "setup.yml").read_text(encoding="utf-8")
     missing = [f"{k}.{n}" for k, n in refs if f"SET_{n}: ${{{{ {k}.{n} != '' }}}}" not in text]
     assert not missing, f"add to setup.yml's check step: {missing}"
+    sample = {("vars", "LLM_MODEL"): ["a.yml"], ("secrets", "OPENAI_API_KEY"): ["a.yml"]}
     present = setup_script.present_in_environment(
-        refs, {"SET_JIRA_URL": "true", "SET_JIRA_API_TOKEN": "false", "JIRA_EMAIL": "x"})
-    assert present == {"secrets": [], "variables": ["JIRA_URL"]}
+        sample, {"SET_LLM_MODEL": "true", "SET_OPENAI_API_KEY": "false", "OPENAI_API_KEY": "x"})  # pragma: allowlist secret
+    assert present == {"secrets": [], "variables": ["LLM_MODEL"]}
+    assert "uses: ./.github/actions/tracker-settings" in text
     assert "--from-environment" in text and '--apply' in text
 
 

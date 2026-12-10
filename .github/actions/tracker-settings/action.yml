@@ -27,4 +27,6 @@ runs:
       env:
         TRACKER_SECRETS_JSON: ${{ inputs.secrets }}
         TRACKER_VARS_JSON: ${{ inputs.vars }}
-      run: python3 -m scripts.tracker_settings
+      # By its path: a job may check the framework out into a folder (Agent
+      # 0's pull-request job: base/), not at the workspace's root.
+      run: python3 "${QA_FRAMEWORK_ROOT:-$GITHUB_WORKSPACE}/scripts/tracker_settings.py"

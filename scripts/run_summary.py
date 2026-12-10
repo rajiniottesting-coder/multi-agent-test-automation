@@ -218,6 +218,14 @@ def main() -> int:
     # on a PR its result was invisible in this summary, which showed only the app
     # tests - a red framework gate hidden behind an app-test verdict.
     spec = os.environ.get("SUMMARY_REPORTS") or "reports/junit.xml|Test Results"
+    # `none`: no test was due (a client project's run with no browser test -
+    # it has no unit gate). The reasons below still say why.
+    if spec.strip().lower() == "none":
+        spec = ""
+    # The framework's own unit gate ran (its repository) - a client project's
+    # copy of the workflow has none, so "only the unit suite ran" would be false.
+    unit_gate = (os.environ.get("E2E_UNIT_GATE") or "true").strip().lower() != "false"
+    only = "only the unit suite ran" if unit_gate else "no test ran"
     out = []
     for entry in [e.strip() for e in spec.split(";") if e.strip()]:
         path_str, _, scope = entry.partition("|")
@@ -252,7 +260,7 @@ def main() -> int:
                     ""]
         elif verdict == "false":
             out += ["> ℹ️ **App E2E not run.** No runtime-affecting file "
-                    "changed in this push, so only the unit suite ran. "
+                    f"changed in this push, so {only}. "
                     "The browser runs when `app_inventory/`, "
                     "`config/config.yaml`, `pages/base_page.py` or either "
                     "`conftest.py` changes — those are read while a test "
@@ -261,7 +269,7 @@ def main() -> int:
                     ""]
         elif verdict == "true":
             out += ["> ✅ A runtime-affecting file changed, so the app "
-                    "E2E ran as well as the unit suite.", ""]
+                    + ("E2E ran as well as the unit suite." if unit_gate else "E2E ran."), ""]
         else:
             # Empty verdict with a non-failure outcome: the step was
             # skipped or produced nothing. The E2E failed open, so say so.
@@ -271,7 +279,7 @@ def main() -> int:
     if event == "pull_request" and (os.environ.get("E2E_PR_VERDICT") or "").strip() == "false":
         out += ["> ℹ️ **App E2E not run.** This pull request changes only "
                 "prompts, docs or Markdown - nothing a test reads while it "
-                "runs - so only the unit suite ran, and no result is "
+                f"runs - so {only}, and no result is "
                 "posted to the tracker. Any other changed file runs the browser.",
                 ""]
 
@@ -279,7 +287,8 @@ def main() -> int:
         out += ["> ⛔ **Unsafe test code refused (S1).** This pull request's test "
                 "code reads the environment, starts a process, opens a "
                 "connection, touches files or reaches the browser past the page "
-                "objects. Nothing else ran - not the unit gate, not the browser "
+                "objects. Nothing else ran - " + ("not the unit gate, " if unit_gate else "")
+                + "not the browser "
                 "run that has the application's login. Each use is annotated on "
                 "its file and line (step *Refuse unsafe test code before the "
                 "browser run*); remove it, or allow a reviewed need by name in "

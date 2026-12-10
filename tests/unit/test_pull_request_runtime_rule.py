@@ -59,7 +59,9 @@ def _run_detector(tmp_path, gh_body: str) -> str:
     (bin_dir / "python3").chmod(0o755)
     out = tmp_path / "out"
     env = dict(os.environ, PATH=f"{bin_dir}:{os.environ['PATH']}", GITHUB_OUTPUT=str(out),
-               GH_TOKEN="x", PR_NUMBER="1", REPO="o/r")
+               GH_TOKEN="x", PR_NUMBER="1", REPO="o/r",
+               # Exported by .github/actions/qa-framework in CI.
+               QA_FRAMEWORK_ROOT=str(PROJECT_ROOT))
     subprocess.run(["bash", "-e", "-c", _detector_script()], cwd=PROJECT_ROOT, env=env,
                    check=True, capture_output=True, text=True)
     return out.read_text()
@@ -85,7 +87,9 @@ def test_browser_steps_and_the_report_honour_the_verdict():
     assert jobs["test"]["outputs"]["e2e"] == "${{ steps.pr_changes.outputs.e2e }}"
     assert "needs.test.outputs.e2e != 'false'" in jobs["report"]["if"]
     unit = next(s for s in jobs["test"]["steps"] if s["name"] == "Framework self-test (unit tests)")
-    assert "if" not in unit                                  # the unit suite always runs
+    # The unit suite always runs in the framework's repository, whatever the
+    # verdict; a client project (a synced copy of the workflow) has none.
+    assert unit["if"] == "env.QA_FRAMEWORK_SELF == 'true'"
 
 
 def test_agent3_does_not_read_a_unit_only_green_as_evidence(monkeypatch):

@@ -209,6 +209,11 @@ jobs:
           # Two commits is enough for the inventory diff below; a full clone
           # would slow every run for no benefit.
           fetch-depth: 2
+      - name: The framework (this repository, or the release a client project is pinned to)
+        uses: ./.github/actions/qa-framework
+        with:
+          repository: ${{ vars.QA_FRAMEWORK_REPO }}
+          token: ${{ secrets.QA_FRAMEWORK_TOKEN }}
 
       - name: Select the project (scripts/qa_project.py)
         # A pull request whose files are all in one project folder
@@ -324,7 +329,7 @@ jobs:
           # outside the project dropped) - scripts/qa_project.py.
           to_project() { if [ -n "${QA_PROJECT_PATH:-}" ]; then sed -n "s#^$QA_PROJECT_PATH/##p"; else cat; fi; }
           FILES=$(printf '%s\n' "$FILES" | to_project)
-          if ! VERDICT=$(printf '%s\n' "$FILES" | python3 core/test_runtime.py); then
+          if ! VERDICT=$(printf '%s\n' "$FILES" | python3 "$QA_FRAMEWORK_ROOT/core/test_runtime.py"); then
             echo "the runtime rule failed; running the E2E to be safe"
             VERDICT=true
           fi
@@ -348,7 +353,15 @@ jobs:
           # The locked dependencies (requirements.lock, hashes checked) - with what the unit gate below needs
           # (the PDF libraries, actionlint): every unit test runs, none skipped
           # for a missing tool. pytest-html (the HTML report) is in it too.
-          pip install --require-hashes -r requirements.lock
+          pip install --require-hashes -r "$QA_FRAMEWORK_ROOT/requirements.lock"
+
+      - name: A client project's framework files match its release
+        # A client repository only (scripts/client_sync.py): its copies of
+        # BasePage, the conftest files, these workflows and their actions
+        # must be the release's own - an edited copy fails here, because the
+        # fix belongs in the framework, not in one project's copy.
+        if: env.QA_FRAMEWORK_SELF == 'false'
+        run: python -m scripts.client_sync --root "$QA_PROJECT_ROOT" --check
 
       - name: Read how the tests run (test_run, environments)
         # P1-11, P1-12 (core/test_run.py): parallel workers, browsers, whether
@@ -444,7 +457,7 @@ jobs:
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830  # v4
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ hashFiles('requirements.lock') }}
+          key: playwright-${{ runner.os }}-${{ hashFiles('requirements.lock', '.qa-framework/requirements.lock') }}
 
       - name: Install Playwright browsers
         # `--with-deps` installs the OS-level libs Chromium needs (libnss, etc.).
@@ -454,7 +467,7 @@ jobs:
         id: browser
         if: (github.event_name != 'push' || steps.changes.outputs.inventory != 'false') && steps.pr_changes.outputs.e2e != 'false'
         # Every browser test_run.browsers lists (chromium unless set).
-        run: bash scripts/install_browser.sh ${{ steps.test_run.outputs.browsers || 'chromium' }}
+        run: bash "$QA_FRAMEWORK_ROOT/scripts/install_browser.sh" ${{ steps.test_run.outputs.browsers || 'chromium' }}
 
       - name: Framework self-test (unit tests)
         # Runs the framework's own unit tests FIRST as a gate. If the
@@ -477,6 +490,11 @@ jobs:
         #
         # `mkdir -p reports` because reports/ is gitignored and therefore
         # absent from a fresh checkout.
+        #
+        # The framework's repository only: a client project (its copy of this
+        # workflow, scripts/client_sync.py) has no framework unit suite - the
+        # release it runs passed this gate before it was tagged.
+        if: env.QA_FRAMEWORK_SELF == 'true'
         env:
           UNIT_TESTS_NO_SKIPS: "1"
           UNIT_TESTS_BROWSER: ${{ steps.browser.outcome == 'success' }}
@@ -497,6 +515,12 @@ jobs:
             --durations=15 \
             --junit-xml=reports/junit-unit.xml \
             -v
+
+      - name: The application's login secrets (APP_USER_*, APP_PASSWORD*)
+        if: always() && (github.event_name != 'push' || steps.changes.outputs.inventory != 'false') && steps.pr_changes.outputs.e2e != 'false' && steps.browser.outcome == 'success' && (github.event_name != 'pull_request' || steps.safety.outcome == 'success')
+        uses: ./.github/actions/app-secrets
+        with:
+          secrets: ${{ toJSON(secrets) }}
 
       # ── WAIT FOR EARLIER PULL REQUESTS' BROWSER RUNS ──────────────
       # Every PR's E2E drives the same live application with the same test
@@ -529,7 +553,7 @@ jobs:
               echo "could not list the runs - not waiting"
               break
             fi
-            if ! AHEAD=$(printf '%s' "$RUNS" | python3 scripts/e2e_turn.py --me "$RUN_ID" --branch "$BRANCH"); then
+            if ! AHEAD=$(printf '%s' "$RUNS" | python3 "$QA_FRAMEWORK_ROOT/scripts/e2e_turn.py" --me "$RUN_ID" --branch "$BRANCH"); then
               echo "the turn rule failed - not waiting"
               break
             fi
@@ -568,23 +592,18 @@ jobs:
         if: always() && (github.event_name != 'push' || steps.changes.outputs.inventory != 'false') && steps.pr_changes.outputs.e2e != 'false' && steps.browser.outcome == 'success' && (github.event_name != 'pull_request' || steps.safety.outcome == 'success')
         # Application credentials. Feature files log in by ROLE; the
         # `credentials` fixture (tests/step_defs/conftest.py) resolves the role
-        # from these variables at runtime. Nothing authenticating is ever
-        # committed to the repo. Secrets must be declared per-step - GitHub
-        # does not inject them automatically.
+        # from APP_USER_<ROLE> / APP_PASSWORD at runtime. The step before this
+        # one hands every secret so named to the job (.github/actions/
+        # app-secrets) - no role is listed here: the roles are the
+        # application's, and a client project runs a synced copy of this file.
+        # Nothing authenticating is ever committed to the repo.
         env:
-          APP_PASSWORD: ${{ secrets.APP_PASSWORD }}
-          # One secret per login role, matching the repo's Actions secrets.
-          # Onboarding a different app means editing this list to that app's
-          # roles - a deliberate trade: an explicit, greppable mapping that
-          # matches the GitHub Secrets page one-to-one.
-          APP_USER_REGISTERED: ${{ secrets.APP_USER_REGISTERED }}
           # X1: set only when this pull request runs a selection (empty: all).
           AGENT4_SELECTION: ${{ steps.select.outputs.file }}
           # P1-11: parallel workers (pytest-xdist) - more than 1 only when the
           # tests do not share accounts (core/test_run.py makes it 1 otherwise).
           # A per_worker or QA_ENV account (APP_USER_<ROLE>_W<n>,
-          # APP_USER_<ROLE>_<SUFFIX>) is a secret added to this list, like the
-          # one above.
+          # APP_USER_<ROLE>_<SUFFIX>) is a secret of that name: handed on too.
           WORKERS: ${{ steps.test_run.outputs.workers || '1' }}
         # Re-run a test ONLY when its failure names a temporary HTTP error from
         # the application under test (5xx, 429): from CI the site answers some
@@ -656,8 +675,6 @@ jobs:
         working-directory: ${{ env.QA_DIR || '.' }}
         if: always() && (github.event_name != 'push' || steps.changes.outputs.inventory != 'false') && steps.pr_changes.outputs.e2e != 'false' && steps.e2e.outputs.exit_code == '1' && steps.probe.outputs.available != 'false' && steps.browser.outcome == 'success' && (github.event_name != 'pull_request' || steps.safety.outcome == 'success')
         env:
-          APP_PASSWORD: ${{ secrets.APP_PASSWORD }}
-          APP_USER_REGISTERED: ${{ secrets.APP_USER_REGISTERED }}
           MAX_RETRIED_TESTS: "100"
           AGENT4_SELECTION: ${{ steps.select.outputs.file }}
           # As the run: per-worker accounts exist only for parallel workers.
@@ -815,7 +832,10 @@ jobs:
           # One line on purpose: a folded scalar would keep the newlines of an
           # indented continuation inside the ${{ }}, and the expression would
           # not evaluate.
-          SUMMARY_REPORTS: ${{ (github.event_name == 'push' || steps.pr_changes.outputs.e2e == 'false') && 'reports/junit-unit.xml|Framework Unit Tests' || 'reports/junit-unit.xml|Framework Unit Tests;reports/junit.xml|App Tests (E2E)' }}
+          # A client project runs no unit gate: its app report alone, or
+          # `none` when no browser test was due.
+          SUMMARY_REPORTS: ${{ env.QA_FRAMEWORK_SELF == 'true' && ((github.event_name == 'push' || steps.pr_changes.outputs.e2e == 'false') && 'reports/junit-unit.xml|Framework Unit Tests' || 'reports/junit-unit.xml|Framework Unit Tests;reports/junit.xml|App Tests (E2E)') || (((github.event_name == 'push' && steps.changes.outputs.inventory == 'false') || steps.pr_changes.outputs.e2e == 'false') && 'none' || 'reports/junit.xml|App Tests (E2E)') }}
+          E2E_UNIT_GATE: ${{ env.QA_FRAMEWORK_SELF }}
           # Why the E2E did or did not run, so a green tick cannot mean less
           # than it appears to. A summary reading "All 635 tests passed" with
           # no mention of the browser invites the reader to assume the app
@@ -833,6 +853,14 @@ jobs:
         # The summary's logic is scripts/run_summary.py - Python any CI runs.
         run: python3 -m scripts.run_summary
 
+      - name: The tracker's settings (the ones its adapter declares)
+        # Every later step of the job has them; none here runs a pull request's code.
+        if: ${{ !cancelled() }}
+        uses: ./.github/actions/tracker-settings
+        with:
+          secrets: ${{ toJSON(secrets) }}
+          vars: ${{ toJSON(vars) }}
+
       - name: Decide the E2E result
         # The run step keeps pytest's exit code instead of failing (so the
         # retry can run). This fails the job on what is STILL failing after
@@ -845,11 +873,6 @@ jobs:
         # decides; unreadable (a fork's pull request has no secrets), every
         # failure counts. Outages still fail.
         if: always() && (github.event_name != 'push' || steps.changes.outputs.inventory != 'false') && steps.pr_changes.outputs.e2e != 'false' && steps.e2e.outcome != 'skipped'
-        env:
-          JIRA_URL: ${{ vars.JIRA_URL }}
-          JIRA_EMAIL: ${{ secrets.JIRA_EMAIL }}
-          JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
-          JIRA_PROJECT_KEY: ${{ vars.JIRA_PROJECT_KEY }}
         working-directory: ${{ env.QA_DIR || '.' }}
         run: python -m scripts.finalise_junit --verdict reports/junit.xml --exit-code "${{ steps.e2e.outputs.exit_code }}" --expected-failures
 
@@ -881,6 +904,11 @@ jobs:
           # SHA: the pull request may be merged while the tests run, and its
           # merge ref is deleted then (3 Nov 2026, #253's report lost).
           ref: ${{ github.sha }}
+      - name: The framework (this repository, or the release a client project is pinned to)
+        uses: ./.github/actions/qa-framework
+        with:
+          repository: ${{ vars.QA_FRAMEWORK_REPO }}
+          token: ${{ secrets.QA_FRAMEWORK_TOKEN }}
 
       - name: Set up Python 3.13
         uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5
@@ -893,7 +921,7 @@ jobs:
         # story's report (RP10); without it the report is posted unchanged.
         run: |
           python -m pip install --upgrade pip
-          pip install --require-hashes -r requirements.lock
+          pip install --require-hashes -r "$QA_FRAMEWORK_ROOT/requirements.lock"
 
       - name: Select the project (scripts/qa_project.py)
         uses: ./.github/actions/qa-project
@@ -909,6 +937,14 @@ jobs:
         with:
           name: pytest-report-${{ github.run_id }}
           path: ${{ env.QA_DIR || '.' }}/reports/
+
+      - name: The tracker's settings (the ones its adapter declares)
+        # Every later step of the job has them; none here runs a pull request's code.
+        if: ${{ !cancelled() }}
+        uses: ./.github/actions/tracker-settings
+        with:
+          secrets: ${{ toJSON(secrets) }}
+          vars: ${{ toJSON(vars) }}
 
       - name: Run Agent 5 (Reporter)
         working-directory: ${{ env.QA_DIR || '.' }}
@@ -932,10 +968,6 @@ jobs:
           # Optional pricing (USD per 1M tokens) for cost tracking
           LLM_PRICE_INPUT_PER_1M: ${{ vars.LLM_PRICE_INPUT_PER_1M }}
           LLM_PRICE_OUTPUT_PER_1M: ${{ vars.LLM_PRICE_OUTPUT_PER_1M }}
-          JIRA_URL: ${{ vars.JIRA_URL }}
-          JIRA_EMAIL: ${{ secrets.JIRA_EMAIL }}
-          JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
-          JIRA_PROJECT_KEY: ${{ vars.JIRA_PROJECT_KEY }}
           # PR_NUMBER is read directly from the pull_request event — no
           # need for the artifact-passing workaround we used in the
           # workflow_run version. Real PR event context is available here.
@@ -978,6 +1010,11 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
         with:
           ref: main
+      - name: The framework (this repository, or the release a client project is pinned to)
+        uses: ./.github/actions/qa-framework
+        with:
+          repository: ${{ vars.QA_FRAMEWORK_REPO }}
+          token: ${{ secrets.QA_FRAMEWORK_TOKEN }}
 
       - name: Set up Python 3.13
         uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5
@@ -988,7 +1025,7 @@ jobs:
       - name: Install Python dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install --require-hashes -r requirements.lock
+          pip install --require-hashes -r "$QA_FRAMEWORK_ROOT/requirements.lock"
 
       - name: Download test reports from test job
         # A run that produced no report is itself reported by the triage
@@ -1021,7 +1058,21 @@ jobs:
 
       - name: Install Playwright browsers
         if: steps.heal_plan.outputs.needed == 'true'
-        run: bash scripts/install_browser.sh chromium
+        run: bash "$QA_FRAMEWORK_ROOT/scripts/install_browser.sh" chromium
+
+      - name: The application's login secrets (APP_USER_*, APP_PASSWORD*)
+        if: steps.heal_plan.outputs.needed == 'true'
+        uses: ./.github/actions/app-secrets
+        with:
+          secrets: ${{ toJSON(secrets) }}
+
+      - name: The tracker's settings (the ones its adapter declares)
+        # Every later step of the job has them; none here runs a pull request's code.
+        if: ${{ !cancelled() }}
+        uses: ./.github/actions/tracker-settings
+        with:
+          secrets: ${{ toJSON(secrets) }}
+          vars: ${{ toJSON(vars) }}
 
       - name: Heal changed selectors
         # Never fails the job: an unhealed failure is raised by the triage.
@@ -1037,26 +1088,14 @@ jobs:
           LLM_MODEL_FALLBACK: ${{ vars.LLM_MODEL_FALLBACK || vars.LLM_MODEL || 'claude-opus-4-6' }}
           LLM_PRICE_INPUT_PER_1M: ${{ vars.LLM_PRICE_INPUT_PER_1M }}
           LLM_PRICE_OUTPUT_PER_1M: ${{ vars.LLM_PRICE_OUTPUT_PER_1M }}
-          JIRA_URL: ${{ vars.JIRA_URL }}
-          JIRA_EMAIL: ${{ secrets.JIRA_EMAIL }}
-          JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
-          JIRA_PROJECT_KEY: ${{ vars.JIRA_PROJECT_KEY }}
           GITHUB_TOKEN: ${{ steps.identity.outputs.token }}
-          GITHUB_REPO: ${{ vars.GH_REPO }}
-          # Signed in as the tests and the nightly check are.
-          APP_PASSWORD: ${{ secrets.APP_PASSWORD }}
-          APP_USER_REGISTERED: ${{ secrets.APP_USER_REGISTERED }}
+          GITHUB_REPO: ${{ vars.GH_REPO || github.repository }}
           CI: 'true'
         run: |
           python -m scripts.heal_selectors --reports-dir reports \
             --run-url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
 
       - name: Triage the run
-        env:
-          JIRA_URL: ${{ vars.JIRA_URL }}
-          JIRA_EMAIL: ${{ secrets.JIRA_EMAIL }}
-          JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
-          JIRA_PROJECT_KEY: ${{ vars.JIRA_PROJECT_KEY }}
         run: |
           python -m scripts.triage_failures --reports-dir reports \
             --run-url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"

@@ -83,6 +83,13 @@ jobs:
             python -m scripts.prompt_regression --plan --changed-files reports/changed_files.txt
           fi
 
+      - name: The tracker's settings (the ones its adapter declares)
+        if: ${{ !cancelled() }}
+        uses: ./.github/actions/tracker-settings
+        with:
+          secrets: ${{ toJSON(secrets) }}
+          vars: ${{ toJSON(vars) }}
+
       - name: Replay Agent 1 (draft again, dry run)
         id: agent1
         if: contains(steps.plan.outputs.agents, 'agent1')
@@ -94,11 +101,6 @@ jobs:
           LLM_MODEL: ${{ github.event.inputs.model || vars.LLM_MODEL_LIGHT || vars.LLM_MODEL || 'claude-opus-4-6' }}
           LLM_PRICE_INPUT_PER_1M: ${{ vars.LLM_PRICE_INPUT_PER_1M }}
           LLM_PRICE_OUTPUT_PER_1M: ${{ vars.LLM_PRICE_OUTPUT_PER_1M }}
-          JIRA_URL: ${{ vars.JIRA_URL }}
-          JIRA_EMAIL: ${{ secrets.JIRA_EMAIL }}
-          JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
-          JIRA_PROJECT_KEY: ${{ vars.JIRA_PROJECT_KEY }}
-          JIRA_BOARD_ID: ${{ vars.JIRA_BOARD_ID }}
         run: python -m scripts.prompt_regression --agents agent1 --report reports/prompt_regression_agent1.md
 
       - name: Replay Agent 2 (code again, dry run)
@@ -112,11 +114,6 @@ jobs:
           LLM_MODEL: ${{ github.event.inputs.model || vars.LLM_MODEL || 'claude-opus-4-6' }}
           LLM_PRICE_INPUT_PER_1M: ${{ vars.LLM_PRICE_INPUT_PER_1M }}
           LLM_PRICE_OUTPUT_PER_1M: ${{ vars.LLM_PRICE_OUTPUT_PER_1M }}
-          JIRA_URL: ${{ vars.JIRA_URL }}
-          JIRA_EMAIL: ${{ secrets.JIRA_EMAIL }}
-          JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
-          JIRA_PROJECT_KEY: ${{ vars.JIRA_PROJECT_KEY }}
-          JIRA_BOARD_ID: ${{ vars.JIRA_BOARD_ID }}
           # Read only: a dry run opens no branch or pull request.
           GITHUB_TOKEN: ${{ github.token }}
           GITHUB_REPO: ${{ vars.GH_REPO }}
@@ -135,10 +132,6 @@ jobs:
           LLM_PRICE_OUTPUT_PER_1M: ${{ vars.LLM_PRICE_OUTPUT_PER_1M }}
           GITHUB_TOKEN: ${{ github.token }}
           GITHUB_REPO: ${{ vars.GH_REPO }}
-          JIRA_URL: ${{ vars.JIRA_URL }}
-          JIRA_EMAIL: ${{ secrets.JIRA_EMAIL }}
-          JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
-          JIRA_PROJECT_KEY: ${{ vars.JIRA_PROJECT_KEY }}
         run: python -m scripts.prompt_regression --agents agent3 --report reports/prompt_regression_agent3.md
 
       - name: Report the replays

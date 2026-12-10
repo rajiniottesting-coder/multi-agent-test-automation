@@ -37,7 +37,7 @@ def test_the_gate_installs_what_the_tests_need_and_refuses_skips():
     wf = yaml.safe_load((ROOT / ".github" / "workflows" / "agent4_runner.yml")
                         .read_text(encoding="utf-8"))
     steps = {s.get("name"): s for s in wf["jobs"]["test"]["steps"]}
-    assert "pip install --require-hashes -r requirements.lock" in \
+    assert 'pip install --require-hashes -r "$QA_FRAMEWORK_ROOT/requirements.lock"' in \
         steps["Install Python dependencies"]["run"]
     unit = steps["Framework self-test (unit tests)"]
     assert unit["env"]["UNIT_TESTS_NO_SKIPS"] == "1"

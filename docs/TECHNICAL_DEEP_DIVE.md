@@ -174,8 +174,9 @@ tests/unit/                                      — ~5,200 offline framework te
 app_inventory/<app>.json                         — APP-SPECIFIC (pages, selectors, notes, components)
 config/config.yaml                               — app config, agent selection rules, Agent 0, board
 config/paths.py, config/config.schema.yaml        — FRAMEWORK_ROOT vs PROJECT_ROOT (QA_PROJECT_ROOT, QA_PROJECT_PATH); the config's schema
-templates/client/                                — a project in its own repository: config, notes, pytest.ini, test workflow
-scripts/client_sync.py, scripts/release.py       — runtime files into a project; release checks, archive, smoke test
+templates/client/                                — a project in its own repository: config, notes, pytest.ini
+scripts/client_sync.py, scripts/release.py       — runtime files and (a repository of its own) the pipeline into a project; release checks, archive, smoke test
+.github/actions/qa-framework, app-secrets        — a job's framework code (this repository or the pinned release); the app's login secrets by name
 CHANGELOG.md, core/version.py                    — the semantic version and every release's notes
 examples/todomvc/                                — the second application's project (TodoMVC demo, no login, scope label app-todomvc)
 scripts/qa_project.py, .github/actions/qa-project — which project a run is for: the `project` input or the PR's one folder
