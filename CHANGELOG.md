@@ -52,6 +52,10 @@ project must do, or "Nothing to change".
   `QA_FRAMEWORK_TOKEN` in a client repository only.
 
 ### Changed
+- This repository's own project runs its browser tests on 2 parallel
+  workers, each signed in as its own account (`test_run.test_data:
+  per_worker`, `APP_USER_REGISTERED_W1` / `_W2`); pull requests' runs still
+  take turns. Configuration only (E360).
 - Agent 4's pipeline steps are commands any CI runs (`python -m scripts.qa
   agent4-step <step>`, `scripts/agent4_steps.py`): reading test_run, whether a
   push or a pull request needs the browser tests, the safety check, the
