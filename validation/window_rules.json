@@ -301,6 +301,37 @@
     "page": "contact_us",
     "status": 521
    }
+  },
+  {
+   "row": "E101",
+   "when": {
+    "workflow": "Agent 2 - Coder",
+    "story": "SCRUM-533"
+   },
+   "call": "CodePlan",
+   "n": [
+    1
+   ],
+   "do": "plan_set_files",
+   "args": {
+    "files": [
+     {
+      "path": "features/account_information.feature",
+      "type": "feature",
+      "purpose": "The account information page after New User Signup! asks for a password"
+     },
+     {
+      "path": "tests/step_defs/test_account_information.py",
+      "type": "step_definitions",
+      "purpose": "Steps for the account information scenario"
+     },
+     {
+      "path": "pages/account_information_page.py",
+      "type": "page_object",
+      "purpose": "Page object for the account information page (/signup)"
+     }
+    ]
+   }
   }
  ]
 }

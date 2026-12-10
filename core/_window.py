@@ -157,6 +157,17 @@ def _plan_drop_files(plan, prompt, args):
     return plan
 
 
+def _plan_set_files(plan, prompt, args):
+    """The plan writes these files for every test case (the model skipped them all)."""
+    from core.schemas import FilePlan
+    keys = _tc_keys(prompt)
+    plan.files_to_create = [FilePlan(file_path=f["path"], file_type=f["type"], is_new_file=True,
+                                     purpose=f["purpose"], related_test_cases=keys)
+                            for f in args["files"]]
+    plan.notes = ""
+    return plan
+
+
 def _rewrites_add_invented(result, prompt, args):
     """Two rewrites of one real passage (args.path, the line holding
     args.contains): one quoting only what the story states, one adding a
@@ -184,6 +195,7 @@ def _fix_plan_force(result, prompt, args):
 
 
 _STRUCTURED = {"plan_refuse": _plan_refuse, "plan_keep_all": _plan_keep_all,
+               "plan_set_files": _plan_set_files,
                "plan_drop_files": _plan_drop_files,
                "rewrites_add_invented": _rewrites_add_invented,
                "fix_plan_force": _fix_plan_force}
