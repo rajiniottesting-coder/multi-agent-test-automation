@@ -111,6 +111,14 @@ project must do, or "Nothing to change".
   defaults.
 
 ### Fixed
+- The browser tools that need one sign-in (the nightly inventory check, the
+  inventory draft, the page exploration, the locator check) sign in again
+  when a role has per-worker accounts. With APP_USER_<ROLE>, _W1 and _W2 set
+  (`test_run.test_data: per_worker`) they counted three roles, took none and
+  ran signed out, and the signed-in menu read as drift. A worker's account and
+  an environment profile's account are the same role
+  (`core.test_run.login_roles`); the shared account is used, else the first
+  worker's. Several real roles still need INVENTORY_USER.
 - A context update retried by a later Agent 0 scan (`context-update-retry`)
   no longer opens a new attempt on the story's cost ledger. It recorded
   "change story analysed again" after Agent 1 had drafted, which moved the
