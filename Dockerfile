@@ -17,6 +17,10 @@
 FROM python:3.13-slim-bookworm
 
 ARG VERSION=dev
+# The browsers a project's test_run.browsers may list: a project consuming the
+# image runs its tests in each it names (a narrower image: --build-arg
+# BROWSERS=chromium).
+ARG BROWSERS="chromium firefox webkit"
 LABEL org.opencontainers.image.title="qa-agents-framework" \
       org.opencontainers.image.description="Multi-agent test automation framework: agents, validators, the test browser" \
       org.opencontainers.image.version="${VERSION}" \
@@ -39,7 +43,7 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends git \
  && python /tmp/deps/runtime_lock.py /tmp/deps/requirements.txt /tmp/deps/requirements.lock > /tmp/deps/runtime.lock \
  && pip install --require-hashes -r /tmp/deps/runtime.lock \
- && playwright install --with-deps chromium \
+ && playwright install --with-deps ${BROWSERS} \
  && rm -rf /var/lib/apt/lists/* /tmp/deps
 
 COPY . /opt/qa-framework
