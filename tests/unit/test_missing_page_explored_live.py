@@ -848,7 +848,10 @@ def test_several_links_under_one_parent_are_one_page_template():
     assert pe.family_of("/catalog/Beta", cands, min_members=4) is None    # too few links
     assert pe.family_of("/reports_list", cands) is None                   # a page of its own
     assert pe.page_name([], "/catalog/Beta", INV, fam) == "catalog"
-    assert pe.by_name(["catalog"], cands) == "/catalog/Alpha"   # the template's name
+    # The template's name: the record the refusal names is read; none named,
+    # the model chooses (10 Dec 2026: the first record was read at random).
+    assert pe.by_name(["catalog"], cands) is None
+    assert pe.by_name(["catalog"], cands, "needs the Gamma items heading") == "/catalog/Gamma"
     out, why = pe.with_page(INV, "catalog", fam["url"], ["Catalog"], sample=fam["sample"])
     assert why == "" and out["pages"]["catalog"] == {
         "url": "/catalog/{catalog_id}", "components": ["Catalog"], "elements": {},

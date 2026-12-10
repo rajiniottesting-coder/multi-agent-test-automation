@@ -289,7 +289,7 @@ def names_in(reasons) -> list:
     return out
 
 
-def by_name(wanted, candidates) -> str | None:
+def by_name(wanted, candidates, text: str = "") -> str | None:
     """The one candidate path whose last segment (or whole path) is a page
     name the generated code used, letter case and separators ignored."""
     names = {_slug(w) for w in wanted or () if _slug(w)}
@@ -303,11 +303,27 @@ def by_name(wanted, candidates) -> str | None:
     if hits:
         return None
     # A name for a page TEMPLATE (`brand_products` for /brand_products/<x>):
-    # every link under that parent is one of its pages; the most-linked one is
-    # read (candidates come most-linked first).
+    # every link under that parent is one of its pages. The one read is the
+    # record the refusal names (`text`) - the first of them read at random
+    # was a record the story does not use, and one the site redirects away
+    # from cannot be read at all (10 Dec 2026); none named: no choice here
+    # (the model reads the story).
     parents = [c["path"] for c in candidates or []
                if _slug(_parent(c["path"]).rsplit("/", 1)[-1]) in names]
-    return parents[0] if parents and len({_parent(h) for h in parents}) == 1 else None
+    if not parents or len({_parent(h) for h in parents}) != 1:
+        return None
+    low = (text or "").lower()
+    named = [p for p in parents if _record_named(p, low)]
+    return named[0] if len(named) == 1 else None
+
+
+def _record_named(path: str, low_text: str) -> bool:
+    """Does the text name this path's record (its last segment, decoded, as
+    whole words)?"""
+    from urllib.parse import unquote
+    words = " ".join(re.split(r"[\s_+-]+", unquote(path.rstrip("/").rsplit("/", 1)[-1]))).lower()
+    return bool(words.strip()) and re.search(
+        rf"(?<![a-z0-9]){re.escape(words.strip())}(?![a-z0-9])", low_text) is not None
 
 
 def _parent(path: str) -> str:

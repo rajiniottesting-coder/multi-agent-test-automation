@@ -3053,7 +3053,9 @@ as before.
    lacks. A link whose path looks destructive (`explore_never_visit`: sign-out,
    delete, ...) is never opened, only listed;
 2. picks the page: the link whose path is the page name the generated code
-   used (no model call), else **one light model call** that reads the story,
+   used (no model call) - for a template's name, the record the refusal names
+   (a path written with spaces is read as the same page the browser shows
+   percent-encoded) - else **one light model call** that reads the story,
    its test cases and the refusal against the links - and may answer that
    none fits. A link that is one of at least `explore_family_min` (3) links
    under the same parent path (`/brand/a`, `/brand/b`, ...) opens one page of
