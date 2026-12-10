@@ -364,7 +364,7 @@ def test_the_merge_workflow_proposes_the_notes_after_done():
     assert "scripts.propose_context_addition --branch" in step["run"]
     # the agents' identity (F-30): its PR fires Agents 3 and 4, unlike the built-in token
     assert step["env"]["GITHUB_TOKEN"] == "${{ steps.identity.outputs.token }}"
-    assert "OPENAI_API_KEY" in step["env"] and "JIRA_API_TOKEN" in step["env"]
+    assert "OPENAI_API_KEY" in step["env"] and _tracker_settings_before(steps, step)
     assert "$BRANCH" in step["run"], "the branch reaches the script through the environment"
 
 
@@ -411,3 +411,10 @@ def test_a_new_section_with_its_own_heading_gets_no_second_heading():
                                                  "Wrapping")], OFFERED, {})
     text = res.edits[BASKET]
     assert text.endswith("## Gift wrap\n\n- Wrapping is free.\n") and "## Wrapping" not in text
+
+
+def _tracker_settings_before(steps, step) -> bool:
+    """The tracker's settings reach `step`: a tracker-settings step (the
+    adapter's own names, no tracker named in the workflow) comes before it."""
+    i = steps.index(step)
+    return any(str(s.get("uses", "")).endswith("/actions/tracker-settings") for s in steps[:i])

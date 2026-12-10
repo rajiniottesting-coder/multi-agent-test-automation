@@ -906,3 +906,23 @@ def test_the_summary_says_a_failed_setup_tested_nothing(tmp_path, setup):
 ])
 def test_no_setup_note_when_the_setup_was_complete_or_skipped_on_purpose(tmp_path, env):
     assert "the setup failed" not in _run_summary(tmp_path, **env)
+
+
+def test_a_client_projects_summary_claims_no_unit_suite(tmp_path):
+    """A client repository runs a synced copy of Agent 4's workflow with no
+    framework unit gate (E2E_UNIT_GATE=false): when no browser test was due its
+    summary lists no report (SUMMARY_REPORTS=none) and never says "only the
+    unit suite ran"."""
+    text = _run_summary(tmp_path, SUMMARY_REPORTS="none", E2E_UNIT_GATE="false",
+                        E2E_EVENT="pull_request", E2E_PR_VERDICT="false")
+    assert "No report found" not in text and "unit suite" not in text
+    assert "so no test ran" in text
+    text = _run_summary(tmp_path, SUMMARY_REPORTS="none", E2E_UNIT_GATE="false",
+                        E2E_EVENT="push", E2E_DETECTOR="false")
+    assert "unit suite" not in text and "so no test ran" in text
+    text = _run_summary(tmp_path, E2E_UNIT_GATE="false", E2E_EVENT="pull_request",
+                        E2E_SAFETY="failure")
+    assert "not the unit gate" not in text and "Nothing else ran - not the browser run" in text
+    # the framework's own wording is unchanged
+    text = _run_summary(tmp_path, E2E_EVENT="pull_request", E2E_SAFETY="failure")
+    assert "Nothing else ran - not the unit gate, not the browser run" in text

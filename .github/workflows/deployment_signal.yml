@@ -44,6 +44,11 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
         with:
           ref: main
+      - name: The framework (this repository, or the release a client project is pinned to)
+        uses: ./.github/actions/qa-framework
+        with:
+          repository: ${{ vars.QA_FRAMEWORK_REPO }}
+          token: ${{ secrets.QA_FRAMEWORK_TOKEN }}
 
       - name: Agent identity (the GitHub App's token, else GH_PAT)
         id: identity
@@ -62,14 +67,18 @@ jobs:
       - name: Install Python dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install --require-hashes -r requirements.lock
+          pip install --require-hashes -r "$QA_FRAMEWORK_ROOT/requirements.lock"
+
+      - name: The tracker's settings (the ones its adapter declares)
+        # Every later step of the job has them; none here runs a pull request's code.
+        if: ${{ !cancelled() }}
+        uses: ./.github/actions/tracker-settings
+        with:
+          secrets: ${{ toJSON(secrets) }}
+          vars: ${{ toJSON(vars) }}
 
       - name: Record the deployment and remind
         env:
-          JIRA_URL: ${{ vars.JIRA_URL }}
-          JIRA_EMAIL: ${{ secrets.JIRA_EMAIL }}
-          JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
-          JIRA_PROJECT_KEY: ${{ vars.JIRA_PROJECT_KEY }}
           GITHUB_TOKEN: ${{ steps.identity.outputs.token }}
           REPO_HOST_TOKEN_PER_RUN: ${{ steps.identity.outputs.kind == 'app' }}
           GITHUB_REPO: ${{ vars.GH_REPO || github.repository }}

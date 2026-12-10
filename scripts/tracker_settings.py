@@ -15,7 +15,10 @@ first, else the variables. Nothing else is handed on.
     TRACKER_SECRETS_JSON='{...}' TRACKER_VARS_JSON='{...}' python -m scripts.tracker_settings
 
 A required name that is set nowhere is reported by name (the agents stop on
-it with the same message); no value is ever printed.
+it with the same message); no value is ever printed. TRACKER_ENV_NAMES lists
+the names handed on, for a step that passes them on by name (a container's
+`-e NAME`). Standard library only: it runs before the dependencies are
+installed too (the tracker's type is then read from config.yaml as text).
 """
 from __future__ import annotations
 
@@ -56,9 +59,12 @@ def main(argv=None) -> int:
     required, optional = tracker.required_env(), tracker.optional_env()
     secret, plain = settings(required + [n for n in optional if n not in required],
                              _object("TRACKER_SECRETS_JSON"), _object("TRACKER_VARS_JSON"))
-    ok = ci_env.export_env(plain) and ci_env.export_env(secret, secret=True)
-    kind = tracker.configured_type()
     handed = sorted([*secret, *plain])
+    # TRACKER_ENV_NAMES: the names handed on, no value - for a step that
+    # passes them on by name (a container's `-e NAME`).
+    ok = (ci_env.export_env({**plain, "TRACKER_ENV_NAMES": ",".join(handed)})
+          and ci_env.export_env(secret, secret=True))
+    kind = tracker.configured_type()
     print(f"tracker {kind}: handed on {', '.join(handed) or 'nothing'}")
     missing = [n for n in required if n not in secret and n not in plain]
     if missing:

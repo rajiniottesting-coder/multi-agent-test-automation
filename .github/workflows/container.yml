@@ -91,6 +91,15 @@ jobs:
           set -e
           [ "$code" = 0 ] || [ "$code" = 5 ] || { echo "::error::collection failed ($code)"; exit 1; }
 
+      - name: The tracker's settings (the ones its adapter declares)
+        if: github.event_name == 'workflow_dispatch' && github.event.inputs.story_key != ''
+        env:
+          QA_PROJECT_ROOT: ${{ github.workspace }}/${{ github.event.inputs.project }}
+        uses: ./.github/actions/tracker-settings
+        with:
+          secrets: ${{ toJSON(secrets) }}
+          vars: ${{ toJSON(vars) }}
+
       - name: Agent 1 from the image, dry run (by hand, with a story key)
         if: github.event_name == 'workflow_dispatch' && github.event.inputs.story_key != ''
         env:
@@ -101,19 +110,16 @@ jobs:
           LLM_MODEL: ${{ vars.LLM_MODEL_LIGHT || vars.LLM_MODEL }}
           LLM_PRICE_INPUT_PER_1M: ${{ vars.LLM_PRICE_INPUT_PER_1M }}
           LLM_PRICE_OUTPUT_PER_1M: ${{ vars.LLM_PRICE_OUTPUT_PER_1M }}
-          JIRA_URL: ${{ vars.JIRA_URL }}
-          JIRA_EMAIL: ${{ secrets.JIRA_EMAIL }}
-          JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
-          JIRA_PROJECT_KEY: ${{ vars.JIRA_PROJECT_KEY }}
-          JIRA_BOARD_ID: ${{ vars.JIRA_BOARD_ID }}
         run: |
           python3 scripts/qa_project.py --project "$IN_PROJECT" >/dev/null   # a project folder, or refused
           SRC="$GITHUB_WORKSPACE/${IN_PROJECT:-.}"
           chmod -R a+rwX "$SRC"
+          # The tracker's settings by name (the step above handed them on).
+          TRACKER_ENV=()
+          for name in ${TRACKER_ENV_NAMES//,/ }; do TRACKER_ENV+=(-e "$name"); done
           docker run --rm -v "$SRC:/project" \
             -e OPENAI_API_KEY -e OPENAI_API_BASE -e LLM_MODEL -e LLM_PRICE_INPUT_PER_1M \
-            -e LLM_PRICE_OUTPUT_PER_1M -e JIRA_URL -e JIRA_EMAIL -e JIRA_API_TOKEN \
-            -e JIRA_PROJECT_KEY -e JIRA_BOARD_ID -e CI=true \
+            -e LLM_PRICE_OUTPUT_PER_1M "${TRACKER_ENV[@]}" -e CI=true \
             qa-agents-framework:check agent1 --story "$IN_STORY_KEY" --dry-run
 
       - name: Publish the image (a release tag)
