@@ -65,6 +65,17 @@ class CartPage(BasePage):
         """
         return self.is_showing(self.sel("cart_table"), timeout_ms=timeout_ms)
 
+    def is_cart_section_shown(self, timeout_ms: Optional[int] = None) -> bool:
+        """True once the cart page's main section is on screen. WAITS for it.
+
+        Readiness check for "I am on the cart page". The cart section is
+        rendered whether the cart is empty or holds items, so it holds in
+        every state the page can be in. Because it waits, it can only answer
+        "no" by running out of time: call it only where the cart page is the
+        expected answer, never to branch on.
+        """
+        return self.is_showing(self.sel("cart_section"), timeout_ms=timeout_ms)
+
     def wait_for_product(self, product_name: str, present: bool = True) -> None:
         """Wait until a row for `product_name` is there, or is gone.
 
@@ -84,6 +95,26 @@ class CartPage(BasePage):
         """
         self.wait_for_row(self.sel("cart_rows"), product_name, present=True)
         return True
+
+    def cart_names_include(self, product_name: str) -> bool:
+        """True if `product_name` appears among the cart's product names. WAITS.
+
+        Waits for a cart row containing the product first, so the check is not
+        a snapshot taken while the cart is still rendering, then confirms the
+        name is present in the product-name column. The comparison is
+        non-strict: case-insensitive containment, because the displayed name
+        may be styled differently from the source text. Times out if the
+        product never appears, so call it only where the product is expected.
+        """
+        self.wait_for_row(self.sel("cart_rows"), product_name, present=True)
+        wanted = product_name.strip().casefold()
+        names = self.get_all_texts(self.sel("cart_product_names"))
+        found = any(wanted in name.casefold() for name in names)
+        if not found:
+            logger.info(
+                "Product %r not among cart product names %r", product_name, names
+            )
+        return found
 
     def quantity_for(self, product_name: str) -> int:
         """Return the quantity shown in `product_name`'s row, as an int.
