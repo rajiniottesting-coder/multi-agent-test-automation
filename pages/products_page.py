@@ -7,6 +7,9 @@ page object does NOT add to cart from the listing — the listing's add-to-cart
 family matches 68 elements (doubled per card) and is a strict-mode trap; adding
 belongs on the product detail page, which exposes a single unique control.
 
+Also exposes the left-hand Category panel: its heading and the Women / Men /
+Kids category entries.
+
 Selectors: see `products` in the app inventory. No literals live here.
 
 App: https://automationexercise.com
@@ -30,6 +33,14 @@ class ProductsPage(BasePage):
     """
 
     INVENTORY_PAGE = "products"
+
+    # Category display name (casefolded) -> inventory element key of its entry
+    # in the Category panel. Keys, not selectors: each resolves via self.sel().
+    _CATEGORY_KEYS = {
+        "women": "women_link",
+        "men": "men_link",
+        "kids": "kids_link",
+    }
 
     # ── actions ──────────────────────────────────────────────
     def open_products(self, base_url: str) -> None:
@@ -152,3 +163,37 @@ class ProductsPage(BasePage):
         """
         self.wait_for_any(self.sel("product_cards"), present=False)
         return True
+
+    def category_heading_text(self) -> str:
+        """Text of the Category panel's heading. WAITS for it to appear.
+
+        Returned as displayed — CSS may upper-case it, so callers should
+        compare case-insensitively. Only call this where the panel IS expected;
+        it raises on timeout rather than returning an empty string.
+        """
+        self.wait_visible(self.sel("category_heading"))
+        return self.get_text(self.sel("category_heading"))
+
+    def offers_category(self, category: str) -> bool:
+        """True once the Category panel shows the named category. WAITS for it.
+
+        Looks up the panel entry for `category` (Women, Men or Kids, matched
+        case-insensitively), waits for it to be visible, then confirms its
+        displayed text names the category. Times out and returns False if the
+        entry never appears, so call this only where the category IS expected.
+
+        Raises ValueError for a category the panel has no inventory entry for,
+        so a typo in a feature file fails loudly instead of passing quietly.
+        """
+        key = self._CATEGORY_KEYS.get(category.strip().casefold())
+        if key is None:
+            raise ValueError(
+                f"No Category panel entry known for {category!r}; "
+                f"expected one of {sorted(self._CATEGORY_KEYS)}"
+            )
+        locator = self.sel(key)
+        if not self.is_showing(locator):
+            logger.info("Category entry %r (%s) never became visible", category, key)
+            return False
+        shown = self.get_text(locator)
+        return category.strip().casefold() in shown.casefold()
