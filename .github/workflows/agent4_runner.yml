@@ -457,7 +457,8 @@ jobs:
         # The scheduled run on main takes its turn too, and pull requests wait
         # for it: it drives the same application with the same accounts.
         # Only for tests that share accounts (test_run.test_data: shared, the
-        # default): tests that create their own data cannot change another
+        # default, and per_worker - worker n of every run is the same account):
+        # tests that create their own data (test_owned) cannot change another
         # run's results, so they do not wait (P1-11).
         if: always() && (github.event_name == 'pull_request' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.pr_changes.outputs.e2e != 'false' && steps.test_run.outputs.takes_turns != 'false'
         continue-on-error: true

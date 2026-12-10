@@ -436,7 +436,9 @@ usage_ledger:
 #              test_owned - each test creates all it needs: tests run in
 #                           parallel and do not wait for other runs
 #              per_worker - each parallel worker signs in as its own account,
-#                           APP_USER_<ROLE>_W<n> (n = 1 .. workers)
+#                           APP_USER_<ROLE>_W<n> (n = 1 .. workers): parallel
+#                           inside a run; runs still take turns (worker n of
+#                           every run is the same account)
 #   workers    parallel workers; more than 1 only with test_owned or per_worker
 #   browsers   chromium, firefox, webkit - each test runs once per browser
 # ────────────────────────────────────────────────────────────

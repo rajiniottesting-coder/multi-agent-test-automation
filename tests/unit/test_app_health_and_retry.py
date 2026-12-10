@@ -388,7 +388,9 @@ from core import test_run  # noqa: E402
     ({"test_data": "shared", "workers": 4}, {"workers": 1, "takes_turns": True}),
     ({"test_data": "test_owned", "workers": 3, "browsers": ["Firefox", "webkit", "firefox"]},
      {"workers": 3, "browsers": ["firefox", "webkit"], "takes_turns": False}),
-    ({"test_data": "per_worker", "workers": 2}, {"workers": 2, "takes_turns": False}),
+    # per_worker: parallel inside the run, but worker n of every run is the
+    # same account, so runs still take turns (10 Dec 2026).
+    ({"test_data": "per_worker", "workers": 2}, {"workers": 2, "takes_turns": True}),
     ({"test_data": "mine", "workers": "x", "browsers": ["edge"]},
      {"test_data": "shared", "workers": 1, "browsers": ["chromium"]}),
 ])
