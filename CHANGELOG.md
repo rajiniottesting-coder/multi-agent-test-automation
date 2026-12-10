@@ -107,6 +107,10 @@ project must do, or "Nothing to change".
   defaults.
 
 ### Fixed
+- Exploring a page template by its name (PW1) reads the record the refusal
+  names, not the first one listed; and a page whose path holds a space is
+  read - the browser's percent-encoded path was taken for a redirect, so such
+  a page was never read.
 - A page template found by exploring (PW1) is read at two of its records and
   only what both have is proposed; a heading naming the record read (a key
   that would match that record only) is listed apart.

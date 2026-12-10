@@ -224,8 +224,11 @@ def main() -> int:
     invalid_by_page: dict[str, list] = {}
 
     def _path_of(u: str) -> str:
-        from urllib.parse import urlparse
-        return (urlparse(u).path or "/").rstrip("/") or "/"
+        # Decoded: the browser reports /a/Two%20Words for a page requested as
+        # /a/Two Words - the same page, not a redirect (10 Dec 2026: a page
+        # whose path holds a space was never read).
+        from urllib.parse import unquote, urlparse
+        return unquote(urlparse(u).path or "/").rstrip("/") or "/"
 
     def _read_again(page, url: str, selectors: dict, declared: dict,
                     new: dict) -> dict:

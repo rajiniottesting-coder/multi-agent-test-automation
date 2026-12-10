@@ -207,6 +207,13 @@ def test_a_planned_page_that_redirects_is_waiting_too(crawl):
     state["landed"] = {"/wish": "/"}
     _code, report = run(inv)
     assert report["planned_pages_waiting"] == ["wish"] and "wish" not in report["pages"]
+    # The browser reports a path with a space percent-encoded: the same page,
+    # not a redirect (10 Dec 2026, live: such a page was never read).
+    inv = json.loads(json.dumps(INV))
+    inv["pages"]["two"] = {"url": "/shelf/Two Words", "elements": {"t": "#t"}}
+    state["landed"] = {"/shelf/Two Words": "/shelf/Two%20Words"}
+    _code, report = run(inv)
+    assert "two" in report["pages"]
 
 
 def test_compare_reports_unlisted_pages(crawl):
