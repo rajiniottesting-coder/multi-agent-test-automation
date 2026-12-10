@@ -291,10 +291,14 @@ def test_a_log_record_is_redacted_before_any_handler_sees_it():
     token = "sk" + "-proj-" + "abcdef0123456789abcd"  # pragma: allowlist secret
     email = "someone" + "@example.org"
     try:
-        raise RuntimeError(f"Incorrect API key provided: {token} ({email})")
-    except RuntimeError as e:
-        log.error("Agent failed: %s", e, exc_info=True)
-    log.info("plain line %d", 3)
+        try:
+            raise RuntimeError(f"Incorrect API key provided: {token} ({email})")
+        except RuntimeError as e:
+            log.error("Agent failed: %s", e, exc_info=True)
+        log.info("plain line %d", 3)
+    finally:
+        log.removeHandler(handler)
+        log.propagate = True
     out = stream.getvalue()
     assert token not in out and email not in out
     assert out.count("[redacted]") >= 4               # message and traceback, both values
