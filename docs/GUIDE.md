@@ -2988,7 +2988,10 @@ The scan's budget was used: `max_stories_per_run` counts the three passes
 together (normal, `ai-regenerate`, `ai-update`, in that order), and no story
 starts after `scan_deadline_minutes` (12) so the job (25 minutes) always
 finishes what it started. Nothing was done to the story and its labels are
-unchanged: the next scan takes it.
+unchanged: the next scan takes it. A story that did nothing - blocked on the
+same input, or still waiting, with no model call - does not use a place: the
+next story waiting takes it (the scan reads several times `max_stories_per_run`
+candidates per pass, so there is always one to take it).
 
 ### A story's PR was closed without merging
 

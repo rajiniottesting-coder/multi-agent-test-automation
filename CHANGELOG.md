@@ -107,6 +107,10 @@ project must do, or "Nothing to change".
   defaults.
 
 ### Fixed
+- Agent 2's scan reads candidates past its `max_stories_per_run` places, so a
+  blocked or waiting story hands its place to one behind it (F27). It read
+  exactly as many as it could run, so two blocked stories at the front took
+  both places on every scan and the stories behind them were never reached.
 - The traceability matrix shows a change story that only revised other
   stories' test cases (found by its Impacts links); it read only stories that
   own a test case on main, so such a story's criteria were missing.
