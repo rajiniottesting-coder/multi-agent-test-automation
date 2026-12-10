@@ -358,6 +358,19 @@
         "apis_list_for_practice_heading": "text=\"APIs List for practice\"",
         "feedback_us_link": "a[href='#feedback']"
       }
+    },
+    "polo": {
+      "url": "/brand_products/Polo",
+      "components": [
+        "(6) POLO"
+      ],
+      "elements": {
+        "add_cart_link": "a[href='javascript:void();']",
+        "brands_heading": "text=\"Brands\"",
+        "category_heading": "text=\"Category\"",
+        "men_link": "a[href='#Men']",
+        "view_product_link": "a[href^='/product_details/']"
+      }
     }
   },
   "_starting_state": {
