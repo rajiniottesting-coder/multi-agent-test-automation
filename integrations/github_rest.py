@@ -16,6 +16,7 @@ leaves out those it has no equivalent for (the caller says so).
     branch_archive(branch, repo=None) -> bytes  a branch as a zip archive
     list_artifacts() -> [dict]                  the CI run artifacts kept
     active_run_ids() -> {run id}                runs still queued or running
+    pipeline_runs(pipeline) -> [dict]           one pipeline's latest runs (id, status, event, head_branch)
     delete_artifact(artifact_id) -> None
 
 Credentials: GITHUB_TOKEN (or GH_TOKEN, as a workflow gives the gh CLI); the repository: `repo` when a function takes one,
@@ -118,6 +119,16 @@ def active_run_ids() -> set[int]:
                      {"status": status, "per_page": 100}).get("workflow_runs", [])
         ids |= {r["id"] for r in runs}
     return ids
+
+
+def pipeline_runs(pipeline: str) -> list[dict]:
+    """The latest runs of one pipeline (a workflow file): id, status, event
+    and branch each - Agent 4's turn-taking (scripts/e2e_turn.py)."""
+    repo = repository()
+    runs = _json(f"/repos/{repo}/actions/workflows/{pipeline}/runs",
+                 {"per_page": 100}).get("workflow_runs", [])
+    return [{"id": r.get("id"), "status": r.get("status"), "event": r.get("event"),
+             "head_branch": r.get("head_branch")} for r in runs]
 
 
 def delete_artifact(artifact_id) -> None:

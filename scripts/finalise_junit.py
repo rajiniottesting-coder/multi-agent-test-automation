@@ -48,6 +48,8 @@ from pathlib import Path
 from core import junit_marks as jm
 from core.failure_diagnosis import is_outage
 from core import ci_env
+if __name__ == "__main__":                    # one module, however it is imported
+    sys.modules.setdefault("scripts.finalise_junit", sys.modules[__name__])
 
 # pytest exit codes: 0 all passed, 1 some failed, 2 interrupted, 3 internal
 # error, 4 usage error, 5 no tests collected.

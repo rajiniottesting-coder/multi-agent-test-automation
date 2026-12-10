@@ -91,8 +91,9 @@ WORKFLOW = (ROOT / ".github" / "workflows" / "agent4_runner.yml").read_text(enco
 
 
 def _only_rerun() -> re.Pattern:
-    m = re.search(r'--only-rerun "([^"]+)"', WORKFLOW)
-    assert m, "agent4_runner.yml no longer re-runs on a temporary HTTP error"
+    from scripts.agent4_steps import RERUN_ARGS          # Agent 4's browser run
+    assert "--only-rerun" in RERUN_ARGS, "Agent 4 no longer re-runs on a temporary HTTP error"
+    m = re.match(r"(.*)", RERUN_ARGS[RERUN_ARGS.index("--only-rerun") + 1])
     return re.compile(m.group(1))
 
 
@@ -111,7 +112,8 @@ def test_only_a_temporary_http_error_is_rerun(message, rerun):
 
 
 def test_the_report_is_collapsed_after_every_run_and_the_plugin_is_pinned():
-    assert "--reruns 2" in WORKFLOW
+    from scripts.agent4_steps import RERUN_ARGS
+    assert RERUN_ARGS[:2] == ["--reruns", "2"]
     step = WORKFLOW.split("python -m scripts.collapse_junit_reruns reports/junit.xml")[0]
     assert "if: always()" in step.rsplit("- name:", 1)[1]
     assert re.search(r"^pytest-rerunfailures==", (ROOT / "requirements.txt").read_text(), re.M)

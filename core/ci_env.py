@@ -55,6 +55,9 @@ _VARS = {
                      "azure": "SYSTEM_PULLREQUEST_PULLREQUESTID", "jenkins": "CHANGE_ID"},
     "workspace": {"github": "GITHUB_WORKSPACE", "gitlab": "CI_PROJECT_DIR",
                   "azure": "BUILD_SOURCESDIRECTORY", "jenkins": "WORKSPACE"},
+    # The commit the branch pointed at before this push (GitHub: the event's
+    # `before`). Azure defines none.
+    "before_sha": {"gitlab": "CI_COMMIT_BEFORE_SHA", "jenkins": "GIT_PREVIOUS_COMMIT"},
 }
 
 
@@ -171,6 +174,14 @@ def pull_request_number() -> int | None:
         return int(number) if number else None
     except (TypeError, ValueError):
         return None
+
+
+def before_sha() -> str:
+    """The commit the pushed branch pointed at before this push, or "" when
+    unknown (a new branch: all zeros, returned as "")."""
+    sha = (event().get("before") or "") if system() == "github" else _fact("before_sha")
+    sha = str(sha).strip()
+    return "" if not sha or set(sha) == {"0"} else sha
 
 
 def pr_head_branch() -> str:

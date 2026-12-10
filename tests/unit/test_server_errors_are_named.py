@@ -50,8 +50,8 @@ def _watched(ignore=None):
 
 def _only_rerun_regex() -> str:
     """The pattern the workflow really passes, so the two cannot drift apart."""
-    text = (ROOT / ".github/workflows/agent4_runner.yml").read_text(encoding="utf-8")
-    return re.search(r'--only-rerun "([^"]+)"', text).group(1)
+    from scripts.agent4_steps import RERUN_ARGS          # Agent 4's browser run
+    return RERUN_ARGS[RERUN_ARGS.index("--only-rerun") + 1]
 
 
 def _as_rerunfailures_reads_it(exc: BaseException) -> str:

@@ -146,10 +146,35 @@ def test_the_workflow_chooses_on_pull_requests_only_and_fails_open():
     step = wf[wf.index("- name: Choose the tests for this pull request"):]
     step = step[:step.index("- name: Cache Playwright browsers")]
     assert "github.event_name == 'pull_request'" in step and "continue-on-error: true" in step
-    assert 'scripts.pr_files --pr "$PR_NUMBER" --labels' in step, "labels read live, for a re-run"
+    assert "agent4_steps select" in step
+    from scripts import agent4_steps
+    import inspect
+    assert "pr_labels(pr)" in inspect.getsource(agent4_steps.select), "labels read live, for a re-run"
     assert wf.count("AGENT4_SELECTION: ${{ steps.select.outputs.file }}") == 2
 
 
 def test_the_project_turns_it_on_with_its_smoke_tag():
     s = ts.settings()
     assert s["enabled"] is True and s["smoke_tag"] == "smoke" and s["full_label"]
+
+
+def test_the_select_command_hands_on_the_file_only_when_it_selected(monkeypatch, tmp_path):
+    from scripts import agent4_steps as a4
+    import scripts.select_tests as st
+    import json as _json
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(a4, "pr_files", lambda pr, without_removed=False: ["features/a.feature"])
+    monkeypatch.setattr(a4, "pr_labels", lambda pr: ["x"])
+    got = {}
+
+    def fake(argv):
+        got["argv"] = argv
+        got["files"] = Path(argv[argv.index("--files") + 1]).read_text()
+        Path(argv[argv.index("--out") + 1]).write_text(_json.dumps({"mode": got["mode"]}))
+        return 0
+    monkeypatch.setattr(st, "main", fake)
+    got["mode"] = "selected"
+    assert a4.select(1, "reports/selection.json") == "reports/selection.json"
+    assert got["files"] == "features/a.feature\n" and got["argv"][got["argv"].index("--labels") + 1] == "x"
+    got["mode"] = "full"
+    assert a4.select(1, "reports/selection.json") == ""

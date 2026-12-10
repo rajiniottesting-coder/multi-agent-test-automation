@@ -91,7 +91,28 @@ def test_no_results_never_empty_the_history(tmp_path):
 def test_agent4_prunes_before_generating():
     wf = (ROOT / ".github/workflows/agent4_runner.yml").read_text()
     step = wf[wf.index("- name: Generate the Allure report"):wf.index("- name: Upload test report")]
-    assert step.index("prune_allure_history reports/allure-results") < step.index("allure\" generate")
+    assert "agent4_steps allure" in step
+    import os
+    import tempfile
+    from types import SimpleNamespace as NS
+    from scripts import agent4_steps as a4
+    import scripts.prune_allure_history as pah
+    order = []
+    real = pah.main
+    pah.main = lambda argv: order.append(("prune", argv)) or 0
+    cwd = os.getcwd()
+    with tempfile.TemporaryDirectory() as tmp:
+        os.chdir(tmp)
+        try:
+            os.makedirs("reports/allure-results")
+            a4.allure_report("a", run=lambda cmd, **k: order.append(("generate", cmd[-3:])) or NS(returncode=0),
+                             cli="allure")
+        finally:
+            os.chdir(cwd)
+            pah.main = real
+    assert [o[0] for o in order] == ["prune", "generate", "generate"]
+    assert order[1][1] == ["-o", "reports/allure-report", "--clean"]
+    assert order[2][1][-1] == "--single-file"
 
 
 def test_the_cli_prints_what_it_kept(tmp_path, capsys):

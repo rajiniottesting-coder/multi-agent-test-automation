@@ -506,9 +506,7 @@ def test_detection_pattern_is_anchored_and_exact():
     - a generated file - are not swept in alongside config/config.yaml and
     pages/base_page.py.
     """
-    run = str(_step("Detect runtime-affecting changes").get("run"))
-    pattern = next((l.split("'")[1] for l in run.splitlines()
-                    if l.strip().startswith("RUNTIME=")), None)
+    pattern = _push_runtime_pattern()
     assert pattern and pattern.startswith("^("), "the pattern must be anchored"
     assert r"config/config\.yaml" in pattern, "the dot must be escaped"
     assert not re.search(pattern, "config/other.yaml")
@@ -516,13 +514,31 @@ def test_detection_pattern_is_anchored_and_exact():
     assert not re.search(pattern, "app_inventory_old/x.json")
 
 
-def test_detection_fails_safe_when_it_cannot_diff():
+def _push_runtime_pattern() -> str:
+    """The detector's rule: scripts/agent4_steps.py, which the step runs."""
+    assert "agent4_steps push-changes" in str(_step("Detect runtime-affecting changes").get("run"))
+    from scripts.agent4_steps import PUSH_RUNTIME
+    return PUSH_RUNTIME.pattern
+
+
+def test_detection_fails_safe_when_it_cannot_diff(monkeypatch):
     """A first push to a branch has an all-zero before-SHA. Over-running the
     E2E wastes three minutes; skipping it silently ships an untested change."""
-    run = str(_step("Detect runtime-affecting changes").get("run"))
-    assert "0000000000000000000000000000000000000000" in run
-    assert run.count("inventory=true") >= 3, \
-        "each unusable-SHA branch must fall back to running the E2E"
+    from types import SimpleNamespace as NS
+    from core import ci_env
+    from scripts.agent4_steps import push_changes
+    monkeypatch.setattr(ci_env, "system", lambda: "github")
+    monkeypatch.setattr(ci_env, "event", lambda: {"before": "0" * 40})
+    assert ci_env.before_sha() == ""                          # all zeros: unknown
+    assert push_changes("", "abc") is True                    # no usable before-commit
+    outside = lambda cmd, **k: NS(returncode=1 if cmd[:2] == ["git", "cat-file"] else 0, stdout="")  # noqa: E731
+    assert push_changes("abc", "def", run=outside) is True    # not in this shallow clone
+    no_diff = lambda cmd, **k: NS(returncode=0 if cmd[:2] == ["git", "cat-file"] else 128, stdout="")  # noqa: E731
+    assert push_changes("abc", "def", run=no_diff) is True    # the diff failed
+    docs = lambda cmd, **k: NS(returncode=0, stdout="docs/x.md\nREADME.md\n")  # noqa: E731
+    assert push_changes("abc", "def", run=docs) is False      # the ONLY skip
+    inv = lambda cmd, **k: NS(returncode=0, stdout="app_inventory/app.json\n")  # noqa: E731
+    assert push_changes("abc", "def", run=inv) is True
 
 
 # ─────────────────────────────────────────────────────────────────────────
@@ -562,9 +578,7 @@ def test_runtime_files_are_in_the_push_paths(changed):
 def test_runtime_files_are_matched_by_the_e2e_detector(changed):
     """...and must also match the detector, or the workflow runs without the
     browser and the change ships unexercised."""
-    run = str(_step("Detect runtime-affecting changes").get("run"))
-    pattern = next((l.split("'")[1] for l in run.splitlines()
-                    if l.strip().startswith("RUNTIME=")), None)
+    pattern = _push_runtime_pattern()
     assert pattern, "the RUNTIME pattern is missing from the detection step"
     assert re.search(pattern.replace("\\.", "\\."), changed), \
         f"{changed} is in the paths but the detector will not match it"
@@ -575,9 +589,7 @@ def test_agent_only_files_do_not_trigger_the_browser(changed):
     """Running a browser for a prompt edit costs three minutes and proves
     nothing: prompts shape what is GENERATED next time and cannot alter code
     that already exists."""
-    run = str(_step("Detect runtime-affecting changes").get("run"))
-    pattern = next((l.split("'")[1] for l in run.splitlines()
-                    if l.strip().startswith("RUNTIME=")), None)
+    pattern = _push_runtime_pattern()
     assert pattern
     assert not re.search(pattern, changed), \
         f"{changed} would needlessly run the E2E"
