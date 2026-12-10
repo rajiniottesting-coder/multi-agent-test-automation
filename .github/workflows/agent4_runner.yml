@@ -43,7 +43,7 @@
 #   therefore fired NOTHING: its first execution was whenever the next agent
 #   PR happened to open — by which point it was already merged and already
 #   generating code — and a failure showed up as a red check on an unrelated
-#   auto/SCRUM-nn story PR, blaming the wrong change.
+#   auto/<KEY>-nn story PR, blaming the wrong change.
 #
 # EVENT MATRIX:
 #   step / job            pull_request   push (main)   workflow_dispatch   schedule (main)

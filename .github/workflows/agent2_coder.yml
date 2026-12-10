@@ -38,7 +38,7 @@ on:
   workflow_dispatch:
     inputs:
       story_key:
-        description: "Optional: process a single story (e.g., SCRUM-13). Leave blank to scan all approved stories."
+        description: "Optional: process a single story (e.g., PRJ-13). Leave blank to scan all approved stories."
         required: false
         default: ""
       dry_run:
@@ -231,7 +231,7 @@ jobs:
 
           # Build optional --sprint flag. Only used in scan mode.
           # Cron runs never have inputs, so this is always blank on schedule trigger.
-          # One argument however many words the sprint's name has ("SCRUM
+          # One argument however many words the sprint's name has ("PRJ
           # Sprint 1" was split into three before).
           SPRINT_FLAG=()
           if [ -n "$IN_SPRINT" ]; then
