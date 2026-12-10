@@ -163,7 +163,7 @@ jobs:
           APP_ENV=()
           while IFS= read -r name; do APP_ENV+=(-e "$name"); done \
             < <(compgen -e | grep -E '^APP_(USER|PASSWORD)' || true)
-          echo "login secrets handed to the image: ${#APP_ENV[@]} / 2"
+          echo "login secrets handed to the image: $(( ${#APP_ENV[@]} / 2 ))"
           run() { docker run --rm -v "$SRC:/project" "${APP_ENV[@]}" -e CI=true qa-agents-framework:check "$@"; }
           run version
           set +e
