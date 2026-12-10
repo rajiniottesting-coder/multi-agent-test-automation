@@ -97,6 +97,16 @@ def unreachable(page_name: str):
     return None
 
 
+def blank_page(page_name: str) -> bool:
+    """True when a rule says this page answers an empty document (E369): it
+    loads, and none of its keys appear - the page check's NOT RENDERED."""
+    for r in _matching("page_blank"):
+        if r.get("args", {}).get("page") == page_name:
+            logger.error("VALIDATION WINDOW: page %s answers an empty document", page_name)
+            return True
+    return False
+
+
 # ── answers ─────────────────────────────────────────────────────────────────
 def after_structured(schema: str, result, user_prompt: str = ""):
     for r in _matching(schema):

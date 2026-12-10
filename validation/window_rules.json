@@ -292,7 +292,7 @@
    }
   },
   {
-   "row": "E298",
+   "row": "E298 (a page answering 404 is still drift)",
    "when": {
     "workflow": "Inventory Health"
    },
@@ -302,8 +302,8 @@
    ],
    "do": "status",
    "args": {
-    "page": "contact_us",
-    "status": 521
+    "page": "test_cases",
+    "status": 404
    }
   },
   {
@@ -335,6 +335,21 @@
       "purpose": "Page object for the account information page (/signup)"
      }
     ]
+   }
+  },
+  {
+   "row": "E369",
+   "when": {
+    "workflow": "Agent 2 - Coder",
+    "story": "SCRUM-535"
+   },
+   "call": "page_blank",
+   "n": [
+    1
+   ],
+   "do": "blank",
+   "args": {
+    "page": "products"
    }
   }
  ]

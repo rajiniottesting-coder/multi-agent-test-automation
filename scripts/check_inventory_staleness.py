@@ -271,6 +271,9 @@ def main() -> int:
             return
         selectors = _page_selectors(entry)
         url = _abs(base_url, url_path)
+        from core import _window                         # VALIDATION WINDOW ONLY
+        if _window.blank_page(name):
+            url = "data:text/html,<html><body></body></html>"
         declared = dict(
             declared_conditional=set(entry.get("conditional") or []),
             declared_removed=set(entry.get("removed") or []),
