@@ -16,7 +16,8 @@ project must do, or "Nothing to change".
 - The container image installs every browser `test_run.browsers` accepts
   (chromium, firefox, webkit; `--build-arg BROWSERS=chromium` for a narrower
   one): a project consuming the image with firefox or webkit in its test run
-  found only chromium. *Container image* checks on every run that a project's
+  found only chromium. *Container image* checks on every run that every
+  command the image offers imports with its own dependencies, that a project's
   own tracker and repository-host adapters load in the image, and, by hand
   (`consumer: <owner>/<name>`), runs a project from a repository of its own
   on the image: its readiness checks and Agent 4's steps as commands.
