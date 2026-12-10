@@ -977,3 +977,15 @@ def test_a_page_that_did_not_render_is_not_called_a_redirect(monkeypatch, tmp_pa
     assert drift is None and "did not render" in why and "another page" not in why
     monkeypatch.setattr(em.subprocess, "run", fake_run({"pages": {}, "pages_not_rendered": []}))
     assert "another page" in em.read_page({"pages": {}}, "shop")[1]
+    # On the story it reads as a sentence: the page, then why (10 Dec 2026,
+    # live: "`products` it loaded but did not render").
+    monkeypatch.setattr(em, "read_page", lambda inv, name: (None, why))
+    tracker = _Tracker()
+    out = em.explore({"story": "PRJ-9", "pages": [], "reasons": [],
+                      "known_pages": {"orders": ["print_button"]}},
+                     tracker=tracker, host=_Host(), inventory=INV, original="{}",
+                     ctx=SimpleNamespace(base_url=BASE, inventory_file="i.json"),
+                     s=pe.settings(), links={}, open_prs=[], dry_run=False,
+                     llm_factory=lambda: None)
+    assert out["status"] == "empty"
+    assert f"`orders`: {why}" in tracker.comments["PRJ-9"][0]
