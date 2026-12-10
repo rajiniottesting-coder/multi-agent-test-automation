@@ -100,7 +100,12 @@ REQUIRED = ("core/version.py", "config/paths.py", "config/config.schema.yaml",
             "tests/conftest.py", "tests/step_defs/__init__.py", "tests/step_defs/conftest.py")
 LEFT_OUT = ("config/config.yaml", "app_inventory", "features", "prompts/app_context",
             "reports", "examples", "tests/unit", "tests/integration", "tests/sandbox",
-            ".github", "pytest.ini", ".secrets.baseline")
+            "pytest.ini", ".secrets.baseline", ".env.example",
+            # the framework's own release, image, security and prompt-replay
+            # workflows and repository files - not the client pipeline
+            ".github/CODEOWNERS", ".github/ISSUE_TEMPLATE", ".github/dependabot.yml",
+            ".github/workflows/container.yml", ".github/workflows/prompt_regression.yml",
+            ".github/workflows/release.yml", ".github/workflows/security.yml")
 KEPT_IN = {"pages": {"__init__.py", "base_page.py"},
            "tests/step_defs": {"__init__.py", "conftest.py"}}
 
@@ -108,6 +113,11 @@ KEPT_IN = {"pages": {"__init__.py", "base_page.py"},
 def contents_problems(framework: Path) -> list[str]:
     """An extracted release that misses a framework file or holds a project one."""
     problems = [f"missing {rel}" for rel in REQUIRED if not (framework / rel).is_file()]
+    # the pipeline a client repository copies (scripts/client_sync.py)
+    from core.ops_settings import section
+    problems += [f"missing the client pipeline's {rel}"
+                 for rel in section("pipelines").get("client_files") or ()
+                 if not (framework / rel).is_file()]
     problems += [f"holds the repository's own project file {rel}"
                  for rel in LEFT_OUT if (framework / rel).exists()]
     for folder, kept in KEPT_IN.items():
@@ -137,6 +147,7 @@ def smoke(tarball: Path, work: Path | None = None) -> list[str]:
     problems = contents_problems(framework)
     project = work / "client-project"
     shutil.copytree(framework / "templates" / "client", project)
+    (project / ".git").mkdir()          # a repository's root: the pipeline is synced too
     env = {k: v for k, v in os.environ.items() if k not in ("QA_PROJECT_PATH", "PYTHONPATH")}
     env.update(PYTHONPATH=str(framework), QA_PROJECT_ROOT=str(project))
 
@@ -146,7 +157,12 @@ def smoke(tarball: Path, work: Path | None = None) -> list[str]:
 
     steps = [
         ("sync the runtime files", ("-m", "scripts.client_sync", "--root", "."), {0}),
-        ("check the runtime files", ("-m", "scripts.client_sync", "--root", ".", "--check"), {0}),
+        ("check the runtime and pipeline files",
+         ("-m", "scripts.client_sync", "--root", ".", "--check"), {0}),
+        ("find the pipeline in the project",
+         ("-c", "import sys; from pathlib import Path; from core.ops_settings import section; "
+                "m = [f for f in section('pipelines')['client_files'] if not Path(f).is_file()]; "
+                "print('missing:', m) if m else None; sys.exit(1 if m else 0)"), {0}),
         ("check the config against the schema",
          ("-c", "from core.config_schema import enforce; enforce()"), {0}),
         ("collect the project's suite",

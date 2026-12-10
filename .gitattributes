@@ -34,13 +34,22 @@
 # `git archive` leaves out every path marked export-ignore, so a release holds
 # the framework and none of this repository's own application project
 # (Automation Exercise): its config, inventory, notes, features, page objects,
-# step definitions, reports, CI workflows, the example projects, and the
-# framework's own tests. The runtime files a client copies (scripts/client_sync)
-# are kept: base_page.py, the two conftest.py files and the package markers.
+# step definitions, reports, the example projects, the framework's own tests
+# and its own release, image, security and prompt-replay workflows. What a
+# client copies (scripts/client_sync) is kept: base_page.py, the two conftest.py
+# files, the package markers, and the pipeline - the agent workflows and the
+# actions they use (`pipelines.client_files`).
 # A folder is named without a trailing slash (an attributes file never matches
 # `dir/`), and a pattern with a slash is anchored at the root, so the template's
 # own folders (templates/client/features, .github) are kept.
-/.github                     export-ignore
+/.github/CODEOWNERS          export-ignore
+/.github/ISSUE_TEMPLATE      export-ignore
+/.github/dependabot.yml      export-ignore
+/.github/workflows/container.yml export-ignore
+/.github/workflows/prompt_regression.yml export-ignore
+/.github/workflows/release.yml export-ignore
+/.github/workflows/security.yml export-ignore
+/.env.example                export-ignore
 /.secrets.baseline           export-ignore
 /app_inventory               export-ignore
 /features                    export-ignore

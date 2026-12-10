@@ -76,8 +76,15 @@ jobs:
           cp -r templates/client "$PROJECT"
           chmod -R a+rwX "$PROJECT"
           run() { docker run --rm -v "$PROJECT:/project" qa-agents-framework:check "$@"; }
-          run sync --root .
+          # --pipeline: a repository of its own gets the agent workflows and
+          # actions from the image too (pipelines.client_files).
+          run sync --root . --pipeline
           run sync --root . --check
+          for f in .github/workflows/agent4_runner.yml .github/actions/qa-framework/action.yml; do
+            if [ ! -f "$PROJECT/$f" ]; then
+              echo "::error::the image did not hand the project its pipeline ($f)"; exit 1
+            fi
+          done
           set +e
           run onboard --root . | tee "$RUNNER_TEMP/onboard.txt"
           set -e
