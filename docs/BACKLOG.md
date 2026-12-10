@@ -82,7 +82,7 @@ and a model call is made only when a name match cannot decide.
 | ID | Item | Today (gap) | Priority | Cost | Was | Status |
 |---|---|---|---|---|---|---|
 | P1 | Package the framework (a versioned package or submodule) separately from a project's content | Framework and the application's tests share one repository; a fix does not reach another project | P1 when more than one project uses it | A | | On hold (owner, 15 Nov 2026) |
-| P3 | Adapters for other trackers and repository hosts, when a project needs one | Jira and GitHub only (the adapter pattern is in place) | P3 | A | | On hold (owner, 17 Nov 2026) |
+| P3 | Adapters for other trackers and repository hosts, when a project needs one | Jira and GitHub only are written. Since #711 a project plugs its own in without editing the framework (`tracker` / `repo_host.adapter_module`; proven in the image, E372) - what is left is writing a real adapter for a named tool | P3 | A | | On hold (owner, 17 Nov 2026) |
 
 ## Estimated model spend to build and prove it
 
