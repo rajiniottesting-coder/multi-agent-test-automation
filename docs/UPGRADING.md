@@ -11,7 +11,7 @@ project takes a new one.
 | Where the project lives | How it runs the framework |
 |---|---|
 | Its own repository, made from `templates/client/` | A checkout of a framework tag at `.qa-framework/`, on `PYTHONPATH`, with `QA_PROJECT_ROOT` at the project (templates/client/README.md) |
-| Its own repository, agents included | The framework's container image (`ghcr.io/<owner>/qa-agents-framework:<version>`) with the project mounted at `/project`: `templates/client/.github/workflows/qa-agents.yml`, or `templates/ci/` for other CI systems |
+| Its own repository, its pipeline | The framework's own workflows and actions, copied into `.github/` by `scripts/client_sync.py` with the runtime files; each job checks out the release `.framework-version` names (templates/client/README.md, "The pipeline"). Upgrading re-syncs them. On another CI system: the framework's container image (`ghcr.io/<owner>/qa-agents-framework:<version>`) with the project mounted at `/project`, `templates/ci/` |
 | A folder of the framework's repository (`examples/<app>/`) | The repository's own code; the workflows set `QA_PROJECT_ROOT` and `QA_PROJECT_PATH` to the folder (`.github/actions/qa-project`); its runtime files are re-synced in the same pull request as a framework change to them (a unit test fails otherwise) |
 | The framework repository's root (this repository's own project) | Nothing to set: both roots are the repository |
 

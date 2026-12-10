@@ -13,6 +13,7 @@ prompts/app_context/core.md   the notes Agent 1 and Agent 2 read; one module per
 features/                     Gherkin features (Agent 2 writes them; one is your reference)
 pages/                        page objects; base_page.py is the framework's (synced, never edited)
 tests/step_defs/              step definitions; conftest.py is the framework's (synced, never edited)
+.github/                      the framework's pipeline: its workflows and actions (synced, never edited)
 .framework-version            the framework release and the hash of each synced file
 ```
 
@@ -31,7 +32,7 @@ tests/step_defs/              step definitions; conftest.py is the framework's (
 
    ```bash
    export PYTHONPATH="$PWD/.qa-framework" QA_PROJECT_ROOT="$PWD"
-   python -m scripts.client_sync --root .        # copy the runtime files, write .framework-version
+   python -m scripts.client_sync --root .        # copy the runtime files and the pipeline, write .framework-version
    ```
 4. Replace every `<placeholder>` in `config/config.yaml` and
    `prompts/app_context/core.md`; copy `.env.example` to `.env` and fill it.
@@ -51,41 +52,56 @@ tests/step_defs/              step definitions; conftest.py is the framework's (
 - Another environment: `QA_ENV=<profile>` picks a profile from
   `environments` in `config/config.yaml` (its base URL and its own
   credentials); unset, the top-level settings apply.
-- The CI workflow `.github/workflows/qa-tests.yml` does the same on every pull
-  request against the pinned release - the workers and browsers `test_run`
-  lists, and `QA_ENV` from the repository variable - and fails when a synced
-  file was edited or the config does not match the release's schema.
+
+## The pipeline
+
+This repository runs the framework's whole pipeline - the same workflow files
+the framework's own repository runs, copied into `.github/` by
+`python -m scripts.client_sync --root .` (in a git repository's root it copies
+them by default; the list is the framework's `pipelines.client_files`
+setting) and hash-checked like `base_page.py`: Agent 0's impact analysis,
+Agents 1, 2 and 3, Agent 4's test selection, turn-taking and browser run (the
+workers and browsers `test_run` lists, `QA_ENV` from the repository variable),
+Agent 5's report on the story and defects from failures on main, the hand-off
+between agents, *story Done on merge*, the sweeper, the health checks, the
+inventory checks and the reports. Each job checks out the framework release
+`.framework-version` names into `.qa-framework/`
+(`.github/actions/qa-framework`); Agent 4 fails a run whose synced file was
+edited - the fix belongs in the framework. The release-only workflows
+(release, container image, security scans, prompt regression) stay the
+framework's. To try the framework before a release is tagged, add
+`"framework_ref": "<commit or tag>"` to `.framework-version` (kept by the
+sync; remove it to go back to the release).
+
+The **Setup check** workflow (Actions tab, *Run workflow*) lists every
+setting below that is missing, and what each one is for.
 
 ## Repository settings
 
 | Setting | Tab | Read by |
 |---|---|---|
-| `QA_FRAMEWORK_REPO` | variable | qa-tests: the framework repository (`owner/name`) |
-| `QA_FRAMEWORK_IMAGE` | variable | qa-agents: `ghcr.io/<owner>/qa-agents-framework:<version>` |
-| `QA_FRAMEWORK_TOKEN` | secret | both: reads the framework repository and its image (private) |
-| `QA_ENV` | variable, optional | qa-tests: the `environments` profile to test |
-| `APP_USER_<ROLE>`, `APP_PASSWORD` | secret | qa-tests: one per login role (`_W<n>` per worker with `per_worker`) |
-| `QA_AGENT_TOKEN` | secret | qa-agents: writes branches and pull requests (a GitHub App token or a PAT) |
-| `JIRA_URL`, `JIRA_PROJECT_KEY`, `JIRA_BOARD_ID`, `OPENAI_API_BASE`, `LLM_MODEL`, `LLM_MODEL_LIGHT` | variable | qa-agents |
-| `JIRA_EMAIL`, `JIRA_API_TOKEN`, `OPENAI_API_KEY` | secret | qa-agents |
+| `QA_FRAMEWORK_REPO` | variable | every job: the framework repository (`owner/name`) |
+| `QA_FRAMEWORK_TOKEN` | secret | every job: reads it (a private framework repository) |
+| `QA_ENV` | variable, optional | Agent 4: the `environments` profile to test |
+| `APP_USER_<ROLE>`, `APP_PASSWORD[_<ROLE>]` | secret | the browser runs, the inventory checks, Agent 2: one per login role the features name (`_W<n>` per worker with `per_worker`); handed on by their names, no workflow lists them |
+| `GH_APP_CLIENT_ID` (variable), `GH_APP_PRIVATE_KEY` (secret) | both | the agents' identity on the repository (the framework's GUIDE, "The agents' GitHub App") |
+| `JIRA_URL`, `JIRA_PROJECT_KEY`, `JIRA_BOARD_ID`, `OPENAI_API_BASE`, `LLM_MODEL`, `LLM_MODEL_LIGHT` | variable | the agents |
+| `JIRA_EMAIL`, `JIRA_API_TOKEN`, `OPENAI_API_KEY` | secret | the agents |
 
-A repository of its own gets the browser tests and Agents 1-3, not the whole
-pipeline (the framework's `docs/KNOWN_LIMITATIONS.md`, L64).
+The full list, with what each one does, is the framework's GUIDE ("CI
+secrets"); the Setup check reads it from the workflows themselves.
 
-## The agents
+## Another CI system
 
-`.github/workflows/qa-agents.yml` runs Agents 1, 2 and 3 from the framework's
-container image (`ghcr.io/<owner>/qa-agents-framework:<version>`, the version
-in `.framework-version`): by hand, from a tracker rule (`repository_dispatch`
-with the agent as event type), and on every pull request (Agent 3). Its header
-lists the variables and secrets it needs. On another CI system, run the same
-image with the project mounted at `/project`: `python -m scripts.qa <agent>`
+The pipeline files here are GitHub Actions. On another CI system, run the
+framework's container image (`ghcr.io/<owner>/qa-agents-framework:<version>`)
+with the project mounted at `/project`: `python -m scripts.qa <command>`
 (examples in the framework's `templates/ci/`).
 
 ## Upgrade the framework
 
 Read the framework's `docs/UPGRADING.md` and the CHANGELOG section of the new
 version, check out the new tag at `.qa-framework/`, then run
-`python -m scripts.client_sync --root .` and commit the changed runtime files
-with `.framework-version`. `python -m scripts.onboarding_check --root .` names
+`python -m scripts.client_sync --root .` and commit the changed runtime and
+pipeline files with `.framework-version`. `python -m scripts.onboarding_check --root .` names
 any config key the new schema no longer accepts.

@@ -22,7 +22,7 @@ markers already written with JIRA are still read after it changes.
 
 | Where | How | When |
 |---|---|---|
-| Its own repository | Start from `templates/client/` (its README): the project's files only, a framework release checked out at `.qa-framework/` on `PYTHONPATH`, `QA_PROJECT_ROOT` at the project, the runtime files synced by `scripts/client_sync.py`, its browser tests in `.github/workflows/qa-tests.yml` | The application's team owns its tests and takes framework releases on its own schedule ([UPGRADING.md](./UPGRADING.md)) |
+| Its own repository | Start from `templates/client/` (its README): the project's files only, a framework release checked out at `.qa-framework/` on `PYTHONPATH`, `QA_PROJECT_ROOT` at the project, the runtime files and the framework's own pipeline (its workflows and actions: Agents 0 to 5, the hand-off, the sweeper, the health checks) synced by `scripts/client_sync.py` | The application's team owns its tests and takes framework releases on its own schedule ([UPGRADING.md](./UPGRADING.md)) |
 | A folder of this repository (`examples/<app>/`, e.g. `examples/todomvc/`) | Copy `templates/client/` into the folder, run `python -m scripts.client_sync --root examples/<app>`, give its stories a label (`tracker.scope.labels`) and add the label to the root config's `tracker.scope.excluded_labels`; start Agents 1 and 2 and *Inventory draft* with the folder as `project` - pull requests find their project by their files | Several applications share one framework checkout and its agent workflows |
 | This repository's root | Replace this project's files (the changes below) | One application at a time |
 
@@ -509,9 +509,14 @@ bypasses them (`tests/unit/test_tracker_abstraction.py`,
    build checks them. `get_story`, `get_comments` and `get_subtasks` return
    text as Markdown or plain text: a tracker that stores HTML or a rich-text
    document converts it in the adapter; the framework never parses HTML.
-2. Register it (`register_adapter("<name>", factory)`) and set
+2. Register it (`register_adapter("<name>", factory, required_env=[...],
+   optional_env=[...], issue_url=(variable, template))`) and set
    `tracker.type: "<name>"`; set `tracker.key_pattern` when its issue ids
-   are not `PROJ-123`.
+   are not `PROJ-123`. The variables it declares are what the workflows hand
+   the agents (`.github/actions/tracker-settings`: from the repository's
+   secrets, else its variables) and what the setup check asks for - no
+   workflow names a tracker's settings, so none needs editing, a client
+   project's synced copy included.
 3. Text the framework writes is Markdown - pipe tables, fenced `json` data
    blocks it reads back. A tracker that renders Markdown needs nothing more;
    one with its own markup adds `render_markdown(markdown) -> str` (Jira's:
