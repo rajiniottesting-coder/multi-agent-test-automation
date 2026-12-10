@@ -265,7 +265,7 @@ def test_a_failed_tests_trace_keeps_no_login_secret(tmp_path):
     assert redaction.scrub_file(trace, env) == 0                  # nothing left
     body = tmp_path / "body.txt"                # a form body: URL-encoded; short values stay
     body.write_bytes(b"email=a%40b.org&password=p%40ss+word 123")
-    assert redaction.scrub_file(body, {"APP_USER_X": "a@b.org", "APP_PASSWORD": "p@ss word",
+    assert redaction.scrub_file(body, {"APP_USER_X": "a@b.org", "APP_PASSWORD": "p@ss word",  # pragma: allowlist secret
                                        "APP_PASSWORD_X": "123"}) == 2
     assert body.read_bytes() == b"email=[redacted]&password=[redacted] 123"
     for conftest in ("tests/conftest.py", "examples/todomvc/tests/conftest.py"):
