@@ -174,12 +174,13 @@ def explore(req: dict, *, tracker, host, inventory: dict, original: str, ctx, s:
         _comment(tracker, story_id, pe.not_found_comment(
             "no link on the application's pages leads to a page the inventory lacks"), dry_run)
         return {"story": story_id, "status": "no_link"}
-    path = pe.by_name(wanted, candidates)
+    why_text = "\n".join(str(r) for r in req.get("reasons") or [])
+    path = pe.by_name(wanted, candidates, why_text)
     how = (f"the generated code named page `{wanted[0] if len(wanted) == 1 else wanted}`, and "
            f"exactly one link on the application leads to `{path}`") if path else ""
     if not path:
         named = pe.names_in(req.get("reasons"))
-        path = pe.by_name(named, candidates)
+        path = pe.by_name(named, candidates, why_text)
         how = (f"the refusal names `{'`, `'.join(named)}`, and exactly one link on the "
                f"application leads to `{path}`") if path else ""
     if not path:
