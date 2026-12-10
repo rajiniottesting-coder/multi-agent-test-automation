@@ -141,7 +141,8 @@
         "brands_heading": "text=\"Brands\"",
         "category_heading": "text=\"Category\"",
         "kids_link": "a[href='#Kids']",
-        "women_link": "a[href='#Women']"
+        "women_link": "a[href='#Women']",
+        "men_link": "a[href='#Men']"
       },
       "multi_match": [
         "product_cards",
@@ -171,7 +172,10 @@
         "searched_products_heading",
         "view_cart_link_in_modal"
       ],
-      "conditional_note": "None of these exist on a freshly loaded page, so a tool that only navigates always reads them as absent - that is its reach, not a broken selector. added_modal, continue_shopping_button and view_cart_link_in_modal appear only after a product is added to the cart. searched_products_heading appears only after a search has run."
+      "conditional_note": "None of these exist on a freshly loaded page, so a tool that only navigates always reads them as absent - that is its reach, not a broken selector. added_modal, continue_shopping_button and view_cart_link_in_modal appear only after a product is added to the cart. searched_products_heading appears only after a search has run.",
+      "planned": [
+        "men_link"
+      ]
     },
     "cart": {
       "url": "/view_cart",
