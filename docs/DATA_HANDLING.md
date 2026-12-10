@@ -56,6 +56,12 @@ send nothing for caching.
   the application under test, kept 3 days) and the GitHub Pages reports site.
   Screenshots and videos show whatever the application showed: run the
   pipeline against a test environment with test data, never production data.
+  A failed test's Playwright trace records what was typed and the requests
+  the page sent, so every login and credential value in it is replaced with
+  `[redacted]` before it is kept (`core.redaction.scrub_file`; a trace that
+  cannot be cleaned is not kept). A screenshot or video still shows a login's
+  user name if the page showed it; a password field is masked. In a public
+  repository anyone signed in to GitHub can download the artifacts.
 
 ## A support bundle
 
