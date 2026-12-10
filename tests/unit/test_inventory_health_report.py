@@ -296,3 +296,36 @@ def test_declared_families_and_conditional_keys_are_never_tightened(vl, monkeypa
     vl._verify_page(MagicMock(), "https://x.test", "p", entry, 0, False)
     out = capsys.readouterr().out
     assert "fix:" not in out and "note:" not in out.replace("note: declared multi_match", "")
+
+
+def test_each_ambiguous_match_says_where_it_is():
+    """An AMBIG line names each match's nearest ancestors, its XPath and its
+    place on the page, so a person can find it in the browser's inspector
+    (10 Dec 2026: a bare "<span> shown '...'" did not say where the
+    second heading was)."""
+    import os
+    sync = pytest.importorskip("playwright.sync_api")
+    from inventory_tools.browser import describe_locator
+    pw = sync.sync_playwright().start()
+    try:
+        exe = os.environ.get("CHROMIUM_EXECUTABLE")
+        b = pw.chromium.launch(**({"executable_path": exe} if exe else {}))
+    except Exception as exc:                                   # noqa: BLE001
+        pw.stop()
+        pytest.skip(f"no browser to launch here: {type(exc).__name__}")
+    try:
+        page = b.new_page()
+        page.set_content('<header id="top"><ul class="nav"><li><a href="#">'
+                         '<span>All Items</span></a></li></ul></header>'
+                         '<main><h2 class="title">All Items</h2></main>'
+                         '<aside><ins class="adsbygoogle"><div id="aswift_1_host">'
+                         '<span>All Items</span></div></ins></aside>')
+        lines = describe_locator(page.locator('text="All Items"'))
+    finally:
+        b.close()
+        pw.stop()
+    assert len(lines) == 3
+    assert "third-party ad" in lines[2] and "third-party ad" not in lines[0] + lines[1]
+    assert lines[0].startswith('<span> shown "All Items" - in header#top > ul.nav > li > a; '
+                               'xpath /html[1]/body[1]/header[1]/ul[1]/li[1]/a[1]/span[1]; at x=')
+    assert "in main; xpath /html[1]/body[1]/main[1]/h2[1]" in lines[1]
