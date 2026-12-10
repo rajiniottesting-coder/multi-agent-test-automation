@@ -816,6 +816,53 @@ def test_the_image_leaves_out_what_the_release_archive_leaves_out():
     assert (REPO / "LICENSE").read_text(encoding="utf-8").startswith("MIT License\n\nCopyright (c) ")
 
 
+def test_the_image_names_no_application_of_this_repository():
+    """The image is reused by other projects: no file it ships names this
+    repository's own applications - their names, hosts, tracker key prefixes,
+    login roles (10 Dec 2026: workflow inputs gave this repository's own issue
+    keys as examples, the manual described this repository's application). The
+    identifiers come
+    from those projects, so a new example project is covered with no edit."""
+    from scripts import release
+    ids = release.app_identifiers()
+    assert {"application name (the root project)", "login role (the root project)"} <= set(ids.values())
+    assert any(v.startswith("tracker key prefix") for v in ids.values())
+    files = release.image_files()
+    assert "core/version.py" in files and "docs/UPGRADING.md" in files
+    assert not any(f.startswith(("features/", "app_inventory/", "tests/unit/")) for f in files)
+    assert release.neutrality_problems(release.ROOT, ids, files) == []
+
+
+def test_a_login_role_is_found_however_the_features_word_the_sign_in(tmp_path):
+    """The roles come from the login variables a project's own files name, not
+    only from features worded "I log in as a "<role>" user"."""
+    from scripts import release
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "config.yaml").write_text(
+        "app_under_test:\n  name: Shop\n  base_url: https://shop.example.test\n", encoding="utf-8")
+    (tmp_path / "tests" / "step_defs").mkdir(parents=True)
+    (tmp_path / "tests" / "step_defs" / "test_admin.py").write_text(
+        'ROLE_VARS = ("APP_USER_ADMIN_W1", "APP_USER_<ROLE>")\n', encoding="utf-8")
+    (tmp_path / "features").mkdir()
+    (tmp_path / "features" / "admin.feature").write_text(
+        "Feature: a\n  # JIRA: SHOP-12 (hash: 0)\n  Scenario: b\n    Given I am logged in as the admin\n",
+        encoding="utf-8")
+    ids = release.app_identifiers(tmp_path)
+    assert {"Shop", "shop.example.test", "SHOP-", "APP_USER_ADMIN"} <= set(ids)
+    assert not any("ROLE" in i for i in ids)
+
+
+def test_dockerignore_patterns_read_as_docker_reads_them():
+    """`*` stops at a slash and `**` crosses folders, as in Docker - fnmatch's
+    `*` crosses slashes, so `!docs/*.md` would have kept docs/a/b.md too."""
+    from scripts.release import _dockerignore_regex as rx
+    assert rx("docs/*.md").match("docs/UPGRADING.md") and not rx("docs/*.md").match("docs/a/b.md")
+    assert rx("**/__pycache__").match("core/x/__pycache__/m.pyc")
+    assert rx("**/*.pyc").match("a.pyc") and rx("**/*.pyc").match("core/a.pyc")
+    assert rx("examples").match("examples/todomvc/config/config.yaml")
+    assert not rx("examples").match("examples_x/a.py")
+
+
 def test_the_image_installs_the_lock_without_the_dev_only_tools():
     """The image ships what a project, an agent or a report runs - not the
     framework's own lint tools (ShellCheck's binary is GPL-3.0)."""

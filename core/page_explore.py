@@ -302,7 +302,7 @@ def by_name(wanted, candidates, text: str = "") -> str | None:
         return hits[0]
     if hits:
         return None
-    # A name for a page TEMPLATE (`brand_products` for /brand_products/<x>):
+    # A name for a page TEMPLATE (`team_reports` for /team_reports/<x>):
     # every link under that parent is one of its pages. The one read is the
     # record the refusal names (`text`) - the first of them read at random
     # was a record the story does not use, and one the site redirects away
@@ -356,7 +356,7 @@ def family_of(path: str, candidates, min_members: int = 3) -> dict | None:
 def common_to_records(drift: dict, name: str, other: dict | None) -> tuple:
     """(drift, only_first): a page template read at two of its records keeps
     only the elements both readings give with the same selector. The rest -
-    the first record's own heading ("<Brand> - Madame Products"), a link naming
+    the first record's own heading ("<Group> - Acme Reports"), a link naming
     it - would give the template a key that matches one record only (10 Dec
     2026: a template was proposed with a heading key named after the record
     read). `only_first` is [{"element", "selector"}] for the pull request.
@@ -535,7 +535,7 @@ _COUNT = re.compile(r"[(\[]\s*\d+\s*[)\]]|(?<![\w.])\d+(?![\w.])")
 def link_words(text) -> str:
     """A link's words as a name: a count badge the application prints next to
     it - `(6)`, `[12]`, a bare number - is not part of the name (10 Dec 2026: a
-    page was named `(6) POLO`), and an all-capitals text written so only by
+    page was named `(6) ACME`), and an all-capitals text written so only by
     CSS reads in title case."""
     words = " ".join(_COUNT.sub(" ", str(text or "")).split())
     if words.isupper() and len(words) > 3:

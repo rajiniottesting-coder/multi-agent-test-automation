@@ -20,7 +20,7 @@ on:
   workflow_dispatch:
     inputs:
       branch:
-        description: "Head branch, e.g. auto/SCRUM-5-login (manual run only)"
+        description: "Head branch, e.g. auto/PRJ-5-login (manual run only)"
         required: true
         type: string
       dry_run:
