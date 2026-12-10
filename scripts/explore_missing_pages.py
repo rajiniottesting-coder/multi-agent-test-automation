@@ -237,8 +237,14 @@ def explore(req: dict, *, tracker, host, inventory: dict, original: str, ctx, s:
         # template (pe.common_to_records).
         other_stub = copy.deepcopy(stub)
         other_stub["pages"][name]["url_sample"] = family["second"]
-        other, _why = read_page(other_stub, name)
+        other, why = read_page(other_stub, name)
         drift, one_record = pe.common_to_records(drift, name, other)
+        if other is None:
+            # Said, not dropped: the reviewer must know a record's own heading
+            # may still be among the elements.
+            how += (f". The second record `{family['second']}` could not be read ({why}), so "
+                    "the elements are those of one record only - a heading naming it may be "
+                    "among them")
     drift, template = pe.template_content(drift, name, stub)
     cfg = _cfg()
     upd = iu.build_update(drift, stub, set(),
