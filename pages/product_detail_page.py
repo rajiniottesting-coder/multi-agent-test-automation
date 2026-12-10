@@ -139,6 +139,53 @@ class ProductDetailPage(BasePage):
         self.fill(self.sel("review_textarea"), text)
         self.click(self.sel("review_submit_button"))
 
+    def scroll_to_review_form(self) -> None:
+        """Scroll the Write Your Review section into view.
+
+        Mirrors the manual step of scrolling down to the review section before
+        reading or filling it. Confirms the page first so a scenario that
+        reached here from the wrong place fails fast rather than scrolling a
+        page that has no such section.
+        """
+        self.require_own_page()
+        self.scroll_into_view(self.sel("review_form_element"))
+
+    def fill_review_name(self, name: str) -> None:
+        """Type the reviewer's name into the Name field (empty string allowed).
+
+        Confirms the page first, because this may be the opening action of a
+        step that fills before any other interaction has established where the
+        browser is.
+        """
+        self.require_own_page()
+        self.fill(self.sel("review_name_input"), name)
+
+    def fill_review_email(self, email: str) -> None:
+        """Type the reviewer's email into the Email field (empty string allowed)."""
+        self.require_own_page()
+        self.fill(self.sel("review_email_input"), email)
+
+    def fill_review_text(self, text: str) -> None:
+        """Type the review body into the Review text field (empty string allowed)."""
+        self.require_own_page()
+        self.fill(self.sel("review_textarea"), text)
+
+    def clear_review_form(self) -> None:
+        """Empty all three review fields without submitting.
+
+        Used between the variants of the negative scenario so each attempt
+        starts from a blank form rather than inheriting the previous values.
+        """
+        self.require_own_page()
+        self.clear(self.sel("review_name_input"))
+        self.clear(self.sel("review_email_input"))
+        self.clear(self.sel("review_textarea"))
+
+    def click_submit_review(self) -> None:
+        """Click the review form's Submit button."""
+        self.require_own_page()
+        self.click(self.sel("review_submit_button"))
+
     # ── cart: actions ────────────────────────────────────────
     def set_quantity(self, quantity: int) -> None:
         """Set the quantity BEFORE adding to cart.
