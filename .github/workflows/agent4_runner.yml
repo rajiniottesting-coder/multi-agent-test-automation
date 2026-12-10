@@ -411,6 +411,7 @@ jobs:
         # workflow, scripts/client_sync.py) has no framework unit suite - the
         # release it runs passed this gate before it was tagged.
         if: env.QA_FRAMEWORK_SELF == 'true'
+        timeout-minutes: 12
         env:
           UNIT_TESTS_NO_SKIPS: "1"
           UNIT_TESTS_BROWSER: ${{ steps.browser.outcome == 'success' }}
@@ -428,6 +429,7 @@ jobs:
           mkdir -p reports
           pytest tests/unit/ \
             -n auto \
+            -o faulthandler_timeout=240 \
             --durations=15 \
             --junit-xml=reports/junit-unit.xml \
             -v
