@@ -40,6 +40,11 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
         with:
           ref: main
+      - name: The framework (this repository, or the release a client project is pinned to)
+        uses: ./.github/actions/qa-framework
+        with:
+          repository: ${{ vars.QA_FRAMEWORK_REPO }}
+          token: ${{ secrets.QA_FRAMEWORK_TOKEN }}
 
       - name: Select the project (scripts/qa_project.py)
         uses: ./.github/actions/qa-project
@@ -55,7 +60,24 @@ jobs:
       - name: Install Python dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install --require-hashes -r requirements.lock
+          pip install --require-hashes -r "$QA_FRAMEWORK_ROOT/requirements.lock"
+
+      - name: The tracker's settings (the ones its adapter declares)
+        # Whichever tracker config.yaml names: its adapter's variables, from
+        # the secrets or the variables - the check below reports each one.
+        uses: ./.github/actions/tracker-settings
+        with:
+          secrets: ${{ toJSON(secrets) }}
+          vars: ${{ toJSON(vars) }}
+
+      - name: Which application login secrets are set (names only)
+        # APP_USER_<ROLE> / APP_PASSWORD: the roles are the application's, so
+        # no workflow lists them; this hands on their NAMES (APP_SECRET_NAMES),
+        # never a value, for the login check below.
+        uses: ./.github/actions/app-secrets
+        with:
+          secrets: ${{ toJSON(secrets) }}
+          names-only: "true"
 
       - name: Check the setup (scripts/setup.py)
         working-directory: ${{ env.QA_DIR || '.' }}
@@ -64,31 +86,23 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           GITHUB_REPO: ${{ github.repository }}
           IN_APPLY: ${{ inputs.apply }}
-          # The tracker check signs in as the agents do.
-          JIRA_URL: ${{ vars.JIRA_URL }}
-          JIRA_PROJECT_KEY: ${{ vars.JIRA_PROJECT_KEY }}
-          JIRA_EMAIL: ${{ secrets.JIRA_EMAIL }}
-          JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
+          # The tracker check signs in as the agents do, with the settings the
+          # tracker step above handed on.
           # Whether each secret and variable the workflows read is set:
           # "true" or "false", never its value (scripts/setup.py --from-environment).
-          SET_APP_PASSWORD: ${{ secrets.APP_PASSWORD != '' }}
-          SET_APP_USER_REGISTERED: ${{ secrets.APP_USER_REGISTERED != '' }}
           SET_GH_APP_PRIVATE_KEY: ${{ secrets.GH_APP_PRIVATE_KEY != '' }}
           SET_GH_PAT: ${{ secrets.GH_PAT != '' }}
-          SET_JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN != '' }}
-          SET_JIRA_EMAIL: ${{ secrets.JIRA_EMAIL != '' }}
           SET_OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY != '' }}
           SET_GH_APP_CLIENT_ID: ${{ vars.GH_APP_CLIENT_ID != '' }}
           SET_GH_REPO: ${{ vars.GH_REPO != '' }}
-          SET_JIRA_BOARD_ID: ${{ vars.JIRA_BOARD_ID != '' }}
-          SET_JIRA_PROJECT_KEY: ${{ vars.JIRA_PROJECT_KEY != '' }}
-          SET_JIRA_URL: ${{ vars.JIRA_URL != '' }}
           SET_LLM_MODEL_FALLBACK: ${{ vars.LLM_MODEL_FALLBACK != '' }}
           SET_LLM_MODEL_LIGHT: ${{ vars.LLM_MODEL_LIGHT != '' }}
           SET_LLM_PRICE_INPUT_PER_1M: ${{ vars.LLM_PRICE_INPUT_PER_1M != '' }}
           SET_LLM_PRICE_OUTPUT_PER_1M: ${{ vars.LLM_PRICE_OUTPUT_PER_1M != '' }}
           SET_OPENAI_API_BASE: ${{ vars.OPENAI_API_BASE != '' }}
           SET_QA_ENV: ${{ vars.QA_ENV != '' }}
+          SET_QA_FRAMEWORK_REPO: ${{ vars.QA_FRAMEWORK_REPO != '' }}
+          SET_QA_FRAMEWORK_TOKEN: ${{ secrets.QA_FRAMEWORK_TOKEN != '' }}
         run: |
           ARGS=(--from-environment)
           if [ "$IN_APPLY" = "true" ]; then ARGS+=(--apply); fi

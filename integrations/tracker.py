@@ -428,13 +428,47 @@ def get_tracker(tracker_type: Optional[str] = None, *, fresh: bool = False) -> T
     return instance
 
 
+def _type_from_text(text: str, section: str) -> str:
+    """`<section>.type` read from YAML text without a parser: the first
+    child key level of a top-level `<section>:` block."""
+    child = None
+    inside = False
+    for line in text.splitlines():
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        indent = len(line) - len(line.lstrip())
+        if indent == 0:
+            if inside:
+                return ""
+            inside = line.split("#")[0].strip() == f"{section}:"
+            continue
+        if inside:
+            child = indent if child is None else child
+            m = re.match(r"type:[ \t]*[\"']?([\w-]+)", line.strip())
+            if indent == child and m:
+                return m.group(1)
+    return ""
+
+
 def _configured_type() -> str:
-    """`tracker.type` from config.yaml, or "jira"."""
+    """`tracker.type` from config.yaml, or "jira". Also before the
+    dependencies are installed (no YAML parser yet: a CI step handing the job
+    the tracker's settings, scripts/tracker_settings.py), when the line is
+    read as text - else such a step would take the default tracker."""
+    try:
+        from config.paths import CONFIG_YAML
+    except Exception:                      # noqa: BLE001
+        return "jira"
     try:
         from core import yaml_io
-        from config.paths import CONFIG_YAML
         data = yaml_io.load_file(CONFIG_YAML) or {}
         return (data.get("tracker") or {}).get("type", "jira")
+    except ImportError:
+        try:
+            text = open(CONFIG_YAML, encoding="utf-8").read()
+        except OSError:
+            return "jira"
+        return _type_from_text(text, "tracker") or "jira"
     except Exception:                      # missing/rewritten config -> default
         return "jira"
 

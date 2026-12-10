@@ -164,4 +164,7 @@ def test_the_workflow_verifies_once_more_only_when_the_application_is_up():
     assert names.index("probe") < names.index("retry") < names.index("Report")
     report = s["Report"]
     assert report["env"]["RETRY_CODE"] == "${{ steps.retry.outputs.code }}"
-    assert "--alert" in report["run"] and "JIRA_API_TOKEN" in report["env"]
+    assert "--alert" in report["run"]
+    uses = [str(v.get("uses", "")) for v in s.values()]
+    at = next(i for i, u in enumerate(uses) if u.endswith("/actions/tracker-settings"))
+    assert names.index("retry") < at < names.index("Report"), "the tracker's settings reach the report"

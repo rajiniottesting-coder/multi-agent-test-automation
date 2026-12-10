@@ -179,7 +179,14 @@ def test_the_run_tests_check_decides_with_the_tracker():
     assert job["name"] == "Run Tests", "the check a ruleset requires"
     decide = next(s for s in job["steps"] if s.get("name") == "Decide the E2E result")
     assert decide["run"].rstrip().endswith("--expected-failures")
-    assert set(decide["env"]) == {"JIRA_URL", "JIRA_EMAIL", "JIRA_API_TOKEN", "JIRA_PROJECT_KEY"}
+    # The tracker's settings come from the step that hands on its adapter's
+    # names - after the browser run and the retry, so the pull request's test
+    # code never sees the tracker's token.
+    names = [s.get("name") for s in job["steps"]]
+    settings = [i for i, s in enumerate(job["steps"])
+                if str(s.get("uses", "")).endswith("/actions/tracker-settings")]
+    assert len(settings) == 1 and not decide.get("env")
+    assert names.index("Retry failed tests once") < settings[0] < names.index("Decide the E2E result")
     assert "secrets." not in decide["run"]
     assert "pull_request" in wf[True] and "paths" not in (wf[True]["pull_request"] or {}), \
         "every pull request gets the check, or a required one would wait forever"

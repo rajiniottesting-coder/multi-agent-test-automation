@@ -457,7 +457,9 @@ def test_the_workflow_runs_the_script_on_a_schedule():
     step = next(s for s in steps if "scripts.pipeline_health_check" in (s.get("run") or ""))
     # Group B: the watchers run after it, whatever its outcome.
     assert "scripts.watch_tracker" in steps[-1]["run"] and steps[-1]["if"] == "always()"
-    assert {"JIRA_API_TOKEN", "GITHUB_TOKEN", "OPENAI_API_KEY"} <= set(step["env"])
+    assert {"GITHUB_TOKEN", "OPENAI_API_KEY"} <= set(step["env"])
+    i = steps.index(step)
+    assert any(str(s.get("uses", "")).endswith("/actions/tracker-settings") for s in steps[:i])
     from scripts.pipeline_health_check import OWN_WORKFLOW
     assert (ROOT / ".github/workflows" / OWN_WORKFLOW).is_file()
 

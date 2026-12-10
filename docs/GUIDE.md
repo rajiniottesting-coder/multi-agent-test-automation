@@ -1328,7 +1328,7 @@ adding its key to the schema: the unit suite fails otherwise.
 | `GITHUB_REPO` | yes | Same | `<owner>/<repo>` format |
 | `BASE_URL` | no | Tests at runtime | Override `config.yaml`'s base_url (and a `QA_ENV` profile's) |
 | `QA_ENV` | no | Tests, the application check, the inventory tools, the agents | Name of an `environments` profile in config.yaml: its `base_url`, and logins `APP_USER_<ROLE>_<SUFFIX>` / `APP_PASSWORD[_<ROLE>]_<SUFFIX>` (`credentials_suffix`; the plain variables when those are not set). A name with no profile stops the run. In CI: the repository variable `QA_ENV` (P1-12, `core/test_run.py`) |
-| `APP_USER_<ROLE>_W<n>` | with `test_run.test_data: per_worker` | Tests run in parallel | Parallel worker *n*'s own account (1 .. `test_run.workers`), with `APP_PASSWORD[_<ROLE>]_W<n>`; a worker never falls back to the shared account. Add each to Agent 4's *Run app tests* and *Retry* steps like `APP_USER_REGISTERED` (P1-11) |
+| `APP_USER_<ROLE>_W<n>` | with `test_run.test_data: per_worker` | Tests run in parallel | Parallel worker *n*'s own account (1 .. `test_run.workers`), with `APP_PASSWORD[_<ROLE>]_W<n>`; a worker never falls back to the shared account. A secret of that name is all it takes: every `APP_USER_*` / `APP_PASSWORD*` secret reaches the runs by its name (`scripts/app_secrets.py`, P1-11) |
 | `PLAYWRIGHT_HEADLESS` | no | conftest | `true`/`false` — overrides config.yaml |
 | `STORY_KEY` | no | Agent 5 | Manual override for story resolution (`JIRA_STORY_KEY`, its former name, is still read) |
 | `PR_NUMBER` | no | Agents 3, 5 | Manual override for PR detection |
@@ -1504,12 +1504,17 @@ nothing is protected — a board id and a project key appear in every Jira URL.
 
 | Tab | Names |
 |---|---|
-| **Secrets** | `JIRA_API_TOKEN`, `JIRA_EMAIL`, `OPENAI_API_KEY`, `GH_APP_PRIVATE_KEY` (the agents' GitHub App), `GH_PAT` (only until the App is set up), `APP_USER_REGISTERED`, `APP_PASSWORD` |
+| **Secrets** | `JIRA_API_TOKEN`, `JIRA_EMAIL`, `OPENAI_API_KEY`, `GH_APP_PRIVATE_KEY` (the agents' GitHub App), `GH_PAT` (only until the App is set up), and one `APP_USER_<ROLE>` per login role the features name with `APP_PASSWORD[_<ROLE>]` (here: `APP_USER_REGISTERED`, `APP_PASSWORD`) - handed to the browser runs by their names (`.github/actions/app-secrets`), no workflow lists them |
 | **Variables** | `JIRA_URL`, `JIRA_PROJECT_KEY`, `JIRA_BOARD_ID`, `GH_REPO`, `GH_APP_CLIENT_ID` (the agents' GitHub App), `OPENAI_API_BASE`, `LLM_MODEL`, `LLM_MODEL_FALLBACK` (optional: the model a provider outage falls back to; unset - the light model for steps on the main model and the main model for the others, see *When something fails*), `LLM_MODEL_LIGHT` (optional: a cheaper model for Agents 1 and 5, and for single light calls: the exploration's link choice (PW1) and a selector heal (PW2), each proposed in a pull request a person reviews; the draft of a method a reserved page object lacks (E289, comment text, never committed); and the health check's probe), both `LLM_PRICE_*` |
 
 The workflows reference them as `${{ secrets.NAME }}` and `${{ vars.NAME }}`
 respectively; `tests/unit/test_workflow_secrets.py` fails if an identifier is
-moved back to Secrets.
+moved back to Secrets. Two groups are not named in any workflow: the
+tracker's settings (`JIRA_*` here) are the names its adapter declares, handed
+to each job by `.github/actions/tracker-settings` from either tab, and the
+login secrets (`APP_USER_<ROLE>`, `APP_PASSWORD...`) are handed to the
+browser runs by their names (`.github/actions/app-secrets`). Another tracker
+or another login role therefore needs no workflow edit.
 
 ### Agent identity: the agents' GitHub App (F-30)
 
@@ -2343,8 +2348,9 @@ reads. `--stage` names the step; otherwise the story's labels choose it.
   checked by *Container image*, `container.yml`, and pushed to
   `ghcr.io/<owner>/qa-agents-framework:<version>` for each release tag)
   holds the framework, the locked dependencies and the browser; a project is
-  mounted at `/project`. A client repository runs its agents with
-  `templates/client/.github/workflows/qa-agents.yml`; `templates/ci/` has
+  mounted at `/project`. A client repository on GitHub runs the framework's
+  own workflows, copied by `scripts/client_sync.py` (templates/client/
+  README.md, "The pipeline"); `templates/ci/` has
   GitLab CI, Azure Pipelines and Jenkins examples (not run here: those need
   their own repository-host adapter or CI wiring). Instead of cron, a tracker
   rule starts an agent: `repository_dispatch` on GitHub (event type = the

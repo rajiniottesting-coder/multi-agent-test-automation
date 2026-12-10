@@ -21,6 +21,7 @@ pipelines:
   agent4_report:
     artifact_prefix: str
     file: str
+  client_files: list
 status_workflow:
   enabled: bool
   on_label:

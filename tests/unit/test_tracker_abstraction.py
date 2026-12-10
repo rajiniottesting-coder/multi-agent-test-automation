@@ -309,3 +309,26 @@ def test_the_marker_label_is_configurable_and_both_labels_read(monkeypatch):
     assert not pattern.search("# TODO: AB-3")
     monkeypatch.undo()
     assert tr.marker_label() == "JIRA"                   # the shipped config: unchanged
+
+
+def test_no_workflow_names_a_trackers_settings():
+    """A workflow hands the job the configured adapter's own names
+    (.github/actions/tracker-settings, scripts/tracker_settings.py) - none
+    lists JIRA_URL and friends, so another tracker needs only its adapter, and
+    a client project's synced copy of the workflows needs no edit."""
+    import re
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[2]
+    named = [f"{wf.name}:{n}" for wf in sorted((root / ".github" / "workflows").glob("*.yml"))
+             for n, line in enumerate(wf.read_text(encoding="utf-8").splitlines(), 1)
+             if not line.lstrip().startswith("#") and re.search(r"\bJIRA_[A-Z_]+", line)]
+    assert not named, named
+
+
+def test_the_trackers_type_is_read_without_a_yaml_parser():
+    from integrations.tracker import _type_from_text
+    text = ("app: x\ntracker:\n  # the tracker\n  link_types:\n    owns:\n      type: no\n"
+            "  type: linear  # ours\nrepo_host:\n  type: gitlab\n")
+    assert _type_from_text(text, "tracker") == "linear"
+    assert _type_from_text(text, "repo_host") == "gitlab"
+    assert _type_from_text("tracker:\n  request_timeout_s: 3\nx: 1\n", "tracker") == ""

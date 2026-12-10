@@ -41,13 +41,32 @@ project must do, or "Nothing to change".
   health check's, Agent 4's report artifact and file - are settings
   (`pipelines` in config.yaml) instead of five copies in code.
 - The MIT licence (`LICENSE`, the image's `org.opencontainers.image.licenses`).
-- A client repository's qa-tests runs as `test_run` says: the browsers it
-  lists, its workers, and `QA_ENV` from the repository variable.
-- config.yaml names the two Component-match thresholds
-  (`components.typo_similarity`, `components.new_name_below`) with their
-  defaults.
+- A project in its own repository runs the framework's whole pipeline - Agents
+  0 to 5, the hand-off, *story Done on merge*, the sweeper, the health checks,
+  the inventory checks and the reports - as the framework's own workflow files:
+  `scripts/client_sync.py` copies them (the `pipelines.client_files` setting)
+  with the runtime files, and `--check` fails an edited copy. Each job finds
+  the framework's code with `.github/actions/qa-framework`: this repository, or
+  the release `.framework-version` names (`framework_ref` tries a commit before
+  a release). The setup check reads `QA_FRAMEWORK_REPO` and
+  `QA_FRAMEWORK_TOKEN` in a client repository only.
 
 ### Changed
+- The workflows name no tracker: each job hands the agents the variables the
+  configured tracker adapter declares (`required_env`, and the new
+  `optional_env` - Jira's `JIRA_BOARD_ID`), from the secrets else the
+  variables (`.github/actions/tracker-settings`, `scripts/tracker_settings.py`;
+  a step that runs a pull request's test code comes before it). Another
+  tracker needs only its adapter; the setup check asks the adapter which
+  settings to report. The tracker's type is read from config.yaml as text
+  when no YAML parser is installed yet.
+- The application's login secrets reach the browser runs, the inventory checks
+  and Agent 2's exploration by their names (`APP_USER_<ROLE>...`,
+  `APP_PASSWORD...`; `.github/actions/app-secrets`, `scripts/app_secrets.py`):
+  no workflow lists a login role any more, so a per-worker, per-environment or
+  new role's account needs only its secret (KNOWN_LIMITATIONS L69 removed). The
+  setup check reports which ones are set.
+
 - No message, help text, prompt or schema description names Jira or GitHub
   outside the adapters (the model repeated it on any tracker): "the tracker",
   "the story", "the CI's secrets". Agent 5's schema is `StoryCommentDraft`
@@ -67,6 +86,17 @@ project must do, or "Nothing to change".
   KNOWN_LIMITATIONS L64 states what a separate repository does and does not
   get; two duplicated limitation numbers became L71 and L72.
 
+### Removed
+- `templates/client/.github/workflows/qa-tests.yml` and `qa-agents.yml`: the
+  browser tests and Agents 1-3 only. A client repository syncs the full
+  pipeline instead (UPGRADING.md: run `python -m scripts.client_sync --root .`
+  and delete the two files).
+- A client repository's qa-tests runs as `test_run` says: the browsers it
+  lists, its workers, and `QA_ENV` from the repository variable.
+- config.yaml names the two Component-match thresholds
+  (`components.typo_similarity`, `components.new_name_below`) with their
+  defaults.
+
 ### Fixed
 - Prompt regression reported a model provider's refusal (a used-up key,
   HTTP 402) as "the prompts changed what the agents do": such a replay is now
@@ -85,9 +115,16 @@ project must do, or "Nothing to change".
   this repository's names; set them only for another tracker or CI).
 - Nothing to change. On Jira, what the agents store is unchanged, except that
   Markdown in a model's reason (bold, code) inside the impact tables is now
-  rendered instead of shown literally. A client project may copy the new
-  `templates/client/.github/workflows/qa-tests.yml` to run its `test_run`
-  browsers and workers in CI.
+  rendered instead of shown literally.
+- A client project in its own repository: delete
+  `.github/workflows/qa-tests.yml` and `qa-agents.yml`, run
+  `python -m scripts.client_sync --root .` (it now copies the pipeline too),
+  set the repository variable `QA_FRAMEWORK_REPO` (and `QA_FRAMEWORK_TOKEN` for
+  a private framework repository), the agents' settings and the
+  `APP_USER_<ROLE>` / `APP_PASSWORD` secrets, then run the *Setup check*
+  workflow - it lists what is missing.
+- This repository: a new login role, per-worker or per-environment account is
+  only a secret of that name now; nothing to add to a workflow.
 
 ## [1.0.0-rc.2] - 2026-12-09
 

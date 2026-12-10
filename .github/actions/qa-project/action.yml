@@ -40,4 +40,4 @@ runs:
         PROJECT: ${{ inputs.project }}
         PR: ${{ inputs.pr-number }}
         GITHUB_TOKEN: ${{ inputs.token }}
-      run: python3 "$GITHUB_WORKSPACE/scripts/qa_project.py" --project "$PROJECT" --pr "$PR"
+      run: python3 "${QA_FRAMEWORK_ROOT:-$GITHUB_WORKSPACE}/scripts/qa_project.py" --project "$PROJECT" --pr "$PR"

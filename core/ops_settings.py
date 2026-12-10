@@ -141,6 +141,22 @@ DEFAULTS: dict = {
                   "agent4_run": "agent4_runner.yml",
                   "pipeline_health": "pipeline_health.yml"},
         "agent4_report": {"artifact_prefix": "pytest-report-", "file": "junit.xml"},
+        # The pipeline a client project in a repository of its own runs: these
+        # files of the framework, copied by scripts/client_sync.py and
+        # hash-checked - the same workflows, not a reduced template. This
+        # repository's are GitHub Actions; the release-only ones (release,
+        # container image, security scans, prompt regression) are not listed.
+        # Another CI's pipeline lists its own files here.
+        "client_files": [
+            *(f".github/workflows/{w}.yml" for w in (
+                "agent0_impact", "agent1_analyst", "agent1_coverage_map", "agent2_coder",
+                "agent2_review_fix", "agent3-reviewer", "agent4_runner", "artifact_cleanup",
+                "delete_issues", "deployment_signal", "inventory_draft", "inventory_health",
+                "pipeline_health", "raise_pr_defects", "reports", "revert_issue_writes",
+                "setup", "story_done_on_merge", "sweeper")),
+            *(f".github/actions/{a}/action.yml" for a in (
+                "agent-identity", "app-secrets", "qa-framework", "qa-project", "tracker-settings")),
+        ],
     },
     # Where a story's model-cost ledger is kept (F-31, core/usage_ledger.py):
     # "auto" - hidden issue properties and one cost comment per attempt, edited
