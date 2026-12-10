@@ -152,3 +152,23 @@ class ProductsPage(BasePage):
         """
         self.wait_for_any(self.sel("product_cards"), present=False)
         return True
+
+    def product_card_text(self, product_name: str) -> str:
+        """The WHOLE visible text of the card containing `product_name`. WAITS.
+
+        Returns the card's concatenated text — name, price and the Add to cart
+        label run together — NOT an isolated price. The inventory has no
+        cell-scoped price key on the listing, so callers must assert
+        CONTAINMENT (`"Rs. 500" in card_text`), never equality.
+
+        Waits for the card containing the name to be rendered first, then
+        reads it by position in product_cards. That family is NOT doubled
+        (one member per card), so the index found in it is valid in it; no
+        index from the doubled name or button families is ever used.
+        """
+        cards = self.sel("product_cards")
+        self.wait_for_row(cards, product_name, present=True)
+        index = self.find_row_index_by_text(cards, product_name)
+        if index < 0:
+            raise AssertionError(f"No product card contains {product_name!r}")
+        return self.get_nth_text(cards, index)
