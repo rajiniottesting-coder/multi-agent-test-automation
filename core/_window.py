@@ -61,7 +61,7 @@ def _fill(text: str) -> str:
 def _nth(r: dict) -> bool:
     key = json.dumps(r, sort_keys=True)
     _SEEN[key] = _SEEN.get(key, 0) + 1
-    return _SEEN[key] in set(r.get("n") or [1])
+    return _SEEN[key] in set(r.get("n", [1]))
 
 
 # ── failures ────────────────────────────────────────────────────────────────
