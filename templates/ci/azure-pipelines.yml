@@ -2,6 +2,8 @@
 # framework's container image (P1-9). Keep the secrets in a variable group
 # (JIRA_*, OPENAI_*, the repository host's token). Outputs, summaries and
 # warnings use Azure's logging commands (core/ci_env.py).
+# Agent 4 on a pull request: the same commands as the GitLab example's
+# agent4-merge-request job (python -m scripts.qa agent4-step ...).
 trigger: none
 schedules:
   - cron: "37 4 * * 1-5"
