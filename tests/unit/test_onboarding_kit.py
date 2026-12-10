@@ -537,11 +537,19 @@ def test_a_release_archive_runs_a_client_project_made_from_the_template(tmp_path
 
 
 def test_the_contents_check_names_a_project_file_that_reached_the_archive(tmp_path):
-    from scripts import release
-    for rel in release.REQUIRED:
+    from scripts import client_sync, release
+    for rel in release.REQUIRED + client_sync.pipeline_files():
         (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / rel).write_text("x")
     assert release.contents_problems(tmp_path) == []
+    (tmp_path / ".github/workflows/agent4_runner.yml").unlink()
+    assert release.contents_problems(tmp_path) == [
+        "missing the client pipeline's .github/workflows/agent4_runner.yml"]
+    (tmp_path / ".github/workflows/agent4_runner.yml").write_text("x")
+    (tmp_path / ".github/workflows/release.yml").write_text("x")
+    assert release.contents_problems(tmp_path) == [
+        "holds the repository's own project file .github/workflows/release.yml"]
+    (tmp_path / ".github/workflows/release.yml").unlink()
     (tmp_path / "pages" / "login_page.py").write_text("x")
     (tmp_path / "features").mkdir()
     assert release.contents_problems(tmp_path) == [
@@ -708,6 +716,40 @@ def test_every_synced_job_finds_the_framework_before_it_uses_it():
                     if line.strip().startswith("#"):
                         continue
                     assert not bare.search(line), (name, job_name, line)
+
+
+def test_a_framework_without_the_pipeline_is_refused_not_skipped(tmp_path, capsys):
+    """A release archive or image built without the agent workflows: the sync
+    says which files the framework lacks instead of syncing the rest quietly
+    (10 Dec 2026: the archive and the image left out .github entirely)."""
+    from scripts import client_sync as cs
+    framework = tmp_path / "framework"
+    for rel in cs.RUNTIME_FILES:
+        (framework / rel).parent.mkdir(parents=True, exist_ok=True)
+        (framework / rel).write_text("x")
+    client = tmp_path / "client"
+    (client / ".git").mkdir(parents=True)
+    assert set(cs.missing_in_framework(client, framework)) == set(cs.pipeline_files())
+    with pytest.raises(FileNotFoundError, match="agent4_runner.yml"):
+        cs.sync(client, framework, "9.9.9")
+    assert cs.sync(client, framework, "9.9.9", pipeline=False)          # runtime files only
+
+
+def test_every_flow_a_synced_workflow_runs_is_a_qa_command():
+    """The image's entry point is `python -m scripts.qa <command>`: every
+    module a client's pipeline runs - the agents, Agent 4's steps and report,
+    Agent 0's reconciler and proposals, the state flows after a merge, the
+    sweeper, the health, inventory and reports runs, the housekeeping - is one
+    of its commands, so another CI system reaches all of it from the image."""
+    from scripts import client_sync as cs
+    from scripts.qa import COMMANDS
+    offered = {m for m, _ in COMMANDS.values()}
+    used = set()
+    for rel in cs.pipeline_files():
+        if rel.startswith(".github/workflows/"):
+            used |= set(re.findall(r"python3? -m ((?:agents|core|scripts|inventory_tools)\.\w+)",
+                                   (REPO / rel).read_text()))
+    assert used - offered - {"scripts.qa"} == set(), sorted(used - offered)
 
 
 def test_every_local_action_is_used_from_a_checkout_the_job_has():

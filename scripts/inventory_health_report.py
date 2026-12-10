@@ -87,9 +87,11 @@ def headline(code: str, probe: dict | None) -> tuple:
                  "and every selector would read as stale. This is a credential "
                  "or availability problem, **not** inventory drift.", ""]
         lines += (["The application health check found the application **up**, so "
-                   "check `APP_USER_REGISTERED` / `APP_PASSWORD` and the login "
-                   "form's selectors.", ""] if up else
-                  ["Check `APP_USER_REGISTERED` / `APP_PASSWORD`, and that the "
+                   "check the login secrets of the role it signs in as "
+                   "(`APP_USER_<ROLE>` / `APP_PASSWORD`) and the login form's "
+                   "selectors.", ""] if up else
+                  ["Check the login secrets of the role it signs in as "
+                   "(`APP_USER_<ROLE>` / `APP_PASSWORD`), and that the "
                    "application is up.", ""])
         return lines, 1
     if code == NOT_READ:

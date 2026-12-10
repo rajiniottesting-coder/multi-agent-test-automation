@@ -31,7 +31,7 @@ trace or file is ever sent to a model.
 
 **Removed before every call.** The value of every credential the workflows
 pass (`OPENAI_API_KEY`, `GITHUB_TOKEN`, `GH_PAT`, `GH_APP_PRIVATE_KEY`,
-`JIRA_API_TOKEN`, `JIRA_EMAIL`, `APP_USER_REGISTERED`, `APP_PASSWORD`), any
+`JIRA_API_TOKEN`, `JIRA_EMAIL`, every `APP_USER_<ROLE>` and `APP_PASSWORD`), any
 private-key block and any token-shaped string (`core.redaction.secrets_removed`,
 applied in the model client to every message). Test data the prompt carries
 on purpose - an email address or a product name in `core.md` - is sent as is.

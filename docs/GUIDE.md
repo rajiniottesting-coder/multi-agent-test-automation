@@ -2346,7 +2346,16 @@ reads. `--stage` names the step; otherwise the story's labels choose it.
   `health`, `safety`, `select-tests`, `agent4-step` (Agent 4's pipeline
   steps: `test-run`, `push-changes`, `pr-changes`, `safety`, `select`,
   `wait`, `run`, `retry`, `allure-history`, `allure` -
-  `scripts/agent4_steps.py`), `test`, `version` - with its own
+  `scripts/agent4_steps.py`), and every other flow a pipeline runs: Agent 4's
+  report and verdict (`collapse-reruns`, `app-probe`, `finalise`,
+  `run-summary`, `heal-selectors`, `triage`, `raise-defects`), Agent 0's
+  reconciler and proposals (`reconcile`, `propose-inventory`), Agent 2's
+  `explore`, the state flows after a merge (`propose-notes`,
+  `resume-explored`, `sweep`, `watch-tracker`, `deployment-signal`), the
+  inventory and reports runs (`verify-locators`, `inventory-report`,
+  `record-results`, `build-site`) and the housekeeping (`delete-issues`,
+  `revert-writes`, `cleanup-artifacts`); `python -m scripts.qa --help` lists
+  them - `test`, `version` - with its own
   arguments and exit code. The **container image** (`Dockerfile`, built and
   checked by *Container image*, `container.yml`, and pushed to
   `ghcr.io/<owner>/qa-agents-framework:<version>` for each release tag)

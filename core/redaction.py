@@ -40,19 +40,20 @@ SECRET_ENV = (
     "GITHUB_TOKEN",
     "GH_PAT",
     "GH_APP_PRIVATE_KEY",
-    "JIRA_API_TOKEN",
-    "JIRA_EMAIL",
-    "APP_USER_REGISTERED",
-    "APP_PASSWORD",
 )
+# The application's logins, whatever its roles: APP_USER_<ROLE>... and
+# APP_PASSWORD... (core/test_run.py names them; scripts/app_secrets.py).
+_APP_LOGIN = re.compile(r"^APP_(USER_[A-Z0-9_]+|PASSWORD(_[A-Z0-9_]+)?)$")
 # And any variable NAMED like a credential - so another tracker's or host's
 # token (GITLAB_TOKEN, AZURE_DEVOPS_PAT, SYSTEM_ACCESSTOKEN) is removed with no
 # change here when its adapter arrives.
-_SECRET_NAME = re.compile(r"(TOKEN|SECRET|PASSWORD|PRIVATE_KEY|API_KEY|(^|_)PAT)$")
+# An account's e-mail (a tracker's sign-in: JIRA_EMAIL on Jira) is treated
+# the same way.
+_SECRET_NAME = re.compile(r"(TOKEN|SECRET|PASSWORD|PRIVATE_KEY|API_KEY|(^|_)PAT|_EMAIL)$")
 
 
 def _secret_values(env) -> list:
-    names = set(SECRET_ENV) | {n for n in env if _SECRET_NAME.search(n)}
+    names = set(SECRET_ENV) | {n for n in env if _SECRET_NAME.search(n) or _APP_LOGIN.match(n)}
     return sorted({(env.get(name) or "").strip() for name in names}, key=len, reverse=True)
 
 _TOKEN = re.compile(r"\b(?:sk|gh[pousr]|github_pat)[-_][A-Za-z0-9_.\-]{8,}")
