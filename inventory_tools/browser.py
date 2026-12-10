@@ -808,7 +808,21 @@ DESCRIBE_JS = r"""
   const st = window.getComputedStyle(el);
   const shown = r.width > 0 && r.height > 0 && st.visibility !== 'hidden' && st.display !== 'none';
   const text = (el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 60);
-  return `<${el.tagName.toLowerCase()}${id}${cls}> ${shown ? 'shown' : 'hidden'} "${text}"`;
+  // Where it is: its nearest ancestors, its XPath and its place on the page -
+  // enough for a person to find this match in the browser's inspector.
+  const name = n => n.tagName.toLowerCase() + (n.id ? '#' + n.id : '')
+    + ((typeof n.className === 'string' && n.className.trim())
+       ? '.' + n.className.trim().split(/\s+/).slice(0, 2).join('.') : '');
+  const up = [];
+  for (let n = el.parentElement; n && n.tagName !== 'BODY' && up.length < 4; n = n.parentElement) up.unshift(name(n));
+  const xp = [];
+  for (let n = el; n && n.nodeType === 1; n = n.parentElement) {
+    let i = 1;
+    for (let s = n.previousElementSibling; s; s = s.previousElementSibling) if (s.tagName === n.tagName) i++;
+    xp.unshift(n.tagName.toLowerCase() + '[' + i + ']');
+  }
+  const where = `in ${up.join(' > ') || 'body'}; xpath /${xp.join('/')}; at x=${Math.round(r.x + window.scrollX)},y=${Math.round(r.y + window.scrollY)}`;
+  return `<${el.tagName.toLowerCase()}${id}${cls}> ${shown ? 'shown' : 'hidden'} "${text}" - ${where}`;
 })
 """
 
