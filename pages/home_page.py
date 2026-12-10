@@ -9,6 +9,10 @@ so the method is named for what it does — subscribe_to_newsletter(email) —
 rather than a bare verb. The success text is rendered in place after
 subscribing; there is no navigation and no toast.
 
+open_home_page(base_url) already exists and builds the URL from the inventory
+path, so the contact-us-form-layout feature reuses it unchanged to start its
+scenario on the home page.
+
 App: https://automationexercise.com
 """
 from typing import Optional
