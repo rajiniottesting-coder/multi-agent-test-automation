@@ -306,6 +306,40 @@ def test_the_matrix_shows_a_change_storys_revised_test_case(tmp_path):
         (test, "passed"), "the revised test case's own scenario and result"
 
 
+def test_a_change_story_that_only_revised_others_test_cases_is_in_the_matrix(tmp_path):
+    """10 Dec 2026, live: a change story whose impact-aware draft revised two
+    test cases of another story, and added none of its own, was missing from
+    the matrix - only stories owning a test case on main were read."""
+    from scripts import build_site as bs
+    f = tmp_path / "features"
+    f.mkdir()
+    (f / "m.feature").write_text(
+        "Feature: M\n\n  # JIRA: PRJ-40 (hash: 1234abcd) owner: PRJ-8\n  Scenario: Gift wrap gone\n"
+        "    Given x\n", encoding="utf-8")
+
+    class T(Tracker):
+        def get_story(self, key):
+            return {"key": key, "summary": f"Story {key}", "status": "In Progress",
+                    "description": "Acceptance criteria:\n1. Gift wrap is gone"}
+
+        def get_linked_test_cases(self, key):
+            return [{"key": "PRJ-40", "summary": "Gift wrap gone"}] if key == "PRJ-8" else []
+
+        def get_impacting_stories(self, key):
+            return ["PRJ-9"] if key == "PRJ-40" else []
+
+        def get_comments(self, key):
+            return ([] if key != "PRJ-9" else [
+                "[agent1:impact-draft] d\n\n*Acceptance criteria and what verifies them*\n"
+                "- AC1 Gift wrap is gone -> PRJ-40 | step 2"])
+    test = "tests.step_defs.test_m::test_gift_wrap_gone"
+    latest = {test: {"test": test, "test_case": "PRJ-40", "verdict": "passed",
+                     "started": "2026-11-14T20:00:00Z"}}
+    rows = [r for r in bs.traceability(T(), f, latest, []) if r["story"] == "PRJ-9"]
+    assert [(r["criterion"], r["test_case"], r["scenario"], r["result"]) for r in rows] == \
+        [("AC1", "PRJ-40", test, "passed")]
+
+
 def test_an_unmapped_story_names_the_way_to_map_it():
     stories = [{"key": "PRJ-1", "summary": "s", "status": "Done", "criteria": [("AC1", "x")],
                 "test_cases": [{"key": "PRJ-11", "summary": "t"}], "has_coverage_map": False,
