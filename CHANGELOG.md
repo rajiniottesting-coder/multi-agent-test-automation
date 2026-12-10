@@ -111,6 +111,9 @@ project must do, or "Nothing to change".
   defaults.
 
 ### Fixed
+- An exploration that could not read a known page says so as a sentence on
+  the story: "`products`: it loaded but did not render ..." instead of
+  "`products` it loaded but did not render ...".
 - The page exploration (PW1) says "it loaded but did not render" for a page
   the check could not read because none of its elements appeared, instead of
   "it sent the browser to another page" - a redirect is reported only when
