@@ -613,6 +613,9 @@ def tracker_settings() -> dict:
 # The variables each built-in adapter reads; a registered one names its own.
 _REQUIRED_ENV: dict[str, list] = {
     "jira": ["JIRA_URL", "JIRA_EMAIL", "JIRA_API_TOKEN", "JIRA_PROJECT_KEY"]}
+# Variables the adapter reads when they are set (a feature that needs one
+# says so when it is missing).
+_OPTIONAL_ENV: dict[str, list] = {"jira": ["JIRA_BOARD_ID"]}
 
 
 def required_env(tracker_type: Optional[str] = None) -> list:
@@ -621,19 +624,30 @@ def required_env(tracker_type: Optional[str] = None) -> list:
     return list(_REQUIRED_ENV.get((tracker_type or _configured_type()).strip().lower(), []))
 
 
+def optional_env(tracker_type: Optional[str] = None) -> list:
+    """The variables the configured tracker adapter reads when they are set."""
+    return list(_OPTIONAL_ENV.get((tracker_type or _configured_type()).strip().lower(), []))
+
+
 def register_adapter(name: str, factory, required_env: Optional[list] = None,
-                     issue_url: Optional[tuple] = None) -> None:
+                     issue_url: Optional[tuple] = None,
+                     optional_env: Optional[list] = None) -> None:
     """Register a tracker adapter at runtime.
 
     For a client shipping their own adapter without editing this file.
     `required_env`: the variables the adapter reads, checked by every agent
-    before it starts. `issue_url`: (base-URL variable, link template with
-    {base} and {key}) for issue_url().
+    before it starts. `optional_env`: the ones it reads when set. Together
+    they are what a CI job hands the agents (scripts/tracker_settings.py), so
+    a new tracker's settings reach them without editing a workflow.
+    `issue_url`: (base-URL variable, link template with {base} and {key}) for
+    issue_url().
     """
     key = name.strip().lower()
     _ADAPTERS[key] = factory
     if required_env is not None:
         _REQUIRED_ENV[key] = list(required_env)
+    if optional_env is not None:
+        _OPTIONAL_ENV[key] = list(optional_env)
     if issue_url is not None:
         _ISSUE_URLS[key] = tuple(issue_url)
 
