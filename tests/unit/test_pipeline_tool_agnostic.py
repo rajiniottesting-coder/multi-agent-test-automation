@@ -474,11 +474,11 @@ def test_the_correction_is_wired_into_the_run():
     source = (_PROJ_ROOT / "agents" / "agent2_coder.py").read_text(encoding="utf-8")
     body = " ".join(source.split())
 
-    assert "branch_key = assert_valid_branch_for_pipeline(" in body, (
-        "the extracted key is discarded again - nothing can compare it"
+    assert "branch_for_story(output.branch_name, story_id, output.files)" in body, (
+        "nothing corrects the branch to the story being processed"
     )
-    assert "if branch_key != story_id:" in body, (
-        "nothing compares the branch key against the story being processed"
+    assert "output.branch_name = corrected assert_valid_branch_for_pipeline(output.branch_name)" in body, (
+        "the corrected branch is not the one checked and pushed"
     )
 
 
