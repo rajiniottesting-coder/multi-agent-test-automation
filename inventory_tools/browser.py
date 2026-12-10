@@ -822,7 +822,13 @@ DESCRIBE_JS = r"""
     xp.unshift(n.tagName.toLowerCase() + '[' + i + ']');
   }
   const where = `in ${up.join(' > ') || 'body'}; xpath /${xp.join('/')}; at x=${Math.round(r.x + window.scrollX)},y=${Math.round(r.y + window.scrollY)}`;
-  return `<${el.tagName.toLowerCase()}${id}${cls}> ${shown ? 'shown' : 'hidden'} "${text}" - ${where}`;
+  // A third-party ad (Google's ad units, its related-search chips) puts its
+  // own words on the page - not the application's text: say so, the
+  // selector needs scoping to the page's own content (10 Dec 2026: an ad's
+  // chip repeated a page heading's words beside the real heading).
+  const ad = el.closest('ins.adsbygoogle, [id^="aswift_"], [id^="google_ads"], [data-google-query-id]')
+    ? ' (inside a third-party ad - not the application\'s own text: scope the selector to the page\'s content)' : '';
+  return `<${el.tagName.toLowerCase()}${id}${cls}> ${shown ? 'shown' : 'hidden'} "${text}" - ${where}${ad}`;
 })
 """
 

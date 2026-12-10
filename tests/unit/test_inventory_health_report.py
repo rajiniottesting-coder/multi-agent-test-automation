@@ -317,12 +317,15 @@ def test_each_ambiguous_match_says_where_it_is():
         page = b.new_page()
         page.set_content('<header id="top"><ul class="nav"><li><a href="#">'
                          '<span>All Items</span></a></li></ul></header>'
-                         '<main><h2 class="title">All Items</h2></main>')
+                         '<main><h2 class="title">All Items</h2></main>'
+                         '<aside><ins class="adsbygoogle"><div id="aswift_1_host">'
+                         '<span>All Items</span></div></ins></aside>')
         lines = describe_locator(page.locator('text="All Items"'))
     finally:
         b.close()
         pw.stop()
-    assert len(lines) == 2
+    assert len(lines) == 3
+    assert "third-party ad" in lines[2] and "third-party ad" not in lines[0] + lines[1]
     assert lines[0].startswith('<span> shown "All Items" - in header#top > ul.nav > li > a; '
                                'xpath /html[1]/body[1]/header[1]/ul[1]/li[1]/a[1]/span[1]; at x=')
     assert "in main; xpath /html[1]/body[1]/main[1]/h2[1]" in lines[1]
