@@ -340,8 +340,23 @@ def test_agent4_checks_before_any_step_that_has_the_login():
     ids = [s.get("id") for s in steps]
     at = ids.index("safety")
     check = steps[at]
-    assert "scripts.check_code_safety --stdin" in check["run"]
-    assert "scripts.check_code_safety --all" in check["run"]      # files not listable
+    assert check["run"] == 'python -m scripts.agent4_steps safety --pr "$PR_NUMBER"'
+    # what the command checks: the files the pull request lists (as the
+    # project sees them), or every test-code file when it cannot list them
+    from scripts import agent4_steps
+    import scripts.check_code_safety as ccs
+    import sys as _sys
+    seen = []
+    orig = ccs.main
+    ccs.main = lambda argv: seen.append((argv, _sys.stdin.read() if "--stdin" in argv else "")) or 0
+    try:
+        agent4_steps.pr_files, real = (lambda pr, without_removed=False: ["pages/a.py", "tests/b.py"]), agent4_steps.pr_files
+        assert agent4_steps.safety(1) == 0
+        agent4_steps.pr_files = lambda pr, without_removed=False: None
+        assert agent4_steps.safety(1) == 0
+    finally:
+        ccs.main, agent4_steps.pr_files = orig, real
+    assert seen == [(["--stdin"], "pages/a.py\ntests/b.py"), (["--all"], "")]
     assert "pull_request" in check["if"]
     assert "APP_PASSWORD" not in str(check.get("env", {}))
     # The login reaches the job through the app-secrets action (every

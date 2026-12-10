@@ -91,7 +91,28 @@ def test_no_results_never_empty_the_history(tmp_path):
 def test_agent4_prunes_before_generating():
     wf = (ROOT / ".github/workflows/agent4_runner.yml").read_text()
     step = wf[wf.index("- name: Generate the Allure report"):wf.index("- name: Upload test report")]
-    assert step.index("prune_allure_history reports/allure-results") < step.index("allure\" generate")
+    assert "agent4_steps allure" in step
+    import os
+    import tempfile
+    from types import SimpleNamespace as NS
+    from scripts import agent4_steps as a4
+    import scripts.prune_allure_history as pah
+    order = []
+    real = pah.main
+    pah.main = lambda argv: order.append(("prune", argv)) or 0
+    cwd = os.getcwd()
+    with tempfile.TemporaryDirectory() as tmp:
+        os.chdir(tmp)
+        try:
+            os.makedirs("reports/allure-results")
+            a4.allure_report("a", run=lambda cmd, **k: order.append(("generate", cmd[-3:])) or NS(returncode=0),
+                             cli="allure")
+        finally:
+            os.chdir(cwd)
+            pah.main = real
+    assert [o[0] for o in order] == ["prune", "generate", "generate"]
+    assert order[1][1] == ["-o", "reports/allure-report", "--clean"]
+    assert order[2][1][-1] == "--single-file"
 
 
 def test_the_cli_prints_what_it_kept(tmp_path, capsys):
@@ -140,3 +161,20 @@ def test_a_local_run_records_the_application_tests_only(tmp_path, monkeypatch):
                       b"</testsuite></testsuites>")
     assert rr.record_local(tmp_path / "h", junit, tmp_path)["recorded"] == 1
     assert [r["test"] for r in rs.read_results(tmp_path / "h")] == ["tests.step_defs.test_a::test_one"]
+
+
+def test_the_allure_download_is_checked_against_its_pinned_digest(monkeypatch, tmp_path):
+    """Like the Python dependencies (--require-hashes): an archive whose
+    SHA-256 is not the pinned one is refused, never unpacked or run."""
+    import tempfile
+    import urllib.request
+    from scripts import agent4_steps as a4
+    monkeypatch.setattr(tempfile, "gettempdir", lambda: str(tmp_path))
+    monkeypatch.setattr(urllib.request, "urlretrieve",
+                        lambda url, path: Path(path).write_bytes(b"not the release"))
+    import pytest as _pytest
+    with _pytest.raises(RuntimeError, match="SHA-256"):
+        a4._allure_cli(a4.ALLURE_VERSION)
+    assert not (tmp_path / f"allure-{a4.ALLURE_VERSION}.tgz").exists()
+    assert not (tmp_path / f"allure-{a4.ALLURE_VERSION}").exists()
+    assert len(a4.ALLURE_SHA256[a4.ALLURE_VERSION]) == 64

@@ -214,10 +214,10 @@ def test_the_workflow_runs_retries_merges_and_decides_in_that_order():
     assert idx == sorted(idx)
     assert names[-1].startswith("Decide the E2E result"), "the result is decided last"
     run = _named(steps, "Run app tests")
-    assert run["id"] == "e2e" and "set +e" in run["run"] and "exit_code=$code" in run["run"]
+    assert run["id"] == "e2e" and run["run"] == "python -m scripts.agent4_steps run"
     retry = _named(steps, "Retry failed tests once")
     assert "steps.e2e.outputs.exit_code == '1'" in retry["if"]
-    assert "--last-failed" in retry["run"] and "junit-retry.xml" in retry["run"]
+    assert retry["run"] == "python -m scripts.agent4_steps retry"
     assert set(_named(steps, "Run app tests")["env"]) <= set(retry["env"]), \
         "the retry logs in like the run"
     assert "--retry reports/junit-retry.xml" in _named(steps, "Mark what the run learned")["run"]
@@ -313,3 +313,39 @@ def test_agent5_flake_recording_never_fails_the_report(monkeypatch):
     from core.schemas import TestResult as Result
     r = Result(name="a", classname="m", status="passed", flaky=True)
     assert a5.record_flakes(object(), [r], None) == 0
+
+
+def test_the_run_hands_on_pytests_exit_code_and_never_fails_the_step(monkeypatch, tmp_path):
+    """The run records pytest's exit code as `exit_code` and succeeds - the
+    verdict is decided last (finalise_junit --verdict), after the retry."""
+    from types import SimpleNamespace as NS
+    from scripts import agent4_steps as a4
+    seen = []
+    fake = lambda cmd, **k: seen.append(cmd) or NS(returncode=1)   # noqa: E731
+    assert a4.run_tests(2, run=fake) == 1
+    assert seen[0][1:4] == ["-m", "pytest", "tests/step_defs/"] and seen[0][4:6] == ["-n", "2"]
+    assert "--junit-xml=reports/junit.xml" in seen[0] and "--reruns" in seen[0]
+    assert a4.run_tests(1, run=fake) == 1 and "-n" not in seen[1]
+    out = tmp_path / "out"
+    for k in ("TF_BUILD", "GITLAB_CI", "JENKINS_URL", "QA_OUTPUT_FILE"):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    monkeypatch.setenv("GITHUB_OUTPUT", str(out))
+    monkeypatch.setattr(a4.subprocess, "run", fake)
+    assert a4.main(["run", "--workers", "1"]) == 0 and out.read_text() == "exit_code=1\n"
+
+
+def test_the_retry_runs_the_failed_tests_once_within_the_limit(monkeypatch, tmp_path):
+    from types import SimpleNamespace as NS
+    from scripts import agent4_steps as a4
+    import scripts.finalise_junit as fj
+    seen = []
+    fake = lambda cmd, **k: seen.append(cmd) or NS(returncode=0)   # noqa: E731
+    monkeypatch.setattr(fj, "count_failed", lambda p: 3)
+    a4.retry_failed(2, 100, run=fake)
+    assert "--last-failed" in seen[0] and "--junit-xml=reports/junit-retry.xml" in seen[0]
+    assert seen[0][4:6] == ["-n", "2"]
+    for failed in (0, 101):                       # none failed / a broken application
+        monkeypatch.setattr(fj, "count_failed", lambda p, n=failed: n)
+        a4.retry_failed(1, 100, run=fake)
+    assert len(seen) == 1
