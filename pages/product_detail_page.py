@@ -86,6 +86,26 @@ class ProductDetailPage(BasePage):
         """The current value typed in the quantity field (DOM value, not text)."""
         return self.get_input_value(self.sel("quantity_input"))
 
+    # ── cart: queries ────────────────────────────────────────
+    def has_added_confirmation(self) -> bool:
+        """True once the 'Added!' add-to-cart modal is on screen. WAITS for it.
+
+        A waiting predicate for asserting the confirmation IS shown after
+        Add to cart. It can only answer "no" by exhausting its timeout, so do
+        not use it to branch on whether the modal happens to be open.
+        """
+        return self.is_showing(self.sel("added_modal"))
+
+    def added_confirmation_text(self) -> str:
+        """The full text of the add-to-cart modal. WAITS for it to appear.
+
+        The modal reads e.g. "Added! Your product has been added to cart."
+        followed by its View Cart / Continue Shopping options, so callers
+        should assert containment, case-insensitively, rather than equality.
+        """
+        self.wait_visible(self.sel("added_modal"))
+        return self.get_text(self.sel("added_modal"))
+
     # ── review: queries ──────────────────────────────────────
     def has_review_form(self) -> bool:
         """True once the Write Your Review form is on screen. WAITS for it.
