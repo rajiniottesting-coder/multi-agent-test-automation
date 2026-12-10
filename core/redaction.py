@@ -187,3 +187,42 @@ def error_text(error, limit: int = 300) -> str:
     message = " ".join(redact(message).split())
     text = f"{type(error).__name__}: {message}"
     return text if len(text) <= limit else text[:limit - 3].rstrip() + "..."
+
+
+_LOG_REDACTION = False
+
+
+def redact_log_records() -> None:
+    """Every log record from here on is redacted before any handler sees it:
+    its message, its arguments and its traceback (installed once, for the
+    whole process - every agent and script imports `core`).
+
+    A run's log is as public as the repository: GitHub masks the secret
+    values it was given, nothing else. An error quoting a key, a token or an
+    e-mail address went to the log as it was (10 Dec 2026, live: Agent 3's
+    'Agent 3 failed: RuntimeError: ... Incorrect API key provided: sk-...
+    (account ...@...)' and its traceback), while the same error was redacted
+    on the pull request. Never raises: a record that cannot be redacted is
+    logged as it is rather than lost."""
+    global _LOG_REDACTION
+    if _LOG_REDACTION:
+        return
+    import logging
+    base = logging.getLogRecordFactory()
+
+    def factory(*args, **kwargs):
+        record = base(*args, **kwargs)
+        try:
+            message = record.getMessage()
+            clean = redact(message)
+            if clean != message:
+                record.msg, record.args = clean, ()
+            if record.exc_info and not record.exc_text:
+                record.exc_text = redact(logging.Formatter().formatException(record.exc_info))
+        except Exception:                                      # noqa: BLE001
+            pass
+        return record
+
+    logging.setLogRecordFactory(factory)
+    _LOG_REDACTION = True
+
