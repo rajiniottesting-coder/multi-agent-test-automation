@@ -331,7 +331,10 @@ def test_the_run_hands_on_pytests_exit_code_and_never_fails_the_step(monkeypatch
         monkeypatch.delenv(k, raising=False)
     monkeypatch.setenv("GITHUB_ACTIONS", "true")
     monkeypatch.setenv("GITHUB_OUTPUT", str(out))
-    monkeypatch.setattr(a4.subprocess, "run", fake)
+    # main() hands on what run_tests returns - never a real browser run here
+    # (10 Dec 2026: patching subprocess.run did not reach run_tests' default
+    # and this test ran the whole live suite inside the unit gate).
+    monkeypatch.setattr(a4, "run_tests", lambda workers: 1)
     assert a4.main(["run", "--workers", "1"]) == 0 and out.read_text() == "exit_code=1\n"
 
 

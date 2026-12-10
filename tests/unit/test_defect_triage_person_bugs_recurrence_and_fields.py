@@ -120,6 +120,15 @@ def test_a_re_test_that_fails_says_so(world, tmp_path):
 
 # ── D4 + D5 ─────────────────────────────────────────────────
 
+@pytest.fixture(autouse=True)
+def _one_browser(monkeypatch):
+    """These tests state the one-browser case themselves: the project's own
+    test_run.browsers (config.yaml) must not decide them."""
+    import core.test_run as tr
+    real = tr.settings
+    monkeypatch.setattr(tr, "settings", lambda *a, **k: {**real(*a, **k), "browsers": ["chromium"]})
+
+
 def test_a_recurrence_links_the_closed_defect_and_fields_are_set(world, tmp_path):
     fake, jira, _ = world
     first = _run(world, tmp_path, _case("test_add_an_item", "failed"))["raised"][0]
