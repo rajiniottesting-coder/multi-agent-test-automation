@@ -816,6 +816,23 @@ def test_the_image_leaves_out_what_the_release_archive_leaves_out():
     assert (REPO / "LICENSE").read_text(encoding="utf-8").startswith("MIT License\n\nCopyright (c) ")
 
 
+def test_the_image_names_no_application_of_this_repository():
+    """The image is reused by other projects: no file it ships names this
+    repository's own applications - their names, hosts, tracker key prefixes,
+    login roles (10 Dec 2026: workflow inputs gave this repository's own issue
+    keys as examples, the manual described this repository's application). The
+    identifiers come
+    from those projects, so a new example project is covered with no edit."""
+    from scripts import release
+    ids = release.app_identifiers()
+    assert {"application name (the root project)", "login role (the root project)"} <= set(ids.values())
+    assert any(v.startswith("tracker key prefix") for v in ids.values())
+    files = release.image_files()
+    assert "core/version.py" in files and "docs/UPGRADING.md" in files
+    assert not any(f.startswith(("features/", "app_inventory/", "tests/unit/")) for f in files)
+    assert release.neutrality_problems(release.ROOT, ids, files) == []
+
+
 def test_the_image_installs_the_lock_without_the_dev_only_tools():
     """The image ships what a project, an agent or a report runs - not the
     framework's own lint tools (ShellCheck's binary is GPL-3.0)."""

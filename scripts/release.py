@@ -128,6 +128,98 @@ def contents_problems(framework: Path) -> list[str]:
     return problems
 
 
+# ── the shipped framework names no application ─────────────────────────────
+# The image and the release are reused by other projects: nothing in them may
+# name this repository's own applications - their names, hosts, tracker keys,
+# login roles. The identifiers are read from those projects themselves
+# (config.yaml, features), so a new example project is covered with no edit.
+
+_MARKER_KEY = re.compile(r"#\s*[A-Z]+:\s*([A-Z][A-Z0-9_]*)-\d+")
+_ROLE = re.compile(r'\blog in as an? "([A-Za-z][\w -]*)" user', re.I)
+
+
+def own_project_roots(root: Path = ROOT) -> list[Path]:
+    """This repository's own application projects: the root one and each
+    folder under examples/ with a config/config.yaml."""
+    roots = [root] if (root / "config" / "config.yaml").is_file() else []
+    roots += sorted(p for p in (root / "examples").glob("*")
+                    if (p / "config" / "config.yaml").is_file())
+    return roots
+
+
+def app_identifiers(root: Path = ROOT) -> dict:
+    """{identifier: what it is} for this repository's own projects: each
+    application's name and host, the tracker key prefixes its scenario
+    markers use, and the login-role variables its features sign in with."""
+    from urllib.parse import urlsplit
+    from core import yaml_io
+    found: dict = {}
+    for project in own_project_roots(root):
+        cfg = yaml_io.load_file(project / "config" / "config.yaml") or {}
+        app = cfg.get("app_under_test") or {}
+        where = project.relative_to(root).as_posix() if project != root else "the root project"
+        if str(app.get("name") or "").strip():
+            found[str(app["name"]).strip()] = f"application name ({where})"
+        host = urlsplit(str(app.get("base_url") or "")).hostname or ""
+        if host and host not in ("localhost", "127.0.0.1"):
+            found[host.removeprefix("www.")] = f"application host ({where})"
+        for feature in (project / "features").rglob("*.feature"):
+            text = feature.read_text(encoding="utf-8", errors="replace")
+            for key in _MARKER_KEY.findall(text):
+                found.setdefault(f"{key}-", f"tracker key prefix ({where})")
+            for role in _ROLE.findall(text):
+                env = "APP_USER_" + re.sub(r"[\s-]+", "_", role.strip()).upper()
+                found.setdefault(env, f"login role ({where})")
+    return found
+
+
+def neutrality_problems(framework: Path, identifiers: dict, files=None) -> list[str]:
+    """Each shipped file (under `framework`, or the relative paths `files`)
+    that names one of `identifiers` - with the line."""
+    pats = {ident: re.compile(re.escape(ident), re.I) for ident in identifiers}
+    paths = ([framework / f for f in files] if files is not None
+             else [p for p in framework.rglob("*") if p.is_file()])
+    problems = []
+    for path in sorted(paths):
+        if path.suffix in (".pyc", ".png", ".jpg", ".zip", ".gz") or "__pycache__" in path.parts:
+            continue
+        try:
+            lines = path.read_text(encoding="utf-8").splitlines()
+        except (OSError, UnicodeDecodeError):
+            continue
+        rel = path.relative_to(framework).as_posix()
+        for n, line in enumerate(lines, 1):
+            for ident, pat in pats.items():
+                if pat.search(line):
+                    problems.append(f"{rel}:{n} names {ident!r} ({identifiers[ident]})")
+    return problems
+
+
+def image_files(root: Path = ROOT) -> list[str]:
+    """The tracked files the container image ships: .dockerignore applied the
+    way Docker applies it (the last matching pattern wins, `!` keeps)."""
+    import fnmatch
+    rules = []
+    for line in (root / ".dockerignore").read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if line and not line.startswith("#"):
+            keep = line.startswith("!")
+            rules.append((keep, line.lstrip("!").rstrip("/").removeprefix("**/")))
+    tracked = subprocess.run(["git", "ls-files"], cwd=root, capture_output=True,
+                             text=True, check=True).stdout.split()
+
+    def shipped(rel: str) -> bool:
+        ship = True
+        for keep, pat in rules:
+            parts = rel.split("/")
+            hit = (fnmatch.fnmatch(rel, pat) or rel.startswith(pat + "/")
+                   or any(fnmatch.fnmatch(part, pat) for part in parts if "/" not in pat))
+            if hit:
+                ship = keep
+        return ship
+    return [f for f in tracked if shipped(f)]
+
+
 def smoke(tarball: Path, work: Path | None = None) -> list[str]:
     """Use a release archive as a client would; the problems found.
 

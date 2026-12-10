@@ -78,6 +78,15 @@ jobs:
             'import sys; from pathlib import Path; from scripts.release import contents_problems; p = contents_problems(Path("/opt/qa-framework")); [print(f"::error::the image: {x}") for x in p]; sys.exit(1 if p else 0)'
           docker run --rm --entrypoint sh qa-agents-framework:check -c \
             'for p in actionlint-py shellcheck-py; do if pip show -q "$p" 2>/dev/null; then echo "::error::the image holds the dev-only $p"; exit 1; fi; done; ! command -v shellcheck'
+          # The image is reused by other projects: no file in it names an
+          # application of this repository - its name, host, tracker key prefix
+          # or login roles, read from this repository's own projects
+          # (scripts/release.py app_identifiers).
+          docker run --rm -v "$GITHUB_WORKSPACE:/src:ro" --entrypoint python qa-agents-framework:check -c \
+            'import sys; from pathlib import Path; from scripts.release import app_identifiers, neutrality_problems
+          ids = app_identifiers(Path("/src")); p = neutrality_problems(Path("/opt/qa-framework"), ids)
+          print(f"application identifiers checked: {sorted(ids)}")
+          [print(f"::error::the image: {x}") for x in p]; sys.exit(1 if p or not ids else 0)'
           # Every command the image offers - each agent and step - imports with
           # the image's own dependencies (a module needing a package left out
           # of the runtime lock fails here, not in a project's run).

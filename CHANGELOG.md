@@ -70,7 +70,7 @@ project must do, or "Nothing to change".
 ### Changed
 - This repository's own project runs its browser tests on 2 parallel
   workers, each signed in as its own account (`test_run.test_data:
-  per_worker`, `APP_USER_REGISTERED_W1` / `_W2`); pull requests' runs still
+  per_worker`, `APP_USER_<ROLE>_W1` / `_W2`); pull requests' runs still
   take turns. Configuration only (E360).
 - Agent 4's pipeline steps are commands any CI runs (`python -m scripts.qa
   agent4-step <step>`, `scripts/agent4_steps.py`): reading test_run, whether a
@@ -127,6 +127,15 @@ project must do, or "Nothing to change".
   defaults.
 
 ### Fixed
+- The container image names no application of this repository: the agent
+  workflows' inputs gave this repository's tracker keys as examples, code
+  comments named its application's pages and products, and the image carried
+  the manual (README, docs/), which describes this repository's example
+  projects. The image keeps only docs/UPGRADING.md of the documentation, and
+  both the unit suite and *Container image* fail on any file in it naming an
+  application name, host, tracker key prefix or login role of this
+  repository's own projects (read from those projects:
+  `scripts.release.app_identifiers`).
 - An exploration that could not read a known page says so as a sentence on
   the story: "`products`: it loaded but did not render ..." instead of
   "`products` it loaded but did not render ...".
@@ -327,7 +336,7 @@ project, packaged so another application's project can run on it.
   release archive and its smoke test (scripts/release.py), this changelog and
   docs/UPGRADING.md.
 - A second application: the TodoMVC project in examples/todomvc (no login,
-  one page), onboarded and run end to end (SCRUM-472, SCRUM-473, SCRUM-475).
+  one page), onboarded and run end to end (three stories of its own).
   Several projects share one tracker project through `tracker.scope`; the
   workflows run for a project folder (`.github/actions/qa-project`,
   scripts/qa_project.py) - Agents 1 and 2 by their `project` input, the hand-off
