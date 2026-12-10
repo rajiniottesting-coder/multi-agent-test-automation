@@ -58,7 +58,8 @@ elif code == "2":
             "report: every page would have redirected to the login screen "
             "and every selector would read as stale. This is a credential "
             "or availability problem, **not** inventory drift.", "",
-            "Check `APP_USER_REGISTERED` / `APP_PASSWORD`, and that the "
+            "Check the login secrets of the role it signs in as "
+            "(`APP_USER_<ROLE>` / `APP_PASSWORD`), and that the "
             "application is up.", ""]
     exit_code = 1
 elif code == "1":
