@@ -78,6 +78,19 @@ jobs:
             'import sys; from pathlib import Path; from scripts.release import contents_problems; p = contents_problems(Path("/opt/qa-framework")); [print(f"::error::the image: {x}") for x in p]; sys.exit(1 if p else 0)'
           docker run --rm --entrypoint sh qa-agents-framework:check -c \
             'for p in actionlint-py shellcheck-py; do if pip show -q "$p" 2>/dev/null; then echo "::error::the image holds the dev-only $p"; exit 1; fi; done; ! command -v shellcheck'
+          # Every command the image offers - each agent and step - imports with
+          # the image's own dependencies (a module needing a package left out
+          # of the runtime lock fails here, not in a project's run).
+          docker run --rm --entrypoint python qa-agents-framework:check -c \
+            'import importlib, sys; from scripts.qa import COMMANDS; bad = []
+          for name, (module, _) in sorted(COMMANDS.items()):
+              try:
+                  importlib.import_module(module)
+              except Exception as e:
+                  bad.append(f"{name} ({module}): {type(e).__name__}: {e}")
+          [print(f"::error::the image cannot run {b}") for b in bad]
+          print(f"{len(COMMANDS) - len(bad)} of {len(COMMANDS)} commands import in the image")
+          sys.exit(1 if bad else 0)'
 
       - name: A project made from the template runs on the image
         run: |
