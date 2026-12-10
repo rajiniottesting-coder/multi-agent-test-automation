@@ -119,3 +119,30 @@ def test_the_workflow_label_is_the_configured_one():
     assert "group: defect-triage" in wf, "never beside the triage on main"
     run_line = [line for line in wf.splitlines() if line.strip().startswith("run: python")][0]
     assert "${{" not in run_line
+
+
+def test_a_rerun_is_read_from_its_latest_attempts_report(monkeypatch):
+    """10 Dec 2026, live: a run re-run after an outage holds two reports of the
+    same name; the defects were raised from the first attempt's (every test
+    'unavailable'), not from the attempt where the test failed."""
+    import io
+    import zipfile
+    from types import SimpleNamespace
+    from integrations.github_client import GitHubClient
+
+    def report(text):
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as z:
+            z.writestr("reports/junit.xml", text)
+        return buf.getvalue()
+    arts = [SimpleNamespace(name="pytest-report-7", expired=False, id=1,
+                            created_at="2026-12-10T09:20:18Z", archive_download_url="u/first"),
+            SimpleNamespace(name="pytest-report-7", expired=False, id=2,
+                            created_at="2026-12-10T09:25:03Z", archive_download_url="u/retry")]
+    c = GitHubClient.__new__(GitHubClient)
+    c._repo = SimpleNamespace(get_workflow_run=lambda i: SimpleNamespace(get_artifacts=lambda: arts))
+    c.__dict__["token"] = "t"
+    bodies = {"u/first": report("<first/>"), "u/retry": report("<retry/>")}
+    monkeypatch.setattr("requests.get", lambda url, **k: SimpleNamespace(
+        content=bodies[url], raise_for_status=lambda: None))
+    assert c.get_run_artifact_file(7, "pytest-report-", "junit.xml") == b"<retry/>"

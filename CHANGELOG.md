@@ -107,6 +107,10 @@ project must do, or "Nothing to change".
   defaults.
 
 ### Fixed
+- A re-run CI run's report is read from its latest attempt: a re-run uploads
+  its report under the same name, and the first one listed - the first
+  attempt's - was read, so defects were raised (or not) from the attempt
+  that did not fail.
 - Exploring a page template by its name (PW1) reads the record the refusal
   names, not the first one listed; and a page whose path holds a space is
   read - the browser's percent-encoded path was taken for a redirect, so such
