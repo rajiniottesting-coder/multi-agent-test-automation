@@ -271,3 +271,35 @@ def test_a_failed_tests_trace_keeps_no_login_secret(tmp_path):
     for conftest in ("tests/conftest.py", "examples/todomvc/tests/conftest.py"):
         assert "scrub_file(trace)" in Path(conftest).read_text(encoding="utf-8"), conftest
 
+
+
+def test_a_log_record_is_redacted_before_any_handler_sees_it():
+    """A run's log is public with the repository (10 Dec 2026: Agent 3 logged
+    'Incorrect API key provided: sk-... (account ...@...)' and its traceback
+    as they were, while its pull-request note was redacted)."""
+    import io
+    import logging
+
+    import core  # noqa: F401  - importing core installs the redaction
+    stream = io.StringIO()
+    handler = logging.StreamHandler(stream)
+    handler.setFormatter(logging.Formatter("%(message)s"))
+    log = logging.getLogger("test.redaction.records")
+    log.addHandler(handler)
+    log.propagate = False
+    log.setLevel(logging.INFO)
+    token = "sk" + "-proj-" + "abcdef0123456789abcd"  # pragma: allowlist secret
+    email = "someone" + "@example.org"
+    try:
+        try:
+            raise RuntimeError(f"Incorrect API key provided: {token} ({email})")
+        except RuntimeError as e:
+            log.error("Agent failed: %s", e, exc_info=True)
+        log.info("plain line %d", 3)
+    finally:
+        log.removeHandler(handler)
+        log.propagate = True
+    out = stream.getvalue()
+    assert token not in out and email not in out
+    assert out.count("[redacted]") >= 4               # message and traceback, both values
+    assert "plain line 3" in out                      # an ordinary record is unchanged
