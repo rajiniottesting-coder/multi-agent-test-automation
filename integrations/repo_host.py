@@ -38,7 +38,12 @@ Python code uses, not the CI wiring.
 ADDING A HOST
 -------------
 1. Write a class implementing `RepoHost` (structural Protocol — no inheritance).
-2. `register_adapter("gitlab", GitLabHost)`.
+2. `register_adapter("gitlab", GitLabHost, required_env=[...], pr_url=...,
+   light_module=...)`, in a module of the PROJECT that config.yaml names
+   (`repo_host.adapter_module`: a path from the project root or a dotted name -
+   integrations/project_adapters.py), imported before any lookup: a project
+   consuming a release or the container image adds a host without editing
+   the framework.
 3. Set `repo_host.type` in config.yaml.
 4. Replace the credential env vars in the three workflows that talk to the
    repo host: agent2_coder, agent3-reviewer and sweeper.
@@ -268,6 +273,14 @@ _ADAPTERS: dict[str, Any] = {
     "github": _github_adapter,
 }
 
+def _project_adapter() -> str:
+    """The project's own adapter module (`repo_host.adapter_module`), imported
+    once before any lookup; "" or why it did not load
+    (integrations/project_adapters.py)."""
+    from integrations import project_adapters
+    return project_adapters.ensure("repo_host")
+
+
 _cached: dict[str, RepoHost] = {}
 
 
@@ -284,11 +297,15 @@ def get_repo_host(host_type: Optional[str] = None, *, fresh: bool = False) -> Re
     if not fresh and host_type in _cached:
         return _cached[host_type]
 
+    why = _project_adapter()
     if host_type not in _ADAPTERS:
         raise ValueError(
             f"Unknown repo host {host_type!r}. "
             f"Available: {', '.join(sorted(_ADAPTERS))}. "
-            f"Add an adapter to integrations/repo_host.py to support a new platform."
+            + (f"{why}. " if why else "")
+            + "Write an adapter for the RepoHost Protocol (integrations/repo_host.py) "
+              "and name its module in config.yaml repo_host.adapter_module "
+              "(docs/REUSE_FOR_NEW_PROJECT.md)."
         )
 
     instance = _ADAPTERS[host_type]()
@@ -358,6 +375,7 @@ def light(host_type: Optional[str] = None):
     """The configured host's dependency-free module, or None when it has none.
     A caller checks for the function it needs (getattr) and says when the
     host does not offer it."""
+    _project_adapter()
     import importlib
     name = _LIGHT.get((host_type or _configured_type()).strip().lower())
     return importlib.import_module(name) if name else None
@@ -366,6 +384,7 @@ def light(host_type: Optional[str] = None):
 def required_env(host_type: Optional[str] = None) -> list:
     """The variables the configured repo-host adapter needs (empty when it
     declared none)."""
+    _project_adapter()
     return list(_REQUIRED_ENV.get((host_type or _configured_type()).strip().lower(), []))
 
 
@@ -374,6 +393,7 @@ def pr_url(number, host_type: Optional[str] = None) -> Optional[str]:
     built. Built without a connection, like tracker.issue_url. The repository
     comes from the adapter's variable, else - in a CI run of that host - from
     the run itself. Never raises."""
+    _project_adapter()
     try:
         from core import ci_env
         kind = (host_type or _configured_type()).strip().lower()
@@ -389,6 +409,7 @@ def pr_url(number, host_type: Optional[str] = None) -> Optional[str]:
 
 def registered_types() -> list[str]:
     """Names of the repo-host adapters that can be constructed by name (E2)."""
+    _project_adapter()
     return sorted(_ADAPTERS)
 
 
