@@ -117,7 +117,7 @@ jobs:
           # Agent 2 reads reference test files from the working tree, so we
           # checkout main (the latest reviewed code base) as the source-of-truth
           # for what "good" Playwright code looks like.
-          ref: main
+          ref: ${{ github.ref_name }}   # VALIDATION WINDOW ONLY: this branch's code
       - name: The framework (this repository, or the release a client project is pinned to)
         uses: ./.github/actions/qa-framework
         with:
