@@ -111,6 +111,11 @@ project must do, or "Nothing to change".
   defaults.
 
 ### Fixed
+- Every log record the agents and scripts write is redacted before it is
+  written: message, arguments and traceback (`core.redaction.redact_log_records`,
+  installed on importing `core`). A run's log is as public as the repository,
+  and an error quoting a key, a token or an e-mail address was logged as it
+  was while the same error was redacted on the pull request.
 - The browser tools that need one sign-in (the nightly inventory check, the
   inventory draft, the page exploration, the locator check) sign in again
   when a role has per-worker accounts. With APP_USER_<ROLE>, _W1 and _W2 set
