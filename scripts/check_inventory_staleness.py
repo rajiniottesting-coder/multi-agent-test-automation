@@ -356,6 +356,12 @@ def main() -> int:
                 texts = page_headings(page)
                 wanted = [sel for sel in map(introspect.heading_selector, texts) if sel]
                 heading_counts, _ids = count_on_page(page, wanted, test_attrs)
+                try:
+                    print("DIAG html: " + repr(page.eval_on_selector_all("h1, h2", "els => els.map(e => e.outerHTML.slice(0, 300))")))
+                    for cand in ['h2:has-text("Brand - Polo Products")', 'h2:text-is("Brand - Polo Products")', 'role=heading[name="Brand - Polo Products"]', 'text=Brand - Polo Products', '.features_items h2.title']:
+                        print(f"DIAG cand {cand} -> {count_on_page(page, [cand], test_attrs)[0].get(cand)}")
+                except Exception as e:
+                    print(f"DIAG error {e}")
                 print(f"DIAG headings {name}: " + "; ".join(
                     f"{t!r} -> {heading_counts.get(introspect.heading_selector(t))}" for t in texts))
                 new_by_page[name].update(introspect.heading_elements(
