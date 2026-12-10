@@ -307,8 +307,15 @@ class GitHubClient:
         import requests
         try:
             run = self.repo.get_workflow_run(run_id)
-            artifact = next((a for a in run.get_artifacts()
-                             if a.name.startswith(artifact_prefix) and not a.expired), None)
+            # The NEWEST: a re-run attempt uploads its report under the same
+            # name, and the first listed is the first attempt's - 10 Dec 2026,
+            # defects were raised from a re-run's first attempt (an outage),
+            # not from the attempt that failed.
+            matching = [a for a in run.get_artifacts()
+                        if a.name.startswith(artifact_prefix) and not a.expired]
+            artifact = max(matching, default=None,
+                           key=lambda a: (str(getattr(a, "created_at", "") or ""),
+                                          getattr(a, "id", 0) or 0))
             if artifact is None:
                 logger.info(f"Run {run_id} has no artifact starting with {artifact_prefix!r}")
                 return None
