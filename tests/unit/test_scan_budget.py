@@ -125,6 +125,17 @@ def test_a_blocked_or_still_waiting_story_does_not_use_up_a_place(monkeypatch):
     a2.main()
     assert ran == ["A-1", "A-2", "A-3", "A-4"], "two places of work: A-3 and A-4"
     assert not [r for r in summary if r["status"] == "deferred"]
+    # The real tracker returns at most max_results: candidates are read past
+    # the two places, or A-3 and A-4 are never fetched (10 Dec 2026, live).
+    ran.clear(); summary.clear()
+    asked = []
+
+    def honours_the_limit(selection, max_results=50, **kw):
+        asked.append(max_results)
+        return S("A-1", "A-2", "A-3", "A-4")[:max_results] if len(asked) == 1 else []
+    tracker.find_stories_to_process.side_effect = honours_the_limit
+    a2.main()
+    assert ran == ["A-1", "A-2", "A-3", "A-4"] and min(asked) > 2
     outcome["A-1"] = {"status": "waiting_for_open_pr"}          # a wait that cost a plan
     ran.clear(); summary.clear()
     tracker.find_stories_to_process.side_effect = [S("A-1", "A-2", "A-3", "A-4"), [], []]
@@ -158,6 +169,10 @@ def test_both_mode_labels_are_refused_and_unreadable_labels_mean_normal():
 def test_main_runs_a_keyed_story_in_its_mode(monkeypatch):
     called = []
     monkeypatch.setattr(a2, "validate_required_env", lambda *a: None)
+    # Its own tracker: alone (or first on a worker) it otherwise built the real
+    # adapter from the environment and failed - it passed only after a test
+    # that had left one cached.
+    monkeypatch.setattr(a2, "get_tracker", lambda *a, **k: MagicMock())
     monkeypatch.setattr(a2, "story_mode", lambda key: "update")
     monkeypatch.setattr(a2, "run_update", lambda key, **kw: called.append(("update", key))
                         or {"story_id": key, "status": "pr_opened"})
