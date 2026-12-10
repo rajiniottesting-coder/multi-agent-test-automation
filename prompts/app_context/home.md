@@ -20,4 +20,4 @@ button - an arrow with no text. Entering an email address and submitting shows
 
 ## Test Cases button
 
-The home page has a "Test Cases" button. Clicking it navigates away from the home page to the Test Cases page (headed "Test Cases"), which lists the test cases. No login is required. See `test_cases.md`.
+The home page has a "Practice Test Cases" button. Clicking it navigates away from the home page to the Test Cases page (headed "Test Cases"), which lists the test cases. No login is required. See `test_cases.md`.
