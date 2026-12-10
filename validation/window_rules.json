@@ -278,11 +278,13 @@
   {
    "row": "E170",
    "when": {
-    "workflow": "Reports"
+    "workflow": "Raise defects from a pull request"
    },
    "call": "artifact_download",
    "n": [
-    1
+    1,
+    2,
+    3
    ],
    "do": "raise",
    "args": {
