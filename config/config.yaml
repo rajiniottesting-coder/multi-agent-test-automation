@@ -104,10 +104,12 @@ tracker:
   #   labels           this project's issues carry all of these
   #   excluded_labels  issues with any of these belong to another project
   # This repository's root project has no label of its own, so it excludes the
-  # labels of the projects in examples/ (examples/<app>/config/config.yaml).
+  # labels of the projects in examples/ (examples/<app>/config/config.yaml) and
+  # of client repositories that share this tracker project (qa-client-demo:
+  # the client-pipeline validation repository, E356).
   scope:
     labels: []
-    excluded_labels: ["app-todomvc"]
+    excluded_labels: ["app-todomvc", "qa-client-demo"]
 
   # Link types (Agent 0 design, A4). The agents never name a tracker link
   # type; they ask for a KIND and the adapter maps it here.
