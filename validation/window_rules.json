@@ -39,7 +39,7 @@
    "row": "E152",
    "when": {
     "workflow": "Agent 2 - Coder",
-    "story": "SCRUM-532"
+    "story": "SCRUM-560"
    },
    "call": "CodePlan",
    "n": [
