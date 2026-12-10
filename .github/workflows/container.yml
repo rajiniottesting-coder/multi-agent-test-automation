@@ -35,6 +35,10 @@ on:
         description: "The project folder mounted at /project for that dry run (examples/<app>; blank: this repository)"
         required: false
         default: "examples/todomvc"
+      consumer:
+        description: "Optional: a project in a public repository of its own (owner/name) - its checks and browser tests run on the image"
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -102,6 +106,92 @@ jobs:
           code=$?
           set -e
           [ "$code" = 0 ] || [ "$code" = 5 ] || { echo "::error::collection failed ($code)"; exit 1; }
+
+      - name: A project's own tracker and repository host load in the image
+        # A project on other tools names its adapter modules in its own
+        # config.yaml (tracker / repo_host.adapter_module); the image imports
+        # them from /project before it looks the tools up. Built here from
+        # the Protocols, so no tool is named; the image is not changed.
+        run: |
+          PROJECT="$RUNNER_TEMP/own-adapters"
+          cp -r templates/client "$PROJECT"
+          mkdir -p "$PROJECT/adapters"
+          cat > "$PROJECT/adapters/demo_tools.py" <<'PY'
+          from core.onboarding import protocol_members
+          from integrations import repo_host, tracker
+
+          def _stub(proto):
+              return type("Demo" + proto.__name__, (), {
+                  m: (lambda self, *a, **k: None) for m in protocol_members(proto)})
+
+          tracker.register_adapter("demo-tracker", _stub(tracker.Tracker), required_env=[])
+          repo_host.register_adapter("demo-host", _stub(repo_host.RepoHost), required_env=[])
+          PY
+          sed -i 's/^\(\s*\)type: "jira"/\1type: "demo-tracker"\n\1adapter_module: "adapters\/demo_tools.py"/' "$PROJECT/config/config.yaml"
+          sed -i 's/^\(\s*\)type: "github"/\1type: "demo-host"\n\1adapter_module: "adapters.demo_tools"/' "$PROJECT/config/config.yaml"
+          chmod -R a+rwX "$PROJECT"
+          set +e
+          docker run --rm -v "$PROJECT:/project" qa-agents-framework:check onboard --root . \
+            | tee "$RUNNER_TEMP/own-adapters.txt"
+          set -e
+          grep -q "\[OK  \] tracker adapter: 'demo-tracker' is registered and complete" "$RUNNER_TEMP/own-adapters.txt" \
+            || { echo "::error::the project's own tracker adapter did not load in the image"; exit 1; }
+          grep -q "\[OK  \] repo host adapter: 'demo-host' is registered and complete" "$RUNNER_TEMP/own-adapters.txt" \
+            || { echo "::error::the project's own repository-host adapter did not load in the image"; exit 1; }
+
+      - name: The application's login secrets (APP_USER_*, APP_PASSWORD*)
+        if: github.event_name == 'workflow_dispatch' && github.event.inputs.consumer != ''
+        uses: ./.github/actions/app-secrets
+        with:
+          secrets: ${{ toJSON(secrets) }}
+
+      - name: A consumer project in its own repository runs on the image (by hand)
+        # What a project consuming the shipped image does on any CI: mount
+        # itself at /project and run the image's commands - the readiness
+        # checks, its synced files, and its browser tests with the workers
+        # and browsers its test_run names. Only `docker run`; nothing here
+        # is particular to this CI.
+        if: github.event_name == 'workflow_dispatch' && github.event.inputs.consumer != ''
+        env:
+          CONSUMER: ${{ github.event.inputs.consumer }}
+        run: |
+          case "$CONSUMER" in */*) ;; *) echo "::error::consumer is owner/name"; exit 1;; esac
+          SRC="$RUNNER_TEMP/consumer"
+          git clone --depth 1 "https://github.com/$CONSUMER.git" "$SRC"
+          chmod -R a+rwX "$SRC"
+          APP_ENV=()
+          for name in ${APP_SECRET_NAMES//,/ }; do APP_ENV+=(-e "$name"); done
+          run() { docker run --rm -v "$SRC:/project" "${APP_ENV[@]}" -e CI=true qa-agents-framework:check "$@"; }
+          run version
+          set +e
+          run sync --root . --check; echo "sync check exit: $? (a project pinned to an older framework differs by design)"
+          run onboard --root . | tee "$RUNNER_TEMP/consumer-onboard.txt"
+          set -e
+          if grep "\[FAIL\]" "$RUNNER_TEMP/consumer-onboard.txt"; then
+            echo "::error::the consumer project fails a readiness check on the image"; exit 1
+          fi
+          # Agent 4's steps as commands, as templates/ci runs them on any CI:
+          # the workers and browsers come from the consumer's test_run.
+          mkdir -p "$SRC/reports" && : > "$SRC/agent4.env" && chmod -R a+rwX "$SRC"
+          out() { sed -n "s/^$1=//p" "$SRC/agent4.env" | tail -1; }
+          step() { docker run --rm -v "$SRC:/project" "${APP_ENV[@]}" -e CI=true \
+                     -e QA_OUTPUT_FILE=/project/agent4.env qa-agents-framework:check "$@"; }
+          py() { docker run --rm -v "$SRC:/project" "${APP_ENV[@]}" -e CI=true \
+                   --entrypoint python qa-agents-framework:check -m "$@"; }
+          step agent4-step test-run
+          echo "consumer test_run: workers=$(out workers) browsers=$(out browsers) test_data=$(out test_data)"
+          step agent4-step run --workers "$(out workers)"
+          py scripts.collapse_junit_reruns reports/junit.xml
+          py scripts.app_probe --report reports/app_probe.json || true
+          step agent4-step retry --workers "$(out workers)"
+          py scripts.finalise_junit reports/junit.xml --retry reports/junit-retry.xml --app-probe reports/app_probe.json
+          set +e
+          py scripts.run_summary | tee "$RUNNER_TEMP/consumer-summary.txt"
+          py scripts.finalise_junit --verdict reports/junit.xml --exit-code "$(out exit_code)" --expected-failures
+          code=$?
+          set -e
+          { echo "## Consumer $CONSUMER on the image"; cat "$RUNNER_TEMP/consumer-summary.txt"; } >> "$GITHUB_STEP_SUMMARY"
+          [ "$code" = 0 ] || { echo "::error::the consumer's browser tests failed on the image ($code)"; exit 1; }
 
       - name: The tracker's settings (the ones its adapter declares)
         if: github.event_name == 'workflow_dispatch' && github.event.inputs.story_key != ''

@@ -2359,8 +2359,18 @@ reads. `--stage` names the step; otherwise the story's labels choose it.
   arguments and exit code. The **container image** (`Dockerfile`, built and
   checked by *Container image*, `container.yml`, and pushed to
   `ghcr.io/<owner>/qa-agents-framework:<version>` for each release tag)
-  holds the framework, the locked dependencies and the browser; a project is
-  mounted at `/project`. A client repository on GitHub runs the framework's
+  holds the framework, the locked dependencies and every browser a
+  project's `test_run.browsers` may list (chromium, firefox, webkit; a
+  narrower image: `--build-arg BROWSERS=chromium`); a project is mounted at
+  `/project`. A project on another tracker or repository host adds its own
+  adapter module and names it in its config.yaml (`tracker.adapter_module`,
+  `repo_host.adapter_module`): the image imports it from `/project`, so the
+  image itself never changes ([REUSE_FOR_NEW_PROJECT.md](./REUSE_FOR_NEW_PROJECT.md),
+  "Another tracker or repository host"). *Container image*, run by hand with
+  `consumer: <owner>/<name>`, runs a project in a public repository of its own
+  on the image - its readiness checks, then Agent 4's steps as commands, as
+  `templates/ci/` runs them on another CI - and every run checks that a
+  project's own adapters load. A client repository on GitHub runs the framework's
   own workflows, copied by `scripts/client_sync.py` (templates/client/
   README.md, "The pipeline"); `templates/ci/` has
   GitLab CI, Azure Pipelines and Jenkins examples (not run here: those need
