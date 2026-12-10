@@ -446,7 +446,7 @@ usage_ledger:
 test_run:
   test_data: "shared"
   workers: 1
-  browsers: [chromium]
+  browsers: [firefox, webkit]
 
 # Environment profiles (P1-12). QA_ENV=<name> (a CI variable, or the shell)
 # runs the tests, the application check and the inventory tools against that
