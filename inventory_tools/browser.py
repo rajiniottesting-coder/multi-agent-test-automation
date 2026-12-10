@@ -274,19 +274,31 @@ def crawl_credentials() -> tuple:
     moment the app under test renamed its roles), this takes whatever is in
     the environment:
 
-        username: INVENTORY_USER, else the single APP_USER_<ROLE> that is set
-        password: INVENTORY_PASS, else APP_PASSWORD
+        username: INVENTORY_USER, else the account of the single login role
+                  the APP_USER_* variables name (core.test_run.login_roles:
+                  a worker's `_W<n>` account and an environment profile's
+                  account are that role too, not more roles)
+        password: INVENTORY_PASS, else that role's password (APP_PASSWORD_<ROLE>,
+                  else APP_PASSWORD)
 
     With several roles set, INVENTORY_USER decides - picking one arbitrarily
     would crawl as the wrong user and produce an inventory for the wrong
     permissions level.
     """
     user = os.getenv("INVENTORY_USER")
+    password = None
     if not user:
-        roles = [v for k, v in os.environ.items()
-                 if k.startswith("APP_USER_") and v.strip()]
-        user = roles[0] if len(roles) == 1 else None
-    return user, (os.getenv("INVENTORY_PASS") or os.getenv("APP_PASSWORD"))
+        from core import test_run
+        try:
+            roles = test_run.login_roles()
+        except Exception:                                      # noqa: BLE001
+            roles = []
+        if len(roles) == 1:
+            try:
+                user, password = test_run.any_credentials(roles[0])
+            except Exception:                                  # noqa: BLE001
+                user = None
+    return user, (os.getenv("INVENTORY_PASS") or password or os.getenv("APP_PASSWORD"))
 
 
 @contextmanager
