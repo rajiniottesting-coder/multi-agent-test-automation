@@ -340,8 +340,7 @@
   {
    "row": "E369",
    "when": {
-    "workflow": "Agent 2 - Coder",
-    "story": "SCRUM-535"
+    "workflow": "Agent 2 - Coder"
    },
    "call": "page_blank",
    "n": [
