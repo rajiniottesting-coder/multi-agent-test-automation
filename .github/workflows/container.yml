@@ -159,8 +159,11 @@ jobs:
           SRC="$RUNNER_TEMP/consumer"
           git clone --depth 1 "https://github.com/$CONSUMER.git" "$SRC"
           chmod -R a+rwX "$SRC"
+          # The application's login secrets the step above handed on, by name.
           APP_ENV=()
-          for name in ${APP_SECRET_NAMES//,/ }; do APP_ENV+=(-e "$name"); done
+          while IFS= read -r name; do APP_ENV+=(-e "$name"); done \
+            < <(compgen -e | grep -E '^APP_(USER|PASSWORD)' || true)
+          echo "login secrets handed to the image: ${#APP_ENV[@]} / 2"
           run() { docker run --rm -v "$SRC:/project" "${APP_ENV[@]}" -e CI=true qa-agents-framework:check "$@"; }
           run version
           set +e
