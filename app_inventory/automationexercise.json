@@ -359,7 +359,7 @@
         "api_7_post_verify_link": "a[href='#collapse7']",
         "api_8_post_verify_link": "a[href='#collapse8']",
         "api_9_delete_verify_link": "a[href='#collapse9']",
-        "apis_list_for_practice_heading": "text=\"APIs List for practice\"",
+        "apis_list_for_practice_heading": "text=\"API Practice Catalogue\"",
         "feedback_us_link": "a[href='#feedback']"
       }
     }
