@@ -118,6 +118,61 @@ def secrets_removed(text: str, env=None) -> str:
     return text if out == text else out
 
 
+def _forms(value: str) -> list:
+    """The ways a value is written into a browser trace: as typed, JSON-escaped
+    (the trace's action log), and URL-encoded (a form body or query string)."""
+    import json
+    from urllib.parse import quote, quote_plus
+    return list(dict.fromkeys(f.encode("utf-8") for f in (
+        value, json.dumps(value)[1:-1], quote(value, safe=""), quote_plus(value)) if f))
+
+
+# Lower than the 8 of redact(): a trace holds a short password too, and
+# nothing in it is prose a short value could be mistaken in. Do not align them.
+def scrub_file(path, env=None, min_len: int = 4) -> int:
+    """Remove every credential value (`_secret_values`: the application's logins
+    and every variable named like a credential) from a failure-evidence file in
+    place - each entry of a zip (a Playwright trace), or the bytes of any other
+    file - in each form the browser writes it. Returns how many were replaced.
+
+    Why: a failed test's Playwright trace records what was typed (the login
+    form's password among it) and the request bodies, and it is uploaded as a
+    run artifact - which anyone signed in can download from a public repository.
+    Screenshots and videos show a password field masked; they are not read."""
+    import io
+    import zipfile
+    from pathlib import Path
+    env = os.environ if env is None else env
+    forms = sorted({f for v in _secret_values(env) if len(v) >= min_len for f in _forms(v)},
+                   key=len, reverse=True)
+    path = Path(path)
+    if not forms or not path.is_file():
+        return 0
+    mark = MARK.encode("utf-8")
+
+    def clean(data: bytes) -> tuple:
+        n = 0
+        for f in forms:
+            if f in data:
+                n += data.count(f)
+                data = data.replace(f, mark)
+        return data, n
+    if zipfile.is_zipfile(path):
+        out, total = io.BytesIO(), 0
+        with zipfile.ZipFile(path) as zin, zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as zo:
+            for item in zin.infolist():
+                data, n = clean(zin.read(item.filename))
+                total += n
+                zo.writestr(item, data)
+        if total:
+            path.write_bytes(out.getvalue())
+        return total
+    data, n = clean(path.read_bytes())
+    if n:
+        path.write_bytes(data)
+    return n
+
+
 def error_text(error, limit: int = 300) -> str:
     """`<Type>: <message>` for a person, redacted: an HTTP error's status and
     the server's own text when the error carries them (`status_code`, `text`),

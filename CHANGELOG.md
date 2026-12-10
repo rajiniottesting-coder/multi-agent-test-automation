@@ -111,6 +111,12 @@ project must do, or "Nothing to change".
   names, not the first one listed; and a page whose path holds a space is
   read - the browser's percent-encoded path was taken for a redirect, so such
   a page was never read.
+- A failed test's Playwright trace no longer carries the application's login:
+  every login and credential value is replaced with `[redacted]` in each form
+  the trace writes it (typed, JSON-escaped, URL-encoded) before the trace is
+  kept as a run artifact, and a trace that cannot be cleaned is not kept. It
+  recorded the password a login form was given - downloadable by anyone
+  signed in once a repository is public.
 - A page template found by exploring (PW1) is read at two of its records and
   only what both have is proposed; a heading naming the record read (a key
   that would match that record only) is listed apart.

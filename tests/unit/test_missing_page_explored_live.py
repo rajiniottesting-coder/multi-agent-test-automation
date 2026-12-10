@@ -876,6 +876,17 @@ def test_a_record_page_is_proposed_as_its_template_read_at_the_chosen_one(setup,
     assert page["url"] == "/catalog/{catalog_id}" and page["url_sample"] == "/catalog/Beta"
     assert page["components"] == ["Catalog"]        # the template's name, not one record's
     assert "one of 3 linked pages built from one template" in body
+    # the second record unreadable: kept, and said in the pull request
+    calls = []
+
+    def second_fails(stub, name):
+        calls.append(1)
+        return (_drift(name, {"export_button": "#export"}), "") if len(calls) == 1 \
+            else (None, "it did not load (timeout)")
+    monkeypatch.setattr(em, "read_page", second_fails)
+    _out, _t, host2 = go({"story": "PRJ-8", "pages": [], "reasons": ["needs Beta's page"]},
+                         links=FAMILY_FOUND, llm=_LLM({"path": "/catalog/Beta", "why": "x"}))
+    assert "could not be read (it did not load (timeout))" in host2.prs[0][1]
 
 
 def test_a_heading_another_pages_key_names_is_not_proposed_again(tmp_path, monkeypatch):
