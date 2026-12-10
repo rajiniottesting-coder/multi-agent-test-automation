@@ -38,7 +38,6 @@ before a real project; P2 and P3 before a wider rollout.
 
 | ID | Item | Today (gap) | Priority | Cost | Was | Status |
 |---|---|---|---|---|---|---|
-| D8 | A defect's module: tracker component, else `reporting.modules` over its feature file | The project has no components; no defect had a module | P2 | A | | Done (#478) |
 
 ### Requirements lifecycle
 
@@ -60,7 +59,6 @@ before a real project; P2 and P3 before a wider rollout.
 | ID | Item | Today (gap) | Priority | Cost | Was | Status |
 |---|---|---|---|---|---|---|
 | C1 | API, accessibility, visual and performance tests, chosen per project | UI tests only | P3 | C | | Open |
-| C4 | Coverage maps for stories whose test cases already exist (Agent 1 coverage-only mode), and the matrix reads a change story's map | Stories drafted before maps existed, or by a person, showed every criterion as "not mapped"; a change story's map (in its impact draft, citing keys) was not read | P1 | A | | Done (#523) |
 | C2 | Validator for snapshot-count and snapshot-membership assertions in signed-in tests | Not rejected by Agent 2's gate | P3 | A | L11, F-6 | Done (#468) |
 
 ### Live browser (Playwright CLI)
@@ -79,7 +77,6 @@ and a model call is made only when a name match cannot decide.
 
 | ID | Item | Today (gap) | Priority | Cost | Was | Status |
 |---|---|---|---|---|---|---|
-| PW1 | Explore a page missing from the inventory live (Playwright CLI) and propose its inventory entry, instead of refusing the story | A story needing an unknown page is refused until a person adds the page | P2 | B | | Done (#527) |
 
 ### Rollout
 
@@ -136,6 +133,12 @@ repository's own project ran as before. X3's browser matrix is proven with it, a
 its environment profiles on 9 Dec 2026 too (#642, removed above): a QA_ENV naming no
 profile stopped Agent 4 before any test (run 48260779164); unset, it ran as before
 (run 48264632322).
+D8, C4 and PW1 have their last live checks proven on 10 Dec 2026 (removed above;
+the TEST_TRACK evidence pull request lists each): D8's tracker component (a Bug
+with component Cart grouped under Cart, E192), C4's matrix reading a change
+story's map (E243), and PW1's exploration (E246, E257) - with the fixes the run
+found (#671, #676, #679: page templates, link words, headings with markup,
+the record the refusal names, a path with a space).
 
 At the pipeline's configured price ($5 per million input tokens, $25 per
 million output; scale if the model's real price differs). Calibrated on 3-12
