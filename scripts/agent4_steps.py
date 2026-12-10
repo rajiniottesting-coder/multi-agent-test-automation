@@ -65,7 +65,7 @@ RERUN_ARGS = ["--reruns", "2", "--reruns-delay", "20", "--only-rerun", r"HTTP (5
 ALLURE_VERSION = "2.30.0"
 # The release archive's SHA-256: a download that differs is refused, as the
 # Python dependencies are installed with --require-hashes.
-ALLURE_SHA256 = {"2.30.0": "8d87629caee2b76303c2b5999b13c747962a661855228daf3190c25f7f3e8a05"}
+ALLURE_SHA256 = {"2.30.0": "8d87629caee2b76303c2b5999b13c747962a661855228daf3190c25f7f3e8a05"}  # pragma: allowlist secret
 ALLURE_URL = ("https://github.com/allure-framework/allure2/releases/download/"
               "{v}/allure-{v}.tgz")
 
