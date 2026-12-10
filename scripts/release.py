@@ -195,26 +195,42 @@ def neutrality_problems(framework: Path, identifiers: dict, files=None) -> list[
     return problems
 
 
+def _dockerignore_regex(pattern: str):
+    """A .dockerignore pattern as a regex over a path relative to the
+    context, as Docker reads it (Go filepath.Match plus `**`): `*` and `?`
+    never cross a slash, `**` crosses any number of folders, and a pattern
+    that names a folder also matches everything under it."""
+    out, i = "", 0
+    while i < len(pattern):
+        c = pattern[i]
+        if pattern.startswith("**", i):
+            out += ".*"
+            i += 2
+            if i < len(pattern) and pattern[i] == "/":
+                out, i = out[:-2] + "(?:.*/)?", i + 1
+            continue
+        out += "[^/]*" if c == "*" else "[^/]" if c == "?" else re.escape(c)
+        i += 1
+    return re.compile(f"^{out}(?:/.*)?$")
+
+
 def image_files(root: Path = ROOT) -> list[str]:
     """The tracked files the container image ships: .dockerignore applied the
-    way Docker applies it (the last matching pattern wins, `!` keeps)."""
-    import fnmatch
+    way Docker applies it (the last matching pattern wins, `!` keeps). The
+    check on the built image (container.yml) stays the authoritative one."""
     rules = []
     for line in (root / ".dockerignore").read_text(encoding="utf-8").splitlines():
         line = line.strip()
         if line and not line.startswith("#"):
             keep = line.startswith("!")
-            rules.append((keep, line.lstrip("!").rstrip("/").removeprefix("**/")))
-    tracked = subprocess.run(["git", "ls-files"], cwd=root, capture_output=True,
-                             text=True, check=True).stdout.split()
+            rules.append((keep, _dockerignore_regex(line.lstrip("!").strip("/"))))
+    tracked = [f for f in subprocess.run(["git", "ls-files", "-z"], cwd=root, capture_output=True,
+                                         text=True, check=True).stdout.split("\0") if f]
 
     def shipped(rel: str) -> bool:
         ship = True
-        for keep, pat in rules:
-            parts = rel.split("/")
-            hit = (fnmatch.fnmatch(rel, pat) or rel.startswith(pat + "/")
-                   or any(fnmatch.fnmatch(part, pat) for part in parts if "/" not in pat))
-            if hit:
+        for keep, pattern in rules:
+            if pattern.match(rel):
                 ship = keep
         return ship
     return [f for f in tracked if shipped(f)]

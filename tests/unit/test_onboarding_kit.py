@@ -833,6 +833,17 @@ def test_the_image_names_no_application_of_this_repository():
     assert release.neutrality_problems(release.ROOT, ids, files) == []
 
 
+def test_dockerignore_patterns_read_as_docker_reads_them():
+    """`*` stops at a slash and `**` crosses folders, as in Docker - fnmatch's
+    `*` crosses slashes, so `!docs/*.md` would have kept docs/a/b.md too."""
+    from scripts.release import _dockerignore_regex as rx
+    assert rx("docs/*.md").match("docs/UPGRADING.md") and not rx("docs/*.md").match("docs/a/b.md")
+    assert rx("**/__pycache__").match("core/x/__pycache__/m.pyc")
+    assert rx("**/*.pyc").match("a.pyc") and rx("**/*.pyc").match("core/a.pyc")
+    assert rx("examples").match("examples/todomvc/config/config.yaml")
+    assert not rx("examples").match("examples_x/a.py")
+
+
 def test_the_image_installs_the_lock_without_the_dev_only_tools():
     """The image ships what a project, an agent or a report runs - not the
     framework's own lint tools (ShellCheck's binary is GPL-3.0)."""
