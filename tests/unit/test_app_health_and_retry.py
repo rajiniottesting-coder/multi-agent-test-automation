@@ -432,6 +432,37 @@ def test_credentials_are_the_environments_and_the_workers_own(monkeypatch):
     assert test_run.credentials("member", cfg) == ("second", "p")   # its own password
 
 
+def test_one_role_with_worker_and_environment_accounts_is_one_login(monkeypatch):
+    """A tool that needs ONE sign-in (the inventory crawl) finds it when the
+    role also has per-worker and environment accounts (10 Dec 2026: with
+    APP_USER_REGISTERED, _W1 and _W2 set, the nightly crawl ran signed out
+    and read the signed-in menu as drift)."""
+    from inventory_tools.browser import crawl_credentials
+    for name in list(os.environ):
+        if name.startswith(("APP_USER_", "APP_PASSWORD", "QA_ENV", "PYTEST_XDIST_WORKER",
+                            "INVENTORY_")):
+            monkeypatch.delenv(name)
+    cfg = {"environments": {"stage": {"credentials_suffix": "stage"}}}
+    env = {"APP_USER_REGISTERED": "a", "APP_USER_REGISTERED_W1": "b",
+           "APP_USER_REGISTERED_W2": "c", "APP_USER_REGISTERED_STAGE": "d", "OTHER": "x"}
+    assert test_run.login_roles(env, cfg) == ["registered"]
+    assert test_run.login_roles({**env, "APP_USER_ADMIN": "e"}, cfg) == ["admin", "registered"]
+    assert test_run.login_roles({"APP_USER_PREMIUM_MEMBER_W1": "f"}, cfg) == ["premium_member"]
+    for k, v in env.items():
+        monkeypatch.setenv(k, v)
+    monkeypatch.setenv("APP_PASSWORD", "p")
+    monkeypatch.setattr(test_run, "_config", lambda config=None: {
+        **cfg, "test_run": {"test_data": "per_worker", "workers": 2}})
+    assert crawl_credentials() == ("a", "p")                 # the shared account, not a worker's
+    monkeypatch.delenv("APP_USER_REGISTERED")
+    monkeypatch.delenv("APP_USER_REGISTERED_STAGE")
+    assert crawl_credentials() == ("b", "p")                 # only workers: the first one
+    monkeypatch.setenv("APP_USER_ADMIN", "e")
+    assert crawl_credentials() == (None, "p")                # two roles: INVENTORY_USER decides
+    monkeypatch.setenv("INVENTORY_USER", "chosen")
+    assert crawl_credentials() == ("chosen", "p")
+
+
 def test_agent4_runs_the_settings_it_reads(monkeypatch):
     steps = _steps()
     read = _named(steps, "Read how the tests run")

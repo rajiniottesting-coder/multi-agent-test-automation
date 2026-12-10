@@ -176,6 +176,56 @@ def credentials(role: str, config=None) -> tuple:
                        f"{', '.join(u for u, _ in tried)}.")
 
 
+_WORKER_SUFFIX = re.compile(r"_W\d+$")
+
+
+def login_roles(environ=None, config=None) -> list:
+    """The login roles the APP_USER_* variables set name, lower-cased, each
+    once: a worker's own account (`_W<n>`) and an environment profile's
+    account (`_<credentials_suffix>` of any profile in `environments`) are the
+    same role, not another one. With per_worker data a role has three or more
+    variables (APP_USER_<ROLE>, _W1, _W2, ...); counting them as roles left a
+    tool that needs "the one login" with none (10 Dec 2026: the nightly
+    inventory crawl ran signed out and read the signed-in menu as drift)."""
+    environ = os.environ if environ is None else environ
+    suffixes = sorted({f"_{str(p.get('credentials_suffix')).strip().upper()}"
+                       for p in (_config(config).get("environments") or {}).values()
+                       if isinstance(p, dict) and p.get("credentials_suffix")},
+                      key=len, reverse=True)
+    roles = []
+    for name, value in environ.items():
+        if not name.startswith("APP_USER_") or not str(value or "").strip():
+            continue
+        role = _WORKER_SUFFIX.sub("", name[len("APP_USER_"):])
+        for sfx in suffixes:
+            if role.endswith(sfx) and len(role) > len(sfx):
+                role = role[:-len(sfx)]
+                break
+        if role and role.lower() not in roles:
+            roles.append(role.lower())
+    return sorted(roles)
+
+
+def any_credentials(role: str, config=None) -> tuple:
+    """(user, password) of an account of `role` for a tool that needs one
+    sign-in, not a test worker's: the role's account for this environment
+    (credentials()), else its first worker account. Raises RuntimeError when
+    the role has none."""
+    try:
+        return credentials(role, config)
+    except RuntimeError:
+        key = role.strip().upper().replace("-", "_").replace(" ", "_")
+        for n in range(1, int(settings(config)["workers"] or 1) + 1):
+            user = os.getenv(f"APP_USER_{key}_W{n}")
+            if user:
+                password = next((os.getenv(v) for v in (f"APP_PASSWORD_{key}_W{n}",
+                                 f"APP_PASSWORD_W{n}", f"APP_PASSWORD_{key}", "APP_PASSWORD")
+                                 if os.getenv(v)), None)
+                if password:
+                    return user, password
+        raise
+
+
 def main(argv=None) -> int:
     """Print the settings as KEY=VALUE lines (the pipeline makes them step
     outputs - GITHUB_OUTPUT on GitHub Actions): workers, browsers (space
