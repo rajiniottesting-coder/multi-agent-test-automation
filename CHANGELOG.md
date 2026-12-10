@@ -107,6 +107,12 @@ project must do, or "Nothing to change".
   defaults.
 
 ### Fixed
+- A failed test's Playwright trace no longer carries the application's login:
+  every login and credential value is replaced with `[redacted]` in each form
+  the trace writes it (typed, JSON-escaped, URL-encoded) before the trace is
+  kept as a run artifact, and a trace that cannot be cleaned is not kept. It
+  recorded the password a login form was given - downloadable by anyone
+  signed in once a repository is public.
 - Agent 2's scan reads candidates past its `max_stories_per_run` places, so a
   blocked or waiting story hands its place to one behind it (F27). It read
   exactly as many as it could run, so two blocked stories at the front took
