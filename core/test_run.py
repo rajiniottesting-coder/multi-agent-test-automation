@@ -12,7 +12,9 @@ config.yaml:
                               #              browser context is enough): tests run in
                               #              parallel, no waiting for other runs
                               # per_worker - each parallel worker signs in as its own
-                              #              account: APP_USER_<ROLE>_W<n> (n = 1..workers)
+                              #              account: APP_USER_<ROLE>_W<n> (n = 1..workers);
+                              #              parallel inside a run, but runs still take
+                              #              turns: worker n of every run is the same account
       workers: 1              # parallel workers (pytest-xdist); more than 1 only
                               # with test_owned or per_worker data
       browsers: [chromium]    # chromium, firefox, webkit: each test runs once per
@@ -92,7 +94,10 @@ def settings(config=None) -> dict:
                    ", ".join(unknown), ", ".join(BROWSERS))
     browsers = list(dict.fromkeys(b for b in browsers if b in BROWSERS)) or ["chromium"]
     return {"test_data": data, "workers": workers, "browsers": browsers,
-            "takes_turns": data == "shared"}
+            # per_worker accounts belong to a worker NUMBER, not to a run: worker 1
+            # of two runs at once would be one account used twice. Only tests that
+            # own their data never wait for another run.
+            "takes_turns": data != "test_owned"}
 
 
 def environment(config=None) -> tuple:
