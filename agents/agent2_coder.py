@@ -4024,6 +4024,10 @@ def run(story_id: str, dry_run: bool = False, is_regenerate: bool = False,
 
 
 _clock = time.monotonic          # the scan deadline's clock; replaced in tests
+# A scan reads up to this many times its places (at least _SCAN_READ_MIN) of
+# candidate stories per pass, so a free result has someone to hand its place to.
+_SCAN_READ_AHEAD = 5
+_SCAN_READ_MIN = 20
 
 
 def story_mode(story_id: str, jira=None, agent_config=None) -> str:
@@ -4160,11 +4164,17 @@ def main():
             logger.info("Sprint scope: ALL sprints (no sprint filter configured).")
 
         jira = get_tracker()
+        # Candidates are read past the run's places, so a story that does
+        # nothing - blocked, still waiting (F27) - hands its place to one
+        # behind it. Read only `max_stories`, the stories behind it were never
+        # fetched: 10 Dec 2026, two blocked stories took both places on every
+        # scan and the two stories behind them waited for good.
+        fetch = max(int(max_stories) * _SCAN_READ_AHEAD, _SCAN_READ_MIN)
 
         from core import scan_attempts
         logger.info("Scan pass 1/3: looking for first-time stories (normal mode)")
         normal_stories = jira.find_stories_to_process(
-            scan_attempts.selection_without_held(normal_selection), max_results=max_stories,
+            scan_attempts.selection_without_held(normal_selection), max_results=fetch,
             sprint_override=args.sprint
         )
 
@@ -4172,7 +4182,7 @@ def main():
         if regen_selection:
             logger.info("Scan pass 2/3: looking for stories with ai-regenerate label")
             regen_stories = jira.find_stories_to_process(
-                scan_attempts.selection_without_held(regen_selection), max_results=max_stories,
+                scan_attempts.selection_without_held(regen_selection), max_results=fetch,
                 sprint_override=args.sprint
             )
         else:
@@ -4185,7 +4195,7 @@ def main():
         if update_selection:
             logger.info("Scan pass 3/3: looking for stories with ai-update label")
             update_stories = jira.find_stories_to_process(
-                scan_attempts.selection_without_held(update_selection), max_results=max_stories,
+                scan_attempts.selection_without_held(update_selection), max_results=fetch,
                 sprint_override=args.sprint
             )
         else:
