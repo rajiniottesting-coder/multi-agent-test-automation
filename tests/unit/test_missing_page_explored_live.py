@@ -68,6 +68,19 @@ def test_a_known_page_is_read_whatever_words_deny_the_inventory_has_it(denial):
                                         "known_pages": {"orders": [why]}}
 
 
+@pytest.mark.parametrize("place, page", [
+    ("on pages/orders, none of which are in the app inventory", "orders"),
+    ("on the orders/archive page, not in the app inventory", "orders"),
+    ("on pages/order_detail_page.py, not in the app inventory", "order_detail"),
+])
+def test_a_page_written_the_codes_way_is_read_as_that_page(place, page):
+    """10 Dec 2026, live: "... category-page headings on pages/products, none of
+    which are in the app inventory" was read as naming no page."""
+    why = f"PRJ-7: no scenario of its own - the plan's notes: needs a 'Filters' heading {place}"
+    assert pe.requested([why], INV) == {"pages": [], "reasons": [],
+                                        "known_pages": {page: [why]}}
+
+
 def test_the_page_is_the_last_on_before_the_denial():
     why = ("PRJ-7: needs the badge shown on hover on the order detail page, which is not "
            "in the app inventory")
@@ -799,3 +812,111 @@ def test_headings_in_the_pages_chrome_or_already_covered_are_left_out():
     js = _headings_js()
     for part in (COVER_ATTR, SHARED_ATTR, "header, footer, nav", "textContent"):
         assert part in js
+
+
+# ── pages built from one template; a link's own words (10 Dec 2026) ─────
+# Live: a story needing one record's page (/<records>/<name>) was proposed as a
+# page named after that record, `components: ["(6) POLO"]` (the link's count
+# badge and the letter case CSS shows), and two side-panel headings another
+# page already names were proposed again.
+
+FAMILY_FOUND = {"(root)": [{"href": f"/catalog/{n}", "text": f"({i}) {n.upper()}"}
+                           for i, n in enumerate(["Alpha", "Beta", "Gamma"], 1)]
+                + [{"href": "/reports_list", "text": "Reports"}]}
+
+
+def test_a_link_count_badge_and_css_capitals_are_not_part_of_a_name():
+    assert pe.link_words("(6) POLO") == "Polo"
+    assert pe.link_words("(6)Polo") == "Polo"
+    assert pe.link_words("Inbox [12]") == "Inbox"
+    assert pe.link_words("Test Cases") == "Test Cases"
+    assert pe.link_words("H&M") == "H&M" and pe.link_words("API") == "API"   # short: kept
+    assert pe.link_words("Version 2.0") == "Version 2.0"                    # not a count
+    assert pe.components_for([], ["(3) GARDEN TOOLS"], "x") == ["Garden Tools"]
+
+
+def test_links_are_read_by_their_text_content_not_the_case_css_shows():
+    assert "textContent" in em._LINKS_JS and "innerText" not in em._LINKS_JS
+
+
+def test_several_links_under_one_parent_are_one_page_template():
+    cands, _ = pe.candidate_links(FAMILY_FOUND, INV, BASE)
+    fam = pe.family_of("/catalog/Beta", cands)
+    assert fam == {"url": "/catalog/{catalog_id}", "sample": "/catalog/Beta", "members": 3,
+                   "examples": ["/catalog/Alpha", "/catalog/Beta", "/catalog/Gamma"]}
+    assert pe.family_of("/catalog/Beta", cands, min_members=4) is None    # too few links
+    assert pe.family_of("/reports_list", cands) is None                   # a page of its own
+    assert pe.page_name([], "/catalog/Beta", INV, fam) == "catalog"
+    assert pe.by_name(["catalog"], cands) == "/catalog/Alpha"   # the template's name
+    out, why = pe.with_page(INV, "catalog", fam["url"], ["Catalog"], sample=fam["sample"])
+    assert why == "" and out["pages"]["catalog"] == {
+        "url": "/catalog/{catalog_id}", "components": ["Catalog"], "elements": {},
+        "url_sample": "/catalog/Beta"}
+    assert "sample" in pe.with_page(INV, "catalog", fam["url"])[1]
+
+
+def test_a_record_page_is_proposed_as_its_template_read_at_the_chosen_one(setup, monkeypatch):
+    go, reads = setup
+    monkeypatch.setattr("core.usage_ledger.post_usage_to_story", lambda *a, **k: None)
+    monkeypatch.setattr(_Tracker, "get_story", lambda self, key: {"key": key, "summary": "s",
+                                                                  "description": "",
+                                                                  "components": []})
+    llm = _LLM({"path": "/catalog/Beta", "why": "the story opens Beta's page"})
+    out, tracker, host = go({"story": "PRJ-7", "pages": [], "reasons": ["needs Beta's page"]},
+                            links=FAMILY_FOUND, llm=llm)
+    assert out["status"] == "proposed" and out["page"] == "catalog"
+    assert out["path"] == "/catalog/{catalog_id}" and reads == [("catalog",
+                                                                 "/catalog/{catalog_id}")]
+    (title, body, branch), = host.prs
+    page = json.loads(host.files[(branch, "app_inventory/app.json")])["pages"]["catalog"]
+    assert page["url"] == "/catalog/{catalog_id}" and page["url_sample"] == "/catalog/Beta"
+    assert page["components"] == ["Catalog"]        # the template's name, not one record's
+    assert "one of 3 linked pages built from one template" in body
+
+
+def test_a_heading_another_pages_key_names_is_not_proposed_again(tmp_path, monkeypatch):
+    import scripts.check_inventory_staleness as chk
+    inv = tmp_path / "inv.json"
+    inv.write_text(json.dumps({"pages": {
+        "orders": {"url": "/orders", "elements": {"filters_heading": 'text="Filters"'}},
+        "reports_list": {"url": "/reports_list", "elements": {}}}}))
+    ctx = SimpleNamespace(name="Sample", base_url=BASE, inventory_path=lambda: inv,
+                          inventory_file="inv.json")
+    monkeypatch.setattr(chk.AppContext, "load", staticmethod(lambda: ctx))
+
+    @contextmanager
+    def fake_browser(headless=True):
+        page = MagicMock()
+        page.url = BASE + "/reports_list"
+        yield page
+    monkeypatch.setattr(chk, "browser_page", fake_browser)
+    monkeypatch.setattr(chk, "resolve_selectors",
+                        lambda page, url, sels, attrs, detail=None: ({}, set(), True))
+    monkeypatch.setattr(chk, "collect_uncovered", lambda page, url, sels, attrs, **k: ("R", []))
+    monkeypatch.setattr(chk, "page_headings", lambda page: ["Filters", "Reports list"])
+    monkeypatch.setattr(chk, "count_on_page",
+                        lambda page, sels, attrs=None: ({s: 1 for s in sels}, set()))
+    out = tmp_path / "r.json"
+    monkeypatch.setattr(sys, "argv", ["check", "--no-login", "--compare", "--headings",
+                                      "--page", "reports_list", "--json", str(out)])
+    assert chk.main() == 0
+    assert json.loads(out.read_text())["new_elements"]["reports_list"] == {
+        "reports_list_heading": 'text="Reports list"'}
+
+
+def test_a_heading_with_markup_inside_is_named_by_the_heading_holding_its_text():
+    # Live: a third-party script wrapped one word of the page's heading in a
+    # link; its exact-text form matched nothing though it read the same.
+    from inventory_tools import introspect as i
+    text = "Shelf - Garden Products"
+    assert i.heading_selectors(text) == ['text="Shelf - Garden Products"',
+                                         'h1:has-text("Shelf - Garden Products")',
+                                         'h2:has-text("Shelf - Garden Products")']
+    counts = {'text="Shelf - Garden Products"': 0, 'h1:has-text("Shelf - Garden Products")': 0,
+              'h2:has-text("Shelf - Garden Products")': 1}
+    assert i.heading_elements([text], counts, set(), set()) == {
+        "shelf_garden_products_heading": 'h2:has-text("Shelf - Garden Products")'}
+    # covered in either form: not proposed again
+    assert i.heading_elements([text], counts, {'h2:has-text("Shelf - Garden Products")'},
+                              set()) == {}
+    assert i.heading_selectors('Say "hi"') == []

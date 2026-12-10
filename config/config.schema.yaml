@@ -149,6 +149,7 @@ live_browser:
   explore_max_pages: number
   explore_max_links: number
   explore_max_elements: number
+  explore_family_min: number
   explore_never_visit: list
   heal_selectors: bool
   heal_branch_prefix: str

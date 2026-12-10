@@ -377,6 +377,7 @@ DEFAULTS: dict = {
         "explore_max_pages": 15,      # inventory pages whose links are read
         "explore_max_links": 40,      # candidate links shown to the model
         "explore_max_elements": 30,   # elements a proposed page gets
+        "explore_family_min": 3,      # links under one parent path = one page template
         # Links never opened: opening them changes the session or the account.
         "explore_never_visit": ["logout", "log_out", "signout", "sign_out", "delete",
                                 "remove", "unsubscribe", "deactivate", "close_account"],
