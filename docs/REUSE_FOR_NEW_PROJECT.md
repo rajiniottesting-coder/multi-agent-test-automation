@@ -575,8 +575,14 @@ own, Agent 4's report artifact and file - are `pipelines` in config.yaml
 
 The pipeline files are the CI system's own: `.github/workflows/*.yml` are
 GitHub Actions. `templates/ci/` shows the agents' commands on GitLab CI, Azure
-Pipelines and Jenkins (`python -m scripts.qa <command>` in the image). Only
-GitHub Actions has run so far (KNOWN_LIMITATIONS L73).
+Pipelines and Jenkins (`python -m scripts.qa <command>` in the image), and
+Agent 4's whole merge-request run step by step (`gitlab-ci.yml`,
+`agent4-merge-request`): its decisions - does the change need the browser
+tests, the safety check, the selection, the turn on the live application, the
+run, the retry, the Allure report - are `python -m scripts.qa agent4-step
+<step>` commands (`scripts/agent4_steps.py`), the same ones the GitHub
+workflow runs, one line per step. Only GitHub Actions has run so far
+(KNOWN_LIMITATIONS L73).
 
 #### The pipeline map: what each workflow does, for another CI
 

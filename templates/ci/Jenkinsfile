@@ -1,6 +1,8 @@
 // EXAMPLE (not run in this repository): the agents in Jenkins from the
 // framework's container image (P1-9). Credentials come from the Jenkins
 // credentials store; the tracker and model settings as environment.
+// Agent 4 on a pull request: the same commands as the GitLab example's
+// agent4-merge-request job (python -m scripts.qa agent4-step ...).
 pipeline {
   agent {
     docker {

@@ -2343,7 +2343,10 @@ reads. `--stage` names the step; otherwise the story's labels choose it.
 - **One command, any CI system (P1-9).** `python -m scripts.qa <command>`
   runs the module a workflow runs - `agent0` ... `agent5`, `agent2-fix`,
   `handoff`, `done`, `onboard`, `sync`, `inventory`, `verify-inventory`,
-  `health`, `safety`, `select-tests`, `test`, `version` - with its own
+  `health`, `safety`, `select-tests`, `agent4-step` (Agent 4's pipeline
+  steps: `test-run`, `push-changes`, `pr-changes`, `safety`, `select`,
+  `wait`, `run`, `retry`, `allure-history`, `allure` -
+  `scripts/agent4_steps.py`), `test`, `version` - with its own
   arguments and exit code. The **container image** (`Dockerfile`, built and
   checked by *Container image*, `container.yml`, and pushed to
   `ghcr.io/<owner>/qa-agents-framework:<version>` for each release tag)
