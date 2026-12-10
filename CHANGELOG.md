@@ -107,6 +107,18 @@ project must do, or "Nothing to change".
   defaults.
 
 ### Fixed
+- The traceability matrix shows a change story that only revised other
+  stories' test cases (found by its Impacts links); it read only stories that
+  own a test case on main, so such a story's criteria were missing.
+- Exploring a page a refused story needs (PW1): a link that is one of several
+  under one parent path (`/brand/a`, `/brand/b`, ...) is proposed as the page
+  template `/brand/{brand_id}` read at that link (`url_sample`), not as a page
+  named after one record; a component taken from a link's words leaves out a
+  count badge (`(6)`) and the capitals CSS shows (links are read by their text
+  content); a heading with markup inside it (a word an ad script wrapped in a
+  link) is named by the h1/h2 holding its text; a heading another page's key
+  already names (a side panel) is not proposed again; a reason placing the gap
+  "on pages/<page>" is read as that page.
 - `test_run.test_data: per_worker` runs take turns with other runs again, as
   `shared` ones do; their tests still run in parallel inside the run. Worker
   *n* signs in as `APP_USER_<ROLE>_W<n>` in every run, so two pull requests

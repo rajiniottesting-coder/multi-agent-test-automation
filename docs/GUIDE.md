@@ -2411,7 +2411,7 @@ workflow (`.github/workflows/reports.yml`) runs after every Agent 4 run on
 | Latest run (`index.html`, the landing page) | The newest recorded run: pass rate, counts, duration, the run's link, and every test that failed, flaked or could not be judged - with its first error line, story, test case and the open defect raised for it (RP18). A failure whose story awaits its deployment reads *expected until <story> is deployed*; one that passed in the run before reads *new since the previous run*. **Changed since the previous run** (RP17): newly failing, fixed, still failing, new in the suite and gone from it. *Not judged* = failed because the application itself was unavailable: nothing was tested and no defect is raised | the results store, its defect history, the tracker (deployment labels) |
 | History (`history.html`) | A section menu kept in view (RP19). Pass rate of the latest run and of the window, results per run, suite duration per run, slowest tests, flaky tests, results by feature file and by story (each story links to its part of the matrix, RP23), open defects by age; the defect trend, time to close, density per module and per sprint (RP12); the AI metrics (RP5) with each agent's share, runs and cost per run (RP21), a weekly chart of spend per story and the first-attempt rate and one of stops by kind (RP20, RP21), and the stops that needed a person - open a row to see its stories (RP20); **Sprint over sprint** (RP25): the two newest recorded sprints side by side - pass rate, runs, defects opened, closed and open, detection rate, model spend, stops (green better, red worse) | the results store, its defect history, the AI metrics, the tracker |
 | Allure report | The latest recorded run's report, with its full trend, a severity from the scenario's tags and links to its test case and story | Agent 4's artifact |
-| Traceability | Story -> acceptance criterion -> test case -> scenario -> last result -> defect, and what has no test case or no scenario. A story Agent 1 left no coverage map for lists its test cases and names its criteria once as not mapped, with the way to map them (*Agent 1 - Map acceptance coverage*, C4); 'none' marks only a mapped criterion no test case covers. The map is Agent 1's `[agent1:coverage]` comment or the one inside its impact-aware draft; a line matches a test case by its title or its key. A map that cites a test case by a title revised since is followed by its wording (at least 80% of the test case title's words, the single best match, and only a test case no line cites exactly) and the row says so. An open defect is shown on the rows of the test case or story it is linked to; one linked to neither is listed under the matrix. **One block per story** (RP15) with a summary line (criteria and gaps, test cases, results, defects, sprints); a criterion note shared by all its rows is said once. **Filters** (RP14): story, result, sprint (when the tracker has sprints) and text search; the choice is kept in the address (`traceability.html#story=PRJ-1&result=failed`), so a filtered view can be shared; *Show all*, *Expand*, *Collapse*. **Download CSV** (RP16): the rows shown | markers, the tracker (sprints too), Agent 1's coverage comment, the store |
+| Traceability | Story -> acceptance criterion -> test case -> scenario -> last result -> defect, and what has no test case or no scenario. A story Agent 1 left no coverage map for lists its test cases and names its criteria once as not mapped, with the way to map them (*Agent 1 - Map acceptance coverage*, C4); 'none' marks only a mapped criterion no test case covers. The map is Agent 1's `[agent1:coverage]` comment or the one inside its impact-aware draft; a line matches a test case by its title or its key. A change story that only revised other stories' test cases is in the matrix too, found by its Impacts links to the test cases the suite implements. A map that cites a test case by a title revised since is followed by its wording (at least 80% of the test case title's words, the single best match, and only a test case no line cites exactly) and the row says so. An open defect is shown on the rows of the test case or story it is linked to; one linked to neither is listed under the matrix. **One block per story** (RP15) with a summary line (criteria and gaps, test cases, results, defects, sprints); a criterion note shared by all its rows is said once. **Filters** (RP14): story, result, sprint (when the tracker has sprints) and text search; the choice is kept in the address (`traceability.html#story=PRJ-1&result=failed`), so a filtered view can be shared; *Show all*, *Expand*, *Collapse*. **Download CSV** (RP16): the rows shown | markers, the tracker (sprints too), Agent 1's coverage comment, the store |
 | Admin (`admin.html`, P2-17) | For whoever runs the pipeline: model spend per day for the last 7 days against `budget.per_day_usd` (marked past `warn_at` and over the budget), the per-story budget; the stories held - over their model budget (`budget.hold_label`) or failing the scan repeatedly (`scan_retries.hold_label`) - and how to release each; the pipeline's open alerts (the health issue's comments say what to do); the open stories in flight by the furthest stage label they carry (ready, drafted, approved, coded, awaiting deployment). A part the tracker cannot give says so | The tracker: the health issue's spend records and alerts, stories by label |
 | PDF summary | The headline numbers, this sprint against the one before (RP25), the trend chart, open defects by age, the defect totals and density per module, risks; on a sprint's last day it is the sprint summary | the same data |
 
@@ -3052,14 +3052,22 @@ as before.
 2. picks the page: the link whose path is the page name the generated code
    used (no model call), else **one light model call** that reads the story,
    its test cases and the refusal against the links - and may answer that
-   none fits;
+   none fits. A link that is one of at least `explore_family_min` (3) links
+   under the same parent path (`/brand/a`, `/brand/b`, ...) opens one page of
+   a **template**: the page proposed is the template - `url:
+   /brand/{brand_id}`, named after the parent segment, read at the chosen link
+   (`url_sample`), as a page per record is in the inventory - never a page
+   named after the one record read;
 3. reads that page with the nightly check itself
    (`check_inventory_staleness --inventory <inventory with the page> --page
    <page> --compare --headings`) and keeps its elements by the nightly
    update's rules: no element without a durable selector, the refusal rules,
    at most `explore_max_elements`. Two additions for a page read for the first
-   time: its visible h1/h2 headings whose exact text names one element and
-   that are not in the page's header, footer or menu, nor covered by a key
+   time: its visible h1/h2 headings whose text names one element - by its
+   exact text, else as the h1/h2 holding it (a heading with markup inside it,
+   such as a word a third-party script wrapped in a link) - and that are not
+   in the page's header, footer or menu, nor covered by a key of this page or
+   another one (a side panel shown on both is the other page's)
    (`<text>_heading` - the generator never captures a heading), and the items
    of a list another page's **family** key covers (same template: they are this
    page's content, listed under *Same template as*); an element a single key
@@ -3073,12 +3081,15 @@ as before.
 
 `components` are named as the other pages' are: the story's Components, else
 the words of the link that opened the page (the application's own name for it,
-as "Test Cases" is), else the page name in words - never empty (the onboarding
-check flags a page without one, and Agent 0's layer 2 would read the whole
-suite for it).
+as "Test Cases" is - its text, not the letter case CSS shows, and without a
+count badge such as `(6)`), else the page name in words - never empty (the
+onboarding check flags a page without one, and Agent 0's layer 2 would read
+the whole suite for it). A template's page takes its page name in words: its
+link names one record.
 
 **A missing element of a page the inventory has** (the validator's unknown key,
-or a plan reason placing it "on <a known page>") is explored the same way
+or a plan reason placing it "on <a known page>" - also written the code's way,
+"on pages/<page>" or "on <page>/<something> page") is explored the same way
 without the link step: that page is read live and the elements the nightly
 update would add to it - plus its headings and its template's list items - are
 proposed in one pull request (`.../<page>-elements`). Only additions: the

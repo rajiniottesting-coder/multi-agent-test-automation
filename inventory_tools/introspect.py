@@ -1606,17 +1606,35 @@ def heading_selector(text: str) -> str | None:
     return f'text="{text}"'
 
 
+def heading_selectors(text: str) -> list:
+    """The selectors a heading may be named by, most exact first: its exact
+    text, then an h1 / h2 holding that text. The second form is for a heading
+    whose words carry markup inside it - a third-party script wrapping one of
+    its words in a link (10 Dec 2026: an ad annotation inside "Brand - <a>..</a>
+    Products"), where the exact-text form matches nothing although the text
+    reads the same."""
+    sel = heading_selector(text)
+    if not sel:
+        return []
+    inner = sel[len("text="):]
+    return [sel, f"h1:has-text({inner})", f"h2:has-text({inner})"]
+
+
 def heading_elements(texts, counts: dict, covered: set, taken: set) -> dict:
     """{name: selector} for the page's headings a test can name it by: each
-    visible h1/h2 whose exact text matches exactly one element on the page and
-    that no selector covers yet, named `<text>_heading`. The generator never
-    captures a heading (it is not a control), so a page added from a live
-    reading had nothing that proves it loaded - the exploration of a missing
-    page (core/page_explore.py) asks for them; the nightly check does not."""
+    visible h1/h2 whose text matches exactly one element on the page (by the
+    first of heading_selectors() that does) and that no selector covers yet,
+    named `<text>_heading`. The generator never captures a heading (it is not
+    a control), so a page added from a live reading had nothing that proves it
+    loaded - the exploration of a missing page (core/page_explore.py) asks for
+    them; the nightly check does not."""
     out: dict = {}
     for text in texts or []:
-        sel = heading_selector(text)
-        if not sel or sel in covered or counts.get(sel) != 1 or sel in out.values():
+        forms = heading_selectors(text)
+        if not forms or any(f in covered for f in forms):
+            continue
+        sel = next((f for f in forms if counts.get(f) == 1), None)
+        if not sel or sel in out.values():
             continue
         base = _slug_to_name(text)[:40].strip("_") or "page"
         name = base if base.endswith("heading") else f"{base}_heading"
