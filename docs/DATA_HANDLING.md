@@ -62,6 +62,12 @@ send nothing for caching.
   cannot be cleaned is not kept). A screenshot or video still shows a login's
   user name if the page showed it; a password field is masked. In a public
   repository anyone signed in to GitHub can download the artifacts.
+- **CI logs:** every log record the agents and scripts write is redacted
+  before it is written - its message, its arguments and its traceback
+  (`core.redaction.redact_log_records`, installed when `core` is imported).
+  GitHub masks only the secret values it was given; an error quoting another
+  key, a token or an e-mail address is masked here. Text a step prints
+  without the logger (a tool's own output) is not covered.
 
 ## A support bundle
 
