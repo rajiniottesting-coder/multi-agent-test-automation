@@ -161,3 +161,20 @@ def test_a_local_run_records_the_application_tests_only(tmp_path, monkeypatch):
                       b"</testsuite></testsuites>")
     assert rr.record_local(tmp_path / "h", junit, tmp_path)["recorded"] == 1
     assert [r["test"] for r in rs.read_results(tmp_path / "h")] == ["tests.step_defs.test_a::test_one"]
+
+
+def test_the_allure_download_is_checked_against_its_pinned_digest(monkeypatch, tmp_path):
+    """Like the Python dependencies (--require-hashes): an archive whose
+    SHA-256 is not the pinned one is refused, never unpacked or run."""
+    import tempfile
+    import urllib.request
+    from scripts import agent4_steps as a4
+    monkeypatch.setattr(tempfile, "gettempdir", lambda: str(tmp_path))
+    monkeypatch.setattr(urllib.request, "urlretrieve",
+                        lambda url, path: Path(path).write_bytes(b"not the release"))
+    import pytest as _pytest
+    with _pytest.raises(RuntimeError, match="SHA-256"):
+        a4._allure_cli(a4.ALLURE_VERSION)
+    assert not (tmp_path / f"allure-{a4.ALLURE_VERSION}.tgz").exists()
+    assert not (tmp_path / f"allure-{a4.ALLURE_VERSION}").exists()
+    assert len(a4.ALLURE_SHA256[a4.ALLURE_VERSION]) == 64

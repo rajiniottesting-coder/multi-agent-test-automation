@@ -107,6 +107,10 @@ project must do, or "Nothing to change".
   defaults.
 
 ### Fixed
+- Agent 4's browser runs take turns again: the workflow's token could not list
+  its runs (no `actions: read`; HTTP 403 in a private repository), so every
+  pull request's wait gave up at once and ran alongside the others. The
+  Allure download is checked against its pinned SHA-256.
 - Prompt regression reported a model provider's refusal (a used-up key,
   HTTP 402) as "the prompts changed what the agents do": such a replay is now
   "not replayed" (⚠️), the step says so, and the check still fails - nothing

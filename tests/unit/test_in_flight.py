@@ -410,3 +410,13 @@ def test_the_wait_step_waits_then_goes():
 def test_the_wait_step_fails_open():
     why, out = _run_wait(OSError("HTTP 500"), max_wait=900)
     assert why == "unknown" and "not waiting" in out
+
+
+def test_the_pipeline_may_list_its_own_runs():
+    """The wait lists Agent 4's runs: the workflow's token needs `actions:
+    read`. Without it every pull request's listing was refused with HTTP 403
+    and the wait failed open - nobody ever took turns (10 Dec 2026, #657)."""
+    wf = _agent4()
+    perms = dict(wf.get("permissions") or {})
+    perms.update(wf["jobs"]["test"].get("permissions") or {})
+    assert perms.get("actions") in ("read", "write")

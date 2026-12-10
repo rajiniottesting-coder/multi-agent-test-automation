@@ -63,6 +63,9 @@ PUSH_RUNTIME = re.compile(r"^(app_inventory/|config/config\.yaml|pages/base_page
 RERUN_ARGS = ["--reruns", "2", "--reruns-delay", "20", "--only-rerun", r"HTTP (5[0-9][0-9]|429)\b"]
 
 ALLURE_VERSION = "2.30.0"
+# The release archive's SHA-256: a download that differs is refused, as the
+# Python dependencies are installed with --require-hashes.
+ALLURE_SHA256 = {"2.30.0": "8d87629caee2b76303c2b5999b13c747962a661855228daf3190c25f7f3e8a05"}
 ALLURE_URL = ("https://github.com/allure-framework/allure2/releases/download/"
               "{v}/allure-{v}.tgz")
 
@@ -213,7 +216,7 @@ def wait_for_turn(me: int, branch: str, max_wait: int = 900, interval: int = 30,
         try:
             ahead = runs_ahead(me, branch, runs())
         except Exception as e:                                     # noqa: BLE001
-            _say(f"could not list the runs ({type(e).__name__}) - not waiting")
+            _say(f"could not list the runs ({type(e).__name__}: {e}) - not waiting")
             return "unknown"
         if not ahead:
             _say("no earlier pull request is testing - our turn")
@@ -319,8 +322,14 @@ def _allure_cli(version: str = ALLURE_VERSION) -> Path:
     home = Path(tempfile.gettempdir()) / f"allure-{version}"
     cli = home / "bin" / "allure"
     if not cli.is_file():
+        import hashlib
         tgz = Path(tempfile.gettempdir()) / f"allure-{version}.tgz"
         urllib.request.urlretrieve(ALLURE_URL.format(v=version), tgz)     # noqa: S310
+        digest = hashlib.sha256(tgz.read_bytes()).hexdigest()
+        if digest != ALLURE_SHA256.get(version):
+            tgz.unlink(missing_ok=True)
+            raise RuntimeError(f"the Allure {version} archive's SHA-256 is {digest}, "
+                               f"not the pinned {ALLURE_SHA256.get(version)} - not used")
         with tarfile.open(tgz) as tar:
             tar.extractall(Path(tempfile.gettempdir()), filter="tar")
     return cli
