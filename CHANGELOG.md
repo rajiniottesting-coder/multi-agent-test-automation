@@ -13,6 +13,22 @@ project must do, or "Nothing to change".
 ## [Unreleased]
 
 ### Added
+- The container image installs every browser `test_run.browsers` accepts
+  (chromium, firefox, webkit; `--build-arg BROWSERS=chromium` for a narrower
+  one): a project consuming the image with firefox or webkit in its test run
+  found only chromium. *Container image* checks on every run that every
+  command the image offers imports with its own dependencies, that a project's
+  own tracker and repository-host adapters load in the image, and, by hand
+  (`consumer: <owner>/<name>`), runs a project from a repository of its own
+  on the image: its readiness checks and Agent 4's steps as commands.
+- A project adds a tracker or a repository host of its own without editing
+  the framework: `tracker.adapter_module` / `repo_host.adapter_module` in its
+  config.yaml name its adapter module (a path from the project root, or a
+  dotted name), which the framework imports before it looks the tool up
+  (`integrations/project_adapters.py`). Before, `register_adapter` had to be
+  called from framework code, which a project consuming a release or the
+  container image never edits. A module that does not load is named in the
+  error.
 - Tool neutrality is a golden rule, and the build enforces it for tracker
   text: the framework writes every comment, description, Impact Review table
   and JSON data block in Markdown, and the adapter renders it
@@ -231,6 +247,8 @@ project must do, or "Nothing to change".
   workflow - it lists what is missing.
 - This repository: a new login role, per-worker or per-environment account is
   only a secret of that name now; nothing to add to a workflow.
+- New optional settings `tracker.adapter_module` and `repo_host.adapter_module`;
+  nothing to change while the project uses the built-in Jira and GitHub adapters.
 
 ## [1.0.0-rc.2] - 2026-12-09
 

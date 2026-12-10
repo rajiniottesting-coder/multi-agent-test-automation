@@ -805,6 +805,14 @@ def test_the_image_leaves_out_what_the_release_archive_leaves_out():
     assert 'ENTRYPOINT ["python", "-m", "scripts.qa"]' in dockerfile
     assert "QA_PROJECT_ROOT=/project" in dockerfile
     assert 'org.opencontainers.image.licenses="MIT"' in dockerfile
+    # Every browser a project's test_run may list is in the shipped image: a
+    # project consuming it with firefox or webkit found only chromium (10 Dec
+    # 2026). A narrower image is a build argument, not a different Dockerfile.
+    from core.test_run import BROWSERS
+    import re as _re
+    default = _re.search(r'^ARG BROWSERS="([^"]+)"', dockerfile, _re.M)
+    assert default and set(default.group(1).split()) == set(BROWSERS)
+    assert "playwright install --with-deps ${BROWSERS}" in dockerfile
     assert (REPO / "LICENSE").read_text(encoding="utf-8").startswith("MIT License\n\nCopyright (c) ")
 
 

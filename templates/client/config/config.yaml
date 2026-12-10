@@ -32,8 +32,9 @@
 #
 #   jira   - Atlassian Jira (default; adapter: integrations/jira_client.py)
 #
-# To add another: implement the Protocol, register it in tracker._ADAPTERS
-# (or call tracker.register_adapter at startup), then set the name here.
+# To add another: implement the Protocol in a module of this project that calls
+# tracker.register_adapter, name it in tracker.adapter_module below, then set
+# the name here - the framework (a release or the container image) is not edited.
 # ────────────────────────────────────────────────────────────
 # ────────────────────────────────────────────────────────────
 # Code host
@@ -49,6 +50,10 @@
 # ────────────────────────────────────────────────────────────
 repo_host:
   type: "github"
+  # Another platform: the project's own adapter (the RepoHost Protocol),
+  # imported before the host is looked up - a path from the project root or a
+  # dotted name (docs/REUSE_FOR_NEW_PROJECT.md). The framework is not edited.
+  # adapter_module: "adapters/gitlab_host.py"
 
 # ────────────────────────────────────────────────────────────
 # Board column automation  (optional)
@@ -89,6 +94,10 @@ status_workflow:
 
 tracker:
   type: "jira"
+  # Another tracker: the project's own adapter (the Tracker Protocol),
+  # imported before the tracker is looked up - a path from the project root or
+  # a dotted name (docs/REUSE_FOR_NEW_PROJECT.md). The framework is not edited.
+  # adapter_module: "adapters/linear_tracker.py"
   # One tracker request may take this long before it fails; the client
   # retries it with backoff. A hung connection no longer holds the job.
   request_timeout_s: 60

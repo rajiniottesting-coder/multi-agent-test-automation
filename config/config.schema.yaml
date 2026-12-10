@@ -13,6 +13,7 @@
 # default holds a key this file does not.
 repo_host:
   type: str
+  adapter_module: str
 pipelines:
   files:
     agent3_review: str
@@ -30,6 +31,7 @@ status_workflow:
   on_close_unmerged: str
 tracker:
   type: str
+  adapter_module: str
   request_timeout_s: number
   link_types:
     '*':

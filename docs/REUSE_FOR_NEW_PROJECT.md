@@ -509,7 +509,14 @@ bypasses them (`tests/unit/test_tracker_abstraction.py`,
    build checks them. `get_story`, `get_comments` and `get_subtasks` return
    text as Markdown or plain text: a tracker that stores HTML or a rich-text
    document converts it in the adapter; the framework never parses HTML.
-2. Register it (`register_adapter("<name>", factory, required_env=[...],
+2. Register it from a module of YOUR project and name that module in
+   `config/config.yaml` - `tracker.adapter_module: "adapters/<name>.py"` (a
+   path from the project root) or a dotted name. The framework imports it
+   before it looks the tracker up (`integrations/project_adapters.py`), so a
+   project that consumes a release or the container image (the project at
+   /project) adds a tracker without editing the framework; a module that
+   does not load is named in the error. The module calls
+   (`register_adapter("<name>", factory, required_env=[...],
    optional_env=[...], issue_url=(variable, template))`) and set
    `tracker.type: "<name>"`; set `tracker.key_pattern` when its issue ids
    are not `PROJ-123`. The variables it declares are what the workflows hand
@@ -545,7 +552,9 @@ an in-memory tracker with no query language, no issue types and no
    artifacts. Optional capabilities (`dispatch_workflow`, `list_closed_prs`,
    `check_access`, ... - listed in the module) turn their feature off when
    absent, and say so.
-2. Register it with what the framework reads without a connection:
+2. Register it - from a module of your project named in
+   `repo_host.adapter_module`, as for a tracker - with what the framework
+   reads without a connection:
    `register_adapter("<name>", factory, required_env=[...], pr_url=(variable,
    template), light_module="<module>")` - the variables every agent checks
    before it starts, how to link a pull request, and a dependency-free module
@@ -747,6 +756,8 @@ Agent 0 talks to the tracker through a protocol of operations
 class that provides every operation with the Protocol's exact signatures, then:
 
 ```python
+# adapters/xray_tracker.py in your project; config.yaml:
+#   tracker: {type: "xray", adapter_module: "adapters/xray_tracker.py"}
 from integrations.tracker import register_adapter
 register_adapter("xray", XrayTracker)     # the name you pass as --tracker
 ```
@@ -762,7 +773,8 @@ are configuration: `link_types` and `agents.agent0_impact.review` in
 #### 2. Repository-host adapter
 
 The same pattern for the code host (`integrations/repo_host.py`, `RepoHost`,
-register with `register_adapter`). Jira and GitHub are built in.
+register with `register_adapter` from the module `repo_host.adapter_module`
+names). Jira and GitHub are built in.
 
 #### 3. Layer 1 graph builder for the suite's language
 
