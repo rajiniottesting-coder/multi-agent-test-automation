@@ -450,9 +450,12 @@ usage_ledger:
 #   workers    parallel workers; more than 1 only with test_owned or per_worker
 #   browsers   chromium, firefox, webkit - each test runs once per browser
 # ────────────────────────────────────────────────────────────
+# This project: per_worker with 2 workers - APP_USER_REGISTERED_W1 / _W2 (one
+# account each; APP_PASSWORD is shared). Its tests share the registered
+# account's saved state (the cart), so `test_owned` would not be safe.
 test_run:
-  test_data: "shared"
-  workers: 1
+  test_data: "per_worker"
+  workers: 2
   browsers: [chromium]
 
 # Environment profiles (P1-12). QA_ENV=<name> (a CI variable, or the shell)
