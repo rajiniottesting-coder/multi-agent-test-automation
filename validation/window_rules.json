@@ -271,13 +271,11 @@
   {
    "row": "E170",
    "when": {
-    "workflow": "Agent 3 - Reviewer"
+    "workflow": "Reports"
    },
    "call": "artifact_download",
    "n": [
-    1,
-    2,
-    3
+    1
    ],
    "do": "raise",
    "args": {
