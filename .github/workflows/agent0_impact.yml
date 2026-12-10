@@ -24,7 +24,7 @@ on:
   workflow_dispatch:
     inputs:
       story_key:
-        description: "Optional: analyse and reconcile one story (e.g. SCRUM-210). Blank = full scan. Not used with mode = drift."
+        description: "Optional: analyse and reconcile one story (e.g. PRJ-210). Blank = full scan. Not used with mode = drift."
         required: false
         default: ""
       dry_run:

@@ -23,7 +23,7 @@ import re
 #   - One or more digits (the issue number)
 #
 # This works for ANY project prefix:
-#   SCRUM-1, PROJ-123, MOBILE-42, BACKEND-5678, INFRA-1, EPIC-3, etc.
+#   PRJ-1, PROJ-123, MOBILE-42, BACKEND-5678, INFRA-1, EPIC-3, etc.
 #
 # Anchored with word boundaries so it doesn't accidentally match inside
 # a larger word (e.g., would not match "MYAPP-VERSION-1" as a key).
@@ -161,7 +161,7 @@ def extract_jira_key(branch_name: str | None) -> str | None:
     """Find a Jira key in a branch name. Returns the key or None.
 
     Examples:
-        extract_jira_key("auto/SCRUM-5-login")        → "SCRUM-5"
+        extract_jira_key("auto/PRJ-5-login")          → "PRJ-5"
         extract_jira_key("feature/PROD-1234-foo")     → "PROD-1234"
         extract_jira_key("PROJ-99-bare-key")          → "PROJ-99"
         extract_jira_key("hotfix/MOBILE-42-urgent")   → "MOBILE-42"

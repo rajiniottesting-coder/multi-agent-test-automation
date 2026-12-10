@@ -43,7 +43,7 @@ logger = logging.getLogger("explore_missing_pages")
 
 AGENT_NAME = "Agent 2 (Coder, page exploration)"
 # The link's text CONTENT, not innerText: innerText is the letter case CSS shows
-# (`POLO` for a link written `Polo`), and a name is taken from these words.
+# (`ACME` for a link written `Acme`), and a name is taken from these words.
 _LINKS_JS = ("els => els.map(e => ({href: e.getAttribute('href') || '', "
              "text: ((e.textContent || '').replace(/\\s+/g, ' ').trim() "
              "|| e.getAttribute('aria-label') || e.title || '').trim()}))")

@@ -35,7 +35,7 @@ name: Inventory Health
 #   Agent 4 answers "is THIS pull request good". Whole-inventory drift is not
 #   a property of any pull request, and bolting it on would fail unrelated
 #   story PRs whenever the app changed - the same anti-pattern that made a
-#   framework break show up as a red check on an unrelated auto/SCRUM PR.
+#   framework break show up as a red check on an unrelated auto/<KEY> PR.
 #
 # WHY IT DOES NOT AUTO-FIX:
 #   A regenerated draft carries none of the curation - no elements_notes, no
