@@ -111,6 +111,10 @@ project must do, or "Nothing to change".
   defaults.
 
 ### Fixed
+- The page exploration (PW1) says "it loaded but did not render" for a page
+  the check could not read because none of its elements appeared, instead of
+  "it sent the browser to another page" - a redirect is reported only when
+  the page was neither unreachable nor unrendered.
 - Every log record the agents and scripts write is redacted before it is
   written: message, arguments and traceback (`core.redaction.redact_log_records`,
   installed on importing `core`). A run's log is as public as the repository,
