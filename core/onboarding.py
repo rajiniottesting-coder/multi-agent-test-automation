@@ -348,6 +348,11 @@ def run_checks(root: Path | str, *, language: str = "python-pytest-bdd",
     from integrations.tracker import Tracker
 
     root = Path(root)
+    # The project's own adapters (tracker / repo_host.adapter_module) register
+    # before they are checked - the project at `root`, not only this process's.
+    from integrations import project_adapters
+    for section in project_adapters.SECTIONS:
+        project_adapters.ensure(section, root)
     default_tracker, default_host = configured_adapters(root)
     tracker = tracker or default_tracker
     repo_host = repo_host or default_host
