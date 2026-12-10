@@ -107,6 +107,9 @@ project must do, or "Nothing to change".
   defaults.
 
 ### Fixed
+- A page template found by exploring (PW1) is read at two of its records and
+  only what both have is proposed; a heading naming the record read (a key
+  that would match that record only) is listed apart.
 - Agent 2's scan reads candidates past its `max_stories_per_run` places, so a
   blocked or waiting story hands its place to one behind it (F27). It read
   exactly as many as it could run, so two blocked stories at the front took
