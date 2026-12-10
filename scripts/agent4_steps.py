@@ -108,9 +108,10 @@ def pr_labels(pr) -> list[str]:
 
 # ── does this change need the browser tests? ────────────────────
 
-def push_changes(before: str, head: str, run=subprocess.run) -> bool:
+def push_changes(before: str, head: str, run=None) -> bool:
     """A push: True when a file read at test runtime changed (or it cannot
     be told - no usable before-commit, or one outside a shallow clone)."""
+    run = run or subprocess.run             # resolved when called, not at import
     if not before:
         _say("no usable before-commit; running the E2E to be safe")
         return True
@@ -257,10 +258,11 @@ def _parallel(workers) -> list[str]:
     return ["-n", str(n)] if n > 1 else []
 
 
-def run_tests(workers=1, run=subprocess.run) -> int:
+def run_tests(workers=1, run=None) -> int:
     """pytest over tests/step_defs (the selection is read from
     AGENT4_SELECTION by the conftest); returns its exit code - the verdict
     is decided later (finalise_junit --verdict), never here."""
+    run = run or subprocess.run             # resolved when called, not at import
     cmd = [sys.executable, "-m", "pytest", "tests/step_defs/", *_parallel(workers),
            "--html=reports/pytest-report.html", "--self-contained-html",
            "--junit-xml=reports/junit.xml", *RERUN_ARGS, "-v"]
@@ -269,9 +271,10 @@ def run_tests(workers=1, run=subprocess.run) -> int:
     return code
 
 
-def retry_failed(workers=1, max_retried: int = 100, run=subprocess.run) -> int:
+def retry_failed(workers=1, max_retried: int = 100, run=None) -> int:
     """Once more, the tests that failed - none when more than `max_retried`
     failed (a broken application, not flaky tests)."""
+    run = run or subprocess.run             # resolved when called, not at import
     from scripts.finalise_junit import count_failed
     failed = count_failed(Path("reports/junit.xml"))
     _say(f"failed tests: {failed}")
@@ -287,9 +290,10 @@ def retry_failed(workers=1, max_retried: int = 100, run=subprocess.run) -> int:
 
 # ── the Allure report ──────────────────────────────────────────
 
-def allure_history(run=subprocess.run) -> str:
+def allure_history(run=None) -> str:
     """The trend: history kept by a cache restore, else the results store's
     `allure-history` (reporting.store_branch). Returns where it came from."""
+    run = run or subprocess.run             # resolved when called, not at import
     target = Path("reports/allure-report/history")
     if (target / "history-trend.json").is_file():
         _say("History restored from the cache.")
@@ -335,10 +339,11 @@ def _allure_cli(version: str = ALLURE_VERSION) -> Path:
     return cli
 
 
-def allure_report(artifact: str = "", run=subprocess.run, cli=None) -> int:
+def allure_report(artifact: str = "", run=None, cli=None) -> int:
     """reports/allure-report (the site) and reports/allure-single (one
     self-contained file), with the trend carried over; a job-summary line
     names the artifact to download."""
+    run = run or subprocess.run             # resolved when called, not at import
     results = Path("reports/allure-results")
     if not results.is_dir():
         _say("No allure-results; skipping.")

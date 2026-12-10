@@ -24,6 +24,29 @@ _GATE_KEYS = {"agent1_analyst": ("readiness",),
 
 
 @pytest.fixture(autouse=True)
+def _never_the_live_browser_suite(monkeypatch):
+    """A unit test must never start the project's real browser suite
+    (pytest over tests/step_defs in this repository) - it drives the live
+    application for minutes. 10 Dec 2026: a test patched subprocess.run after
+    the function under test had already bound it, and every unit gate since
+    ran the whole E2E inside it (23 minutes in Firefox and WebKit). Collecting
+    (--collect-only) or a copy in a temporary folder is fine."""
+    import subprocess
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[2]
+    real = subprocess.Popen.__init__
+
+    def guarded(self, args, *a, **k):
+        cmd = [str(x) for x in (args if isinstance(args, (list, tuple)) else [args])]
+        cwd = Path(k.get("cwd") or Path.cwd()).resolve()
+        if ("pytest" in " ".join(cmd) and any(c.rstrip("/").endswith("tests/step_defs") for c in cmd)
+                and "--collect-only" not in cmd and cwd == root):
+            raise AssertionError(f"a unit test started the live browser suite: {' '.join(cmd)}")
+        real(self, args, *a, **k)
+    monkeypatch.setattr(subprocess.Popen, "__init__", guarded)
+
+
+@pytest.fixture(autouse=True)
 def _not_the_jobs_framework_location(monkeypatch):
     """The CI job that runs this suite exports where the framework's code is
     (.github/actions/qa-framework: QA_FRAMEWORK_ROOT, QA_FRAMEWORK_SELF); a
