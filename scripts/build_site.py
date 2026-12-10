@@ -115,6 +115,21 @@ def traceability(tracker, features_dir: Path, latest: dict, defects: list[dict] 
         if owner:
             owners.setdefault(owner, set()).add(key)
             scenarios.setdefault(key, [])
+    # A change story that only REVISED other stories' test cases owns none on
+    # main, yet those test cases verify its criteria (C4): it is found by its
+    # Impacts links to the test cases the suite implements (10 Dec 2026: such a
+    # story was missing from the matrix). An undone change has no links left.
+    from integrations.tracker import capability as _capability
+    impacting = _capability(tracker, "get_impacting_stories")
+    if impacting is not None:
+        for key in sorted(index.by_key):
+            try:
+                changes = impacting(key) or []
+            except Exception as e:                                 # noqa: BLE001
+                logger.warning("Stories changing %s not read: %s", key, e)
+                continue
+            for story in changes:
+                owners.setdefault(story, set())
     defects_by_key: dict = {}
     for d in defects or []:
         for k in d.get("links") or []:
