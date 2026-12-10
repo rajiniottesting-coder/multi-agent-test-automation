@@ -306,7 +306,10 @@ jobs:
         with:
           python-version: "3.13"
           cache: "pip"
-          cache-dependency-path: base/requirements.txt
+          # The framework's: the base checkout here, a client's pinned release.
+          cache-dependency-path: |
+            base/requirements.txt
+            .qa-framework/requirements.txt
       - run: |
           python -m pip install --upgrade pip
           # The base's locked dependencies when it has them (hashes checked);
@@ -319,7 +322,7 @@ jobs:
       - name: The tracker's settings (the ones its adapter declares)
         # Every later step of the job has them; none here runs a pull request's code.
         if: ${{ !cancelled() }}
-        uses: ./.github/actions/tracker-settings
+        uses: ./base/.github/actions/tracker-settings
         with:
           secrets: ${{ toJSON(secrets) }}
           vars: ${{ toJSON(vars) }}

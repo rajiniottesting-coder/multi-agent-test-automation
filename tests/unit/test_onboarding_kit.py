@@ -700,11 +700,39 @@ def test_every_synced_job_finds_the_framework_before_it_uses_it():
             assert where[0] > checkouts[-1], (name, job_name, "after the last checkout")
             python = [i for i, u in enumerate(uses) if u.startswith("actions/setup-python@")]
             assert not python or where[0] < python[0], (name, job_name)
+            for i in python:                  # a client's lock files are the release's
+                dep = str((steps[i].get("with") or {}).get("cache-dependency-path") or "")
+                assert not dep or ".qa-framework/" in dep, (name, job_name, dep)
             for s in steps:
                 for line in str(s.get("run", "")).splitlines():
                     if line.strip().startswith("#"):
                         continue
                     assert not bare.search(line), (name, job_name, line)
+
+
+def test_every_local_action_is_used_from_a_checkout_the_job_has():
+    """A step's `uses: ./<folder>/.github/actions/<name>` resolves against the
+    job's own checkouts: Agent 0's pull-request job checks out into base/ and
+    head/, nothing at the workspace's root, so `./.github/actions/...` there
+    would not exist (Agent 3 on #656, 10 Dec 2026). Every action named exists."""
+    import yaml
+    wrong = []
+    for wf in sorted((REPO / ".github" / "workflows").glob("*.yml")):
+        for job_name, job in yaml.safe_load(wf.read_text())["jobs"].items():
+            steps = job.get("steps", [])
+            trees = {str((s.get("with") or {}).get("path") or ".").strip("./") or "."
+                     for s in steps if str(s.get("uses", "")).startswith("actions/checkout@")}
+            for s in steps:
+                uses = str(s.get("uses", ""))
+                if not uses.startswith("./"):
+                    continue
+                folder, _, action = uses[2:].partition(".github/actions/")
+                folder = folder.strip("/") or "."
+                if folder not in trees:
+                    wrong.append(f"{wf.name}:{job_name}: {uses} (checkouts: {sorted(trees)})")
+                if not (REPO / ".github" / "actions" / action / "action.yml").is_file():
+                    wrong.append(f"{wf.name}:{job_name}: {uses} names no action")
+    assert not wrong, wrong
 
 
 def test_the_unit_gate_and_the_copy_check_know_which_repository_they_run_in():
