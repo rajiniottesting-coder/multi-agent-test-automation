@@ -332,3 +332,96 @@ def test_the_trackers_type_is_read_without_a_yaml_parser():
     assert _type_from_text(text, "tracker") == "linear"
     assert _type_from_text(text, "repo_host") == "gitlab"
     assert _type_from_text("tracker:\n  request_timeout_s: 3\nx: 1\n", "tracker") == ""
+
+
+# ── a project's own adapter, named in its config.yaml ────────
+# A client project consumes a release (a pinned checkout, or the image with the
+# project at /project) and never edits it, so it cannot call register_adapter
+# from framework code. It names its module; the framework imports it first.
+
+def _project_with_adapters(tmp_path, tracker_module, host_module):
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "config.yaml").write_text(
+        "tracker:\n  type: acme\n  adapter_module: " + tracker_module + "\n"
+        "repo_host:\n  type: forge\n  adapter_module: " + host_module + "\n", encoding="utf-8")
+    (tmp_path / "adapters").mkdir()
+    (tmp_path / "adapters" / "__init__.py").write_text("", encoding="utf-8")
+    (tmp_path / "adapters" / "acme.py").write_text(
+        "from integrations.tracker import register_adapter\n"
+        "class Acme:\n    project_key = 'AC'\n"
+        "register_adapter('acme', Acme, required_env=['ACME_TOKEN'],\n"
+        "                 issue_url=('ACME_URL', '{base}/i/{key}'))\n", encoding="utf-8")
+    (tmp_path / "adapters" / "forge.py").write_text(
+        "from integrations.repo_host import register_adapter\n"
+        "class Forge:\n    name = 'forge'\n"
+        "register_adapter('forge', Forge, required_env=['FORGE_TOKEN'],\n"
+        "                 pr_url=('FORGE_REPO', 'https://forge.example/{repo}/mr/{number}'))\n",
+        encoding="utf-8")
+    return tmp_path
+
+
+@pytest.fixture
+def project_adapters(monkeypatch):
+    import config.paths as paths
+    from integrations import project_adapters as pa
+
+    from integrations import repo_host, tracker
+    for mod in (tracker, repo_host):          # registrations end with the test
+        for name in ("_ADAPTERS", "_REQUIRED_ENV", "_OPTIONAL_ENV", "_ISSUE_URLS", "_PR_URLS",
+                     "_LIGHT", "_cached"):
+            if hasattr(mod, name):
+                monkeypatch.setattr(mod, name, dict(getattr(mod, name)))
+
+    def use(root):
+        monkeypatch.setattr(paths, "CONFIG_YAML", root / "config" / "config.yaml")
+        monkeypatch.setattr(paths, "PROJECT_ROOT", root)
+        pa.reset()
+    yield use
+    pa.reset()
+
+
+def test_a_projects_own_adapters_load_from_its_config(tmp_path, project_adapters, monkeypatch):
+    from integrations import repo_host, tracker
+    root = _project_with_adapters(tmp_path, "adapters/acme.py", "adapters.forge")  # path, dotted
+    project_adapters(root)
+    monkeypatch.setenv("ACME_URL", "https://acme.example")
+    monkeypatch.setenv("FORGE_REPO", "team/app")
+    assert tracker.get_tracker(fresh=True).project_key == "AC"
+    assert tracker.required_env() == ["ACME_TOKEN"] and "acme" in tracker.registered_types()
+    assert tracker.issue_url("AC-7") == "https://acme.example/i/AC-7"
+    assert repo_host.get_repo_host(fresh=True).name == "forge"
+    assert repo_host.required_env() == ["FORGE_TOKEN"]
+    assert repo_host.pr_url(3) == "https://forge.example/team/app/mr/3"
+
+
+def test_a_project_adapter_that_does_not_load_is_named(tmp_path, project_adapters):
+    from integrations import tracker
+    root = _project_with_adapters(tmp_path, "adapters/missing.py", "adapters.forge")
+    project_adapters(root)
+    with pytest.raises(ValueError, match=r"tracker.adapter_module 'adapters/missing.py' did not "
+                                         r"load: FileNotFoundError"):
+        tracker.get_tracker(fresh=True)
+
+
+def test_the_adapter_module_is_read_without_a_yaml_parser():
+    from integrations.project_adapters import _child_from_text
+    text = ("tracker:\n  type: acme\n  link_types:\n    owns:\n      adapter_module: no\n"
+            "  adapter_module: \"adapters/acme.py\"  # ours\nrepo_host:\n  type: forge\n")
+    assert _child_from_text(text, "tracker", "adapter_module") == "adapters/acme.py"
+    assert _child_from_text(text, "repo_host", "adapter_module") == ""
+
+
+def test_the_onboarding_check_of_a_project_loads_its_adapters(tmp_path, project_adapters):
+    """The readiness check of a project folder registers that project's
+    adapters before it checks them (the image's `onboard --root .`)."""
+    from core import onboarding
+    root = _project_with_adapters(tmp_path, "adapters/acme.py", "adapters.forge")
+    (root / "adapters" / "acme.py").write_text(
+        "from integrations.tracker import Tracker, register_adapter\n"
+        "from core.onboarding import protocol_members\n"
+        "Acme = type('Acme', (), {m: (lambda self, *a, **k: None)\n"
+        "                         for m in protocol_members(Tracker)})\n"
+        "register_adapter('acme', Acme)\n", encoding="utf-8")
+    checks = onboarding.run_checks(root, inventory_file="none.json")
+    tracker_check = next(c for c in checks if c.name == "tracker adapter")
+    assert tracker_check.status == onboarding.OK and "'acme'" in tracker_check.detail
