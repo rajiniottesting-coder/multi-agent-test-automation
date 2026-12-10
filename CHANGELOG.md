@@ -107,6 +107,18 @@ project must do, or "Nothing to change".
   defaults.
 
 ### Fixed
+- The release archive and the container image carry the client pipeline (the
+  agent workflows and their actions, `pipelines.client_files`); they left out
+  `.github` entirely, so a project synced from them got no pipeline and
+  nothing said so. `client_sync` now refuses a framework that lacks a file it
+  should copy; the release check and the image check sync a project's
+  pipeline. Only the framework's own release, image, security and
+  prompt-replay workflows (and the repository's own `.env.example`) stay out.
+- Every flow a pipeline runs is a `python -m scripts.qa` command, so the
+  image's entry point reaches all of them on another CI system.
+- No shipped file names this repository's login role: credentials named
+  `APP_USER_<ROLE>` / `APP_PASSWORD...` and any `*_EMAIL` are redacted by
+  pattern, and the inventory report's login advice names the role's secrets.
 - Agent 4's browser runs take turns again: the workflow's token could not list
   its runs (no `actions: read`; HTTP 403 in a private repository), so every
   pull request's wait gave up at once and ran alongside the others. The

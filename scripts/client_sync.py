@@ -91,6 +91,13 @@ def _digest(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else ""
 
 
+def missing_in_framework(project: Path, framework: Path, pipeline: bool | None = None) -> list[str]:
+    """Files to sync that the framework itself does not have - a release
+    archive or image built without them. Never skipped quietly: a project
+    synced from it would lack them (its pipeline, say) and nothing would say so."""
+    return [rel for rel in synced_files(project, pipeline) if not (framework / rel).is_file()]
+
+
 def differences(project: Path, framework: Path, pipeline: bool | None = None) -> list[str]:
     """The synced files whose copy in `project` is not the framework's."""
     if project.resolve() == framework.resolve():
@@ -106,6 +113,9 @@ def sync(project: Path, framework: Path, version: str,
     if project.resolve() == framework.resolve():
         return []
     pipeline = with_pipeline(project, pipeline)
+    missing = missing_in_framework(project, framework, pipeline)
+    if missing:
+        raise FileNotFoundError("the framework at " f"{framework} has no {', '.join(missing)}")
     copied = []
     for rel in differences(project, framework, pipeline):
         target = project / rel
@@ -137,6 +147,11 @@ def main(argv=None) -> int:
     ap.add_argument("--no-pipeline", dest="pipeline", action="store_false",
                     help="the runtime files only")
     args = ap.parse_args(argv)
+    missing = missing_in_framework(args.root, FRAMEWORK_ROOT, args.pipeline)
+    if missing and args.root.resolve() != FRAMEWORK_ROOT.resolve():
+        print(f"the framework at {FRAMEWORK_ROOT} has no {', '.join(missing)} - "
+              "take its release archive, image or tag checkout whole", file=sys.stderr)
+        return 1
     if args.check:
         stale = differences(args.root, FRAMEWORK_ROOT, args.pipeline)
         for rel in stale:

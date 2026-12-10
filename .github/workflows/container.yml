@@ -60,13 +60,18 @@ jobs:
           docker build --build-arg VERSION="$VERSION" -t qa-agents-framework:check .
 
       - name: The image reports its version and holds no project of this repository
-        # ...nor the framework's development-only tools (requirements.txt
+        # ...nor its own release, image, security and prompt-replay workflows
+        # (the client pipeline - the agent workflows and actions - it holds),
+        # nor the framework's development-only tools (requirements.txt
         # @dev-only: ShellCheck's binary is GPL-3.0, docs/LEGAL.md).
         run: |
           docker run --rm qa-agents-framework:check version | tee "$RUNNER_TEMP/version.txt"
           grep -q "qa-agents-framework $VERSION" "$RUNNER_TEMP/version.txt"
-          docker run --rm --entrypoint sh qa-agents-framework:check -c \
-            'cd /opt/qa-framework && for p in features app_inventory examples tests/unit config/config.yaml prompts/app_context .github; do if [ -e "$p" ]; then echo "::error::the image holds $p"; exit 1; fi; done; ls pages tests/step_defs'
+          # The release archive's own contents rule (scripts/release.py): the
+          # framework's files and the client pipeline in, this repository's
+          # project and framework-only workflows out.
+          docker run --rm --entrypoint python qa-agents-framework:check -c \
+            'import sys; from pathlib import Path; from scripts.release import contents_problems; p = contents_problems(Path("/opt/qa-framework")); [print(f"::error::the image: {x}") for x in p]; sys.exit(1 if p else 0)'
           docker run --rm --entrypoint sh qa-agents-framework:check -c \
             'for p in actionlint-py shellcheck-py; do if pip show -q "$p" 2>/dev/null; then echo "::error::the image holds the dev-only $p"; exit 1; fi; done; ! command -v shellcheck'
 
@@ -76,8 +81,15 @@ jobs:
           cp -r templates/client "$PROJECT"
           chmod -R a+rwX "$PROJECT"
           run() { docker run --rm -v "$PROJECT:/project" qa-agents-framework:check "$@"; }
-          run sync --root .
+          # --pipeline: a repository of its own gets the agent workflows and
+          # actions from the image too (pipelines.client_files).
+          run sync --root . --pipeline
           run sync --root . --check
+          for f in .github/workflows/agent4_runner.yml .github/actions/qa-framework/action.yml; do
+            if [ ! -f "$PROJECT/$f" ]; then
+              echo "::error::the image did not hand the project its pipeline ($f)"; exit 1
+            fi
+          done
           set +e
           run onboard --root . | tee "$RUNNER_TEMP/onboard.txt"
           set -e
