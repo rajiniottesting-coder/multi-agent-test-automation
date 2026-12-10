@@ -117,6 +117,22 @@ def _on_phrase(text: str) -> str | None:
     if not ons:
         return None
     return t[ons[-1].end():end].strip(" ,;:-").lower() or None
+def _phrase_starts(phrase: str) -> list:
+    """Where a page name may start in an on-phrase: the phrase itself, and -
+    when its first word is a path the model wrote the code's way
+    (`pages/orders`, `orders/archive`, `pages/orders_page.py`) - each of that
+    path's segments, a page object's `_page` / `.py` ending left off (10 Dec
+    2026: "... on pages/products, none of which are in the app inventory" was
+    read as naming no page)."""
+    out = [phrase]
+    head, sep, rest = phrase.partition(" ")
+    if "/" in head:
+        for seg in (s for s in head.split("/") if s):
+            seg = re.sub(r"(?:_page)?\.py$|_page$", "", seg)
+            out.append(f"{seg}{sep}{rest}".strip())
+    return out
+
+
 # A page name the reason writes the code's way (`order_history`), which the link's
 # path may carry: chosen by name, without a model call.
 _SNAKE = re.compile(r"\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b")
@@ -129,7 +145,8 @@ def _names_known_page(text: str, pages) -> bool:
     phrase, any known page named anywhere counts - the cautious reading."""
     phrase = _on_phrase(text)
     if phrase:
-        return any(re.match(rf"{re.escape(w)}(?![a-z0-9_])", phrase)
+        return any(re.match(rf"{re.escape(w)}(?![a-z0-9_])", start)
+                   for start in _phrase_starts(phrase)
                    for p in pages for w in _words(str(p).lower()))
     low = (text or "").lower()
     return any(re.search(rf"(?<![a-z0-9_]){re.escape(w)}(?![a-z0-9_])", low)
@@ -143,9 +160,11 @@ def known_page_of(text: str, pages) -> str | None:
     phrase = _on_phrase(text)
     if not phrase:
         return None
-    for p in sorted(pages, key=lambda n: -len(str(n))):
-        if any(re.match(rf"{re.escape(w)}(?![a-z0-9_])", phrase) for w in _words(str(p).lower())):
-            return p
+    for start in _phrase_starts(phrase):
+        for p in sorted(pages, key=lambda n: -len(str(n))):
+            if any(re.match(rf"{re.escape(w)}(?![a-z0-9_])", start)
+                   for w in _words(str(p).lower())):
+                return p
     return None
 
 
@@ -279,7 +298,42 @@ def by_name(wanted, candidates) -> str | None:
     hits = [c["path"] for c in candidates or []
             if _slug(c["path"].rstrip("/").rsplit("/", 1)[-1]) in names
             or _slug(c["path"]) in names]
-    return hits[0] if len(hits) == 1 else None
+    if len(hits) == 1:
+        return hits[0]
+    if hits:
+        return None
+    # A name for a page TEMPLATE (`brand_products` for /brand_products/<x>):
+    # every link under that parent is one of its pages; the most-linked one is
+    # read (candidates come most-linked first).
+    parents = [c["path"] for c in candidates or []
+               if _slug(_parent(c["path"]).rsplit("/", 1)[-1]) in names]
+    return parents[0] if parents and len({_parent(h) for h in parents}) == 1 else None
+
+
+def _parent(path: str) -> str:
+    return (path or "").rstrip("/").rpartition("/")[0]
+
+
+def family_of(path: str, candidates, min_members: int = 3) -> dict | None:
+    """{"url", "sample", "members", "examples"} when `path` is one of several
+    linked pages built from ONE template - at least `min_members` links under
+    the same parent path, differing only in their last segment
+    (/brand/a, /brand/b, ...): one inventory page `/brand/{brand_id}`, read at
+    `path` (its `url_sample`), as a page per record is in the inventory
+    (`/records/{record_id}`). Proposing one of them as a page of its own named
+    after the record would fix the test on that record and leave the others
+    unlisted. None for a page of its own (top-level path, or too few links).
+
+    Pure: the links read live decide, no application name."""
+    parent = _parent(path)
+    if not parent or min_members < 2:
+        return None
+    members = [c["path"] for c in candidates or [] if _parent(c["path"]) == parent]
+    if path not in members or len(members) < min_members:
+        return None
+    param = (_slug(parent.rsplit("/", 1)[-1]) or "item") + "_id"
+    return {"url": f"{parent}/{{{param}}}", "sample": path, "members": len(members),
+            "examples": members[:3]}
 
 
 def link_prompt(template: str, story: dict, test_cases, wanted, reasons, candidates) -> str:
@@ -312,12 +366,16 @@ def choose_link(llm, prompt: str, candidates) -> tuple:
 
 # ── the page ────────────────────────────────────────────────────────────
 
-def page_name(wanted, path: str, inventory: dict) -> str:
+def page_name(wanted, path: str, inventory: dict, family: dict | None = None) -> str:
     """The name Agent 2's code used when it named exactly one, else one made
-    from the path's last segment; never a name the inventory has."""
+    from the path's last segment - for a page template (family_of), from its
+    parent segment, never from the one record read; never a name the
+    inventory has."""
     pages = set(((inventory or {}).get("pages") or {}))
     if len(wanted or []) == 1 and _PAGE_NAME.match(wanted[0]):
         base = wanted[0]
+    elif family:
+        base = _slug(_parent(family["url"]).rsplit("/", 1)[-1]) or "page"
     else:
         base = _slug((path or "").rstrip("/").rsplit("/", 1)[-1]) or "page"
         if not base[0].isalpha():
@@ -328,9 +386,10 @@ def page_name(wanted, path: str, inventory: dict) -> str:
     return name
 
 
-def with_page(inventory: dict, name: str, path: str, components=()) -> tuple:
+def with_page(inventory: dict, name: str, path: str, components=(), sample: str = "") -> tuple:
     """(inventory with an empty page `name` at `path`, refusal). The page is
-    read live into it next; nothing else changes."""
+    read live into it next; nothing else changes. A templated `path`
+    (`/x/{x_id}`) carries `sample`, the concrete page it is read at."""
     from core.inventory_planned import _url_taken
     if not _PAGE_NAME.match(name or ""):
         return inventory, "page name must be lowercase snake_case"
@@ -338,12 +397,16 @@ def with_page(inventory: dict, name: str, path: str, components=()) -> tuple:
         return inventory, f"page {name!r} already exists"
     if not (path or "").startswith("/"):
         return inventory, "url must be a path starting with '/'"
+    if "{" in path and not (sample or "").startswith("/"):
+        return inventory, "a url template needs a concrete sample page"
     taken = _url_taken(inventory, path)
     if taken:
         return inventory, f"url {path!r} is already page {taken!r}"
     out = copy.deepcopy(inventory)
-    out.setdefault("pages", {})[name] = {"url": path, "components": list(components or []),
-                                         "elements": {}}
+    entry = {"url": path, "components": list(components or []), "elements": {}}
+    if "{" in path:
+        entry["url_sample"] = sample
+    out.setdefault("pages", {})[name] = entry
     return out, ""
 
 
@@ -414,10 +477,24 @@ def components_for(story_components, link_texts, name: str, inventory: dict | No
     if named:
         return list(dict.fromkeys(named))
     for text in link_texts or []:
-        words = " ".join(str(text).split())
+        words = link_words(text)
         if words and len(words) <= 40 and re.search(r"[A-Za-z]", words):
             return [words if any(ch.isupper() for ch in words) else words.title()]
     return [" ".join(w.capitalize() for w in name.split("_"))]
+
+
+_COUNT = re.compile(r"[(\[]\s*\d+\s*[)\]]|(?<![\w.])\d+(?![\w.])")
+
+
+def link_words(text) -> str:
+    """A link's words as a name: a count badge the application prints next to
+    it - `(6)`, `[12]`, a bare number - is not part of the name (10 Dec 2026: a
+    page was named `(6) POLO`), and an all-capitals text written so only by
+    CSS reads in title case."""
+    words = " ".join(_COUNT.sub(" ", str(text or "")).split())
+    if words.isupper() and len(words) > 3:
+        words = words.title()
+    return words
 
 
 def _resolve(named, inventory, root) -> list:
