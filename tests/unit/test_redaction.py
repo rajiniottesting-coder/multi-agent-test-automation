@@ -223,3 +223,51 @@ def test_another_tools_credentials_are_removed_by_their_names():
     for out in (redact(text, env), secrets_removed(text, env)):
         assert "glx-" + part not in out and "az" + part not in out and "sys" + part not in out
         assert "/opt/lib/classes" + part in out and " abc" in out
+
+
+# ── failure evidence (10 Dec 2026: the repository became public) ──────────
+
+def test_a_failed_tests_trace_keeps_no_login_secret(tmp_path):
+    """A failed test's Playwright trace records what was typed and the form
+    it posted; it is uploaded as a run artifact, which anyone signed in can
+    download from a public repository. A real trace, scrubbed."""
+    import os
+    import zipfile
+    sync = pytest.importorskip("playwright.sync_api")
+    password, user = 'S3cr et&"pass/1', "tester+1@example.org"
+    env = {"APP_PASSWORD": password, "APP_USER_MEMBER": user, "PATH": "x"}
+    pw = sync.sync_playwright().start()
+    try:
+        try:
+            exe = os.environ.get("CHROMIUM_EXECUTABLE")
+            browser = pw.chromium.launch(**({"executable_path": exe} if exe else {}))
+        except Exception as exc:                                   # noqa: BLE001
+            pytest.skip(f"no browser to launch here: {type(exc).__name__}")
+        context = browser.new_context()
+        context.tracing.start(screenshots=True, snapshots=True, sources=True)
+        page = context.new_page()
+        page.set_content('<form><input id="u"><input id="p" type="password"></form>')
+        page.fill("#u", user)
+        page.fill("#p", password)
+        trace = tmp_path / "t.trace.zip"
+        context.tracing.stop(path=str(trace))
+        browser.close()
+    finally:
+        pw.stop()
+    forms = [f for v in (password, user) for f in redaction._forms(v)]
+
+    def found():
+        with zipfile.ZipFile(trace) as z:
+            return [f for n in z.namelist() for f in forms if f in z.read(n)]
+    assert found(), "the trace holds what was typed - the reason for the scrub"
+    assert redaction.scrub_file(trace, env) > 0
+    assert found() == [] and zipfile.ZipFile(trace).testzip() is None
+    assert redaction.scrub_file(trace, env) == 0                  # nothing left
+    body = tmp_path / "body.txt"                # a form body: URL-encoded; short values stay
+    body.write_bytes(b"email=a%40b.org&password=p%40ss+word 123")
+    assert redaction.scrub_file(body, {"APP_USER_X": "a@b.org", "APP_PASSWORD": "p@ss word",
+                                       "APP_PASSWORD_X": "123"}) == 2
+    assert body.read_bytes() == b"email=[redacted]&password=[redacted] 123"
+    for conftest in ("tests/conftest.py", "examples/todomvc/tests/conftest.py"):
+        assert "scrub_file(trace)" in Path(conftest).read_text(encoding="utf-8"), conftest
+
