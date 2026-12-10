@@ -274,7 +274,7 @@
   {
    "row": "E170",
    "when": {
-    "workflow": "Raise defects from a pull request"
+    "workflow": "Agent 3 - Reviewer"
    },
    "call": "artifact_download",
    "n": [
