@@ -999,6 +999,11 @@ def log_usage_summary(context: str) -> dict:
     return s
 
 
+# VALIDATION WINDOW ONLY (never merged): see invoke_structured.
+_INJECTED_FAILURES = {"ImpactAssessment": {2}, "WordingChanges": {1}, "CoverageAudit": {1}}
+_INJECTED_SEEN: dict = {}
+
+
 class LLMClient:
     """Provider-agnostic LLM wrapper with quota-aware error handling.
 
@@ -1199,6 +1204,15 @@ class LLMClient:
             OutputTruncatedError: if the model hit the output token cap
             ValueError: if LLM returns empty or unparseable output
         """
+        # VALIDATION WINDOW ONLY (never merged): one provider failure, injected
+        # for the call named here, so the code that handles it runs live
+        # (E304: the 2nd assessment part; E305: the context update's first
+        # call; E308 G10: Agent 2's coverage audit).
+        _name = getattr(output_schema, "__name__", "")
+        _n = _INJECTED_SEEN[_name] = _INJECTED_SEEN.get(_name, 0) + 1
+        if _n in _INJECTED_FAILURES.get(_name, ()):
+            logger.error("VALIDATION WINDOW: injected provider failure for %s call %d", _name, _n)
+            raise RuntimeError(f"injected provider failure (validation window): {_name} call {_n}")
         # Generate the JSON schema from the Pydantic model so the LLM sees
         # the exact field names, types, nesting, and descriptions.
         schema_dict = output_schema.model_json_schema()

@@ -929,7 +929,7 @@ agents:
       done_status: "Done"
     weights: {structural: 0.45, component: 0.15, semantic: 0.15, adjudicated: 0.25}
     thresholds: {must_update: 0.6, review: 0.3}
-    max_candidates: 300      # most candidates one adjudication call judges
+    max_candidates: 1        # VALIDATION WINDOW ONLY: one candidate per assessment part (E304)
     reconcile:
       closed_scans: 2        # closed-without-merge must be seen on this many scans
       no_pr_days: 14         # impact-applied with no PR this long -> ask a person
