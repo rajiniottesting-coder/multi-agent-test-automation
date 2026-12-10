@@ -107,6 +107,11 @@ project must do, or "Nothing to change".
   defaults.
 
 ### Fixed
+- `test_run.test_data: per_worker` runs take turns with other runs again, as
+  `shared` ones do; their tests still run in parallel inside the run. Worker
+  *n* signs in as `APP_USER_<ROLE>_W<n>` in every run, so two pull requests
+  (or a pull request and the nightly run) at once used each account twice.
+  Only `test_owned` runs skip the wait.
 - The release archive and the container image carry the client pipeline (the
   agent workflows and their actions, `pipelines.client_files`); they left out
   `.github` entirely, so a project synced from them got no pipeline and
