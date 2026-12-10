@@ -111,6 +111,12 @@ project must do, or "Nothing to change".
   defaults.
 
 ### Fixed
+- The onboarding check and the Setup check now check that every fixture the
+  project's own step definitions request exists (`fixtures`) - the check
+  Agent 2's gate already ran on generated code. A client project made with
+  the reference step definition but not a page object it uses failed every
+  browser test that reached it with `fixture '...' not found`; it is now a
+  FAIL naming the file, the step and the fixture, before any run.
 - Agent 2 no longer fails a story whose code is ready because the model's
   branch name holds no story key (a placeholder such as
   `auto/<PRJ>-STORY-<feature>`): the branch is rebuilt as

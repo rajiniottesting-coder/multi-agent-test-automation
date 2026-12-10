@@ -124,6 +124,39 @@ def layout_checks(root: Path) -> list[Check]:
     return out
 
 
+def fixture_checks(root: Path) -> list[Check]:
+    """Every fixture the project's own step definitions request exists.
+
+    The check Agent 2's gate runs on generated code
+    (validators.gherkin_analyzer.validate_fixtures_exist), run on the files
+    already in the project - its hand-written reference above all. A step
+    definition asking for a page object the project does not have (the
+    reference's `nav_page` with no pages/nav_page.py) is found here, not by
+    the first browser run failing with `fixture '...' not found`.
+    """
+    from validators.gherkin_analyzer import validate_fixtures_exist
+    step_defs = root / "tests" / "step_defs"
+    files = []
+    for path in sorted(step_defs.glob("*.py")) if step_defs.is_dir() else ():
+        if path.name == "conftest.py" or path.name.startswith("__"):
+            continue
+        try:
+            files.append({"file_path": path.relative_to(root).as_posix(),
+                          "content": path.read_text(encoding="utf-8")})
+        except OSError:
+            continue
+    if not files:
+        return []
+    errors = validate_fixtures_exist(files, project_root=root)
+    if not errors:
+        return [Check("fixtures", OK, f"every fixture {len(files)} step-definition "
+                      "file(s) request exists")]
+    return [Check("fixtures", FAIL, e.replace("Fixture resolution error in ", "", 1)[:300],
+                  "Add the page object it names to pages/ (or the fixture to a "
+                  "conftest.py), or change the step definition.")
+            for e in errors]
+
+
 def inventory_checks(inventory: dict, inventory_file: str | None) -> list[Check]:
     where = inventory_file or "config/config.yaml app_under_test.inventory_file"
     if not inventory:
@@ -326,6 +359,7 @@ def run_checks(root: Path | str, *, language: str = "python-pytest-bdd",
     ]
     checks += config_checks(root)
     checks += layout_checks(root)
+    checks += fixture_checks(root)
     try:
         inventory = _load_inventory(root, inventory_file)
     except OSError:                  # no config/config.yaml and no explicit inventory
