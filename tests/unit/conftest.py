@@ -24,6 +24,17 @@ _GATE_KEYS = {"agent1_analyst": ("readiness",),
 
 
 @pytest.fixture(autouse=True)
+def _not_the_jobs_framework_location(monkeypatch):
+    """The CI job that runs this suite exports where the framework's code is
+    (.github/actions/qa-framework: QA_FRAMEWORK_ROOT, QA_FRAMEWORK_SELF); a
+    unit test sets them itself when it needs them, so a run in CI and one on
+    a laptop see the same (10 Dec 2026: qa_project's PYTHONPATH test failed in
+    CI only)."""
+    for name in ("QA_FRAMEWORK_ROOT", "QA_FRAMEWORK_SELF"):
+        monkeypatch.delenv(name, raising=False)
+
+
+@pytest.fixture(autouse=True)
 def _project_gates_off(request, monkeypatch):
     if request.node.get_closest_marker("gates_on"):
         return

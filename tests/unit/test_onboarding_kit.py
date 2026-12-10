@@ -799,7 +799,7 @@ def test_the_login_secrets_are_found_by_their_names_not_a_role_list():
     assert setup_script.login_check({"secrets": ["APP_USER_ADMIN"]}).status == onboarding.FAIL
     assert setup_script.login_check({"secrets": []}).status == onboarding.WARN
     assert setup_script.login_check(None).status == onboarding.WARN
-    env = {"APP_SECRET_NAMES": "APP_PASSWORD_ADMIN,APP_USER_ADMIN"}
+    env = {"APP_SECRET_NAMES": "APP_PASSWORD_ADMIN,APP_USER_ADMIN"}  # pragma: allowlist secret
     assert setup_script.login_check(None, env, from_environment=True).status == onboarding.OK
 
 
@@ -978,7 +978,7 @@ def test_the_setup_workflow_passes_every_setting_the_workflows_read():
     assert not missing, f"add to setup.yml's check step: {missing}"
     sample = {("vars", "LLM_MODEL"): ["a.yml"], ("secrets", "OPENAI_API_KEY"): ["a.yml"]}
     present = setup_script.present_in_environment(
-        sample, {"SET_LLM_MODEL": "true", "SET_OPENAI_API_KEY": "false", "OPENAI_API_KEY": "x"})
+        sample, {"SET_LLM_MODEL": "true", "SET_OPENAI_API_KEY": "false", "OPENAI_API_KEY": "x"})  # pragma: allowlist secret
     assert present == {"secrets": [], "variables": ["LLM_MODEL"]}
     assert "uses: ./.github/actions/tracker-settings" in text
     assert "--from-environment" in text and '--apply' in text
