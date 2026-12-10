@@ -279,6 +279,11 @@ def main() -> int:
         counts, live_test_ids, reachable = resolve_selectors(
             page, url, list(selectors.values()), test_attrs, detail=reach
         )
+        from core import _window                     # VALIDATION WINDOW ONLY
+        _forced = _window.unreachable(name)
+        if _forced:
+            counts, live_test_ids, reachable = {}, set(), False
+            reach.update(status=_forced[0], reason=_forced[1])
 
         def _redirected() -> bool:
             # A page that REDIRECTED was not measured - it was measured

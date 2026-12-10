@@ -68,7 +68,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
         with:
-          ref: main
+          ref: ${{ github.ref_name }}   # VALIDATION WINDOW ONLY: this branch's code
           persist-credentials: false
       - name: The framework (this repository, or the release a client project is pinned to)
         uses: ./.github/actions/qa-framework

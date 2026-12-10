@@ -1064,6 +1064,8 @@ class LLMClient:
         first (F-24): over a limit, core.spend_budget.BudgetExceeded is raised
         BEFORE the call is made, and nothing is spent. So is the input cap
         (X10), for a client that has one."""
+        from core import _window                     # VALIDATION WINDOW ONLY
+        _window.before_call("*")
         from core import spend_budget
         if args and isinstance(args[0], (list, tuple)):
             # No credential value reaches the model gateway, whatever a story,
@@ -1199,6 +1201,8 @@ class LLMClient:
             OutputTruncatedError: if the model hit the output token cap
             ValueError: if LLM returns empty or unparseable output
         """
+        from core import _window                     # VALIDATION WINDOW ONLY
+        _window.before_call(getattr(output_schema, "__name__", ""))
         # Generate the JSON schema from the Pydantic model so the LLM sees
         # the exact field names, types, nesting, and descriptions.
         schema_dict = output_schema.model_json_schema()
@@ -1304,7 +1308,9 @@ class LLMClient:
                 ) from e
 
         logger.info(f"LLM returned {type(result).__name__} successfully")
-        return result
+        from core import _window                     # VALIDATION WINDOW ONLY
+        return _window.after_structured(getattr(output_schema, "__name__", ""), result,
+                                        user_prompt)
 
     def invoke_text(self, system_prompt: str, user_prompt: str,
                     cache_prefix: bool = False) -> str:
@@ -1417,4 +1423,5 @@ class LLMClient:
 
             logger.error("─── END DIAGNOSTIC ───")
 
-        return content
+        from core import _window                     # VALIDATION WINDOW ONLY
+        return _window.after_text(content)

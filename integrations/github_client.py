@@ -319,6 +319,8 @@ class GitHubClient:
             if artifact is None:
                 logger.info(f"Run {run_id} has no artifact starting with {artifact_prefix!r}")
                 return None
+            from core import _window                 # VALIDATION WINDOW ONLY
+            _window.artifact_failure()
             resp = requests.get(artifact.archive_download_url, timeout=60,
                                 headers={"Authorization": f"Bearer {self.token}",
                                          "Accept": "application/vnd.github+json"})
