@@ -99,6 +99,12 @@ def read_page(stub: dict, name: str) -> tuple:
     if name in (drift.get("unreachable_pages") or []):
         why = ((drift.get("unreachable_reasons") or {}).get(name) or {}).get("reason")
         return None, f"it did not load ({why or 'unreachable'})"
+    if name in (drift.get("pages_not_rendered") or []):
+        # Loaded, but none of its keys appeared (a blocked or empty answer, a
+        # page still painting): not a redirect (10 Dec 2026, live: a page not
+        # rendered was reported as having sent the browser elsewhere).
+        return None, ("it loaded but did not render - none of its expected elements "
+                      "appeared; check the application and the sign-in")
     if name not in (drift.get("pages") or {}):
         return None, "it sent the browser to another page (signed in), so it was not read"
     return drift, ""

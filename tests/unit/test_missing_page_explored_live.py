@@ -956,3 +956,24 @@ def test_a_template_keeps_only_what_a_second_record_has_too():
     body = pe.render_body("PRJ-7", "catalog", "/catalog/{catalog_id}", "x", upd,
                           inventory_path="inv.json", one_record=only)
     assert "one record's own" in body and "beta_items_heading" in body
+
+
+def test_a_page_that_did_not_render_is_not_called_a_redirect(monkeypatch, tmp_path):
+    """read_page names why a page was not read from the check's own report:
+    not rendered is said as such, a redirect as a redirect (10 Dec 2026, live:
+    `products` NOT RENDERED was reported as 'sent the browser to another page')."""
+    import json as _json
+    import subprocess as _sp
+    from scripts import explore_missing_pages as em
+
+    def fake_run(report):
+        def run(cmd, **k):
+            out = cmd[cmd.index("--json") + 1]
+            open(out, "w", encoding="utf-8").write(_json.dumps(report))
+            return _sp.CompletedProcess(cmd, 0, "", "")
+        return run
+    monkeypatch.setattr(em.subprocess, "run", fake_run({"pages": {}, "pages_not_rendered": ["shop"]}))
+    drift, why = em.read_page({"pages": {}}, "shop")
+    assert drift is None and "did not render" in why and "another page" not in why
+    monkeypatch.setattr(em.subprocess, "run", fake_run({"pages": {}, "pages_not_rendered": []}))
+    assert "another page" in em.read_page({"pages": {}}, "shop")[1]
