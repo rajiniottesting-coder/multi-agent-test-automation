@@ -16,22 +16,29 @@ Feature: Product reviews
     Then the Write Your Review form should be shown on the product details page
 
   @negative @validation @reviews
-  # JIRA: SCRUM-286 (hash: 3537c24e) owner: SCRUM-283
-  Scenario: Review form rejects submission when a required field is left empty
+  # JIRA: SCRUM-286 (hash: 27524b8f) owner: SCRUM-283 impacted-by: SCRUM-497
+  Scenario: Review form rejects submission when a required field is left empty and keeps the form visible
     When I open the product details page for "Blue Top"
     Then the Write Your Review form should be shown on the product details page
     When I submit a review with name "Demo Reviewer" email "reviewer@example.com" and review text ""
     Then the review thank-you message should not be shown
+    And the Write Your Review form should be shown on the product details page
     When I submit a review with name "" email "reviewer@example.com" and review text "Great quality and fast shipping!"
     Then the review thank-you message should not be shown
+    And the Write Your Review form should be shown on the product details page
     When I submit a review with name "Demo Reviewer" email "" and review text "Great quality and fast shipping!"
     Then the review thank-you message should not be shown
+    And the Write Your Review form should be shown on the product details page
+    When I submit a review with name "Demo Reviewer" email "reviewer@example.com" and review text "Great quality and fast shipping!"
+    Then I should see the review confirmation message "Thank you for your review."
 
   @smoke @reviews
-  # JIRA: SCRUM-285 (hash: 9bde83dd) owner: SCRUM-283
-  Scenario: Submit a complete review on a product's details page shows thank-you message
+  # JIRA: SCRUM-285 (hash: 9a43c0a0) owner: SCRUM-283 impacted-by: SCRUM-497
+  Scenario: Submit a complete review shows thank-you message and keeps the review form visible
+    Given I am on the products listing page
     Then the products listing should show "Blue Top"
     When I open the product details page for "Blue Top"
     Then the Write Your Review form should be shown on the product details page
     When I submit a review with name "Demo Reviewer" email "reviewer@example.com" and review text "Great quality and fast shipping!"
     Then I should see the review confirmation message "Thank you for your review."
+    And the Write Your Review form should be shown on the product details page
