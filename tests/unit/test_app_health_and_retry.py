@@ -433,14 +433,22 @@ def test_credentials_are_the_environments_and_the_workers_own(monkeypatch):
 def test_agent4_runs_the_settings_it_reads(monkeypatch):
     steps = _steps()
     read = _named(steps, "Read how the tests run")
-    assert read["id"] == "test_run" and "core.test_run" in read["run"]
-    assert "GITHUB_OUTPUT" in read["run"] and "exit 1" in read["run"], "a bad QA_ENV fails here"
+    assert read["id"] == "test_run"
+    assert read["run"] == "python -m scripts.agent4_steps test-run"
+    from scripts import agent4_steps
+    from core import test_run
+    monkeypatch.setattr(test_run, "main", lambda argv=None: print("workers=2\nbrowsers=chromium firefox") or 0)
+    assert agent4_steps.test_run_settings() == {"workers": "2", "browsers": "chromium firefox"}
+    monkeypatch.setattr(test_run, "main", lambda argv=None: 2)
+    assert agent4_steps.test_run_settings() is None, "a bad QA_ENV fails here"
+    assert agent4_steps.main(["test-run"]) == 1
     assert "steps.test_run.outputs.browsers" in _named(steps, "Install Playwright browsers")["run"]
     assert "steps.test_run.outputs.takes_turns != 'false'" in \
         _named(steps, "Wait for earlier pull requests")["if"]
     e2e = _named(steps, "Run app tests")
     assert e2e["env"]["WORKERS"].startswith("${{ steps.test_run.outputs.workers")
-    assert '-n $WORKERS' in e2e["run"] and "$PARALLEL" in e2e["run"]
+    assert e2e["run"] == "python -m scripts.agent4_steps run"
+    assert agent4_steps._parallel("2") == ["-n", "2"] and agent4_steps._parallel("1") == []
     wf = yaml.safe_load((ROOT / ".github/workflows/agent4_runner.yml").read_text(encoding="utf-8"))
     assert wf["jobs"]["test"]["env"]["QA_ENV"] == "${{ vars.QA_ENV }}"
     # every browser test_run may list installs there (L70: not on Ubuntu 26.04)

@@ -252,44 +252,7 @@ jobs:
         # then FAIL OPEN (see their `!= 'false'` conditions). A detector that
         # can fail the job turns a diagnostic aid into a new way to go red.
         continue-on-error: true
-        run: |
-          BEFORE="${{ github.event.before }}"
-          # A first push to a new branch has an all-zero before-SHA and nothing
-          # to diff. Fall back to RUNNING the E2E: over-running wastes three
-          # minutes, skipping it silently ships an untested change.
-          if [ -z "$BEFORE" ] || [ "$BEFORE" = "0000000000000000000000000000000000000000" ]; then
-            echo "no usable before-SHA; running the E2E to be safe"
-            echo "inventory=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          if ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
-            echo "before-SHA outside this shallow clone; running the E2E to be safe"
-            echo "inventory=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          # Files READ WHILE A TEST RUNS. Changing any of them changes what
-          # the existing E2E tests do, with no code change at all:
-          #
-          #   app_inventory/       BasePage.sel() resolves every selector here
-          #   config/config.yaml   base_url, browser.timeout, headless
-          #   pages/base_page.py   every page object inherits it
-          #   tests/**conftest.py  the browser, the fixtures, the credentials
-          #
-          # Deliberately ABSENT: prompts/ and core/app_context.py. Both are
-          # inputs to the AGENTS, not to a test run - they shape what gets
-          # generated next time and cannot alter code that already exists, so
-          # a browser run would prove nothing. The criterion is "is this read
-          # at test runtime", not "is this an agent input".
-          RUNTIME='^(app_inventory/|config/config\.yaml|pages/base_page\.py|tests/conftest\.py|tests/step_defs/conftest\.py)'
-          CHANGED=$(git diff --name-only "$BEFORE" "${{ github.sha }}")
-          if echo "$CHANGED" | grep -qE "$RUNTIME"; then
-            echo "runtime-affecting change - the E2E will run:"
-            echo "$CHANGED" | grep -E "$RUNTIME" | sed 's/^/    /'
-            echo "inventory=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "no runtime-affecting change - unit tests only"
-            echo "inventory=false" >> "$GITHUB_OUTPUT"
-          fi
+        run: python3 -m scripts.agent4_steps push-changes
 
       # ── CAN THIS PULL REQUEST CHANGE A TEST RESULT? ───────────────
       # A pull request that changes only agent inputs and prose - prompts/
@@ -316,30 +279,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
-          REPO: ${{ github.repository }}
-        run: |
-          if ! FILES=$(python3 -m scripts.pr_files --pr "$PR_NUMBER"); then
-            echo "could not list the pull request's files; running the E2E to be safe"
-            echo "e2e=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          echo "changed files:"
-          while IFS= read -r f; do echo "    $f"; done <<< "$FILES"
-          # Paths as the project sees them (QA_PROJECT_PATH stripped; files
-          # outside the project dropped) - scripts/qa_project.py.
-          to_project() { if [ -n "${QA_PROJECT_PATH:-}" ]; then sed -n "s#^$QA_PROJECT_PATH/##p"; else cat; fi; }
-          FILES=$(printf '%s\n' "$FILES" | to_project)
-          if ! VERDICT=$(printf '%s\n' "$FILES" | python3 "$QA_FRAMEWORK_ROOT/core/test_runtime.py"); then
-            echo "the runtime rule failed; running the E2E to be safe"
-            VERDICT=true
-          fi
-          if [ "$VERDICT" = "false" ]; then
-            echo "only prompts, docs or Markdown changed - unit tests only"
-          else
-            echo "a file read at test runtime changed (or none listed) - the E2E will run"
-            VERDICT=true
-          fi
-          echo "e2e=$VERDICT" >> "$GITHUB_OUTPUT"
+        run: python3 -m scripts.agent4_steps pr-changes --pr "$PR_NUMBER"
 
       - name: Set up Python 3.13
         uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5
@@ -371,10 +311,7 @@ jobs:
         # than not testing.
         id: test_run
         working-directory: ${{ env.QA_DIR || '.' }}
-        run: |
-          out=$(python -m core.test_run) || { echo "$out"; exit 1; }
-          echo "$out"
-          echo "$out" >> "$GITHUB_OUTPUT"
+        run: python -m scripts.agent4_steps test-run
 
       # ── S1: NOTHING UNSAFE RUNS WITH THE LOGIN ─────────────────────────
       # The pull request's test code (pages/, tests/step_defs/ - not the
@@ -390,17 +327,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
-          REPO: ${{ github.repository }}
-        run: |
-          # Paths as the project sees them (QA_PROJECT_PATH stripped; files
-          # outside the project dropped) - scripts/qa_project.py.
-          to_project() { if [ -n "${QA_PROJECT_PATH:-}" ]; then sed -n "s#^$QA_PROJECT_PATH/##p"; else cat; fi; }
-          if FILES=$(python3 -m scripts.pr_files --pr "$PR_NUMBER" --without-removed); then
-            printf '%s\n' "$FILES" | to_project | python -m scripts.check_code_safety --stdin
-          else
-            echo "could not list the pull request's files - checking every test-code file"
-            python -m scripts.check_code_safety --all
-          fi
+        run: python -m scripts.agent4_steps safety --pr "$PR_NUMBER"
 
       # ── WHICH TESTS DOES THIS PULL REQUEST RUN? (X1) ──────────────────
       # The scenarios of the feature files, step modules and page objects it
@@ -418,23 +345,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
-          REPO: ${{ github.repository }}
-        run: |
-          mkdir -p reports
-          # Paths as the project sees them (QA_PROJECT_PATH stripped; files
-          # outside the project dropped) - scripts/qa_project.py.
-          to_project() { if [ -n "${QA_PROJECT_PATH:-}" ]; then sed -n "s#^$QA_PROJECT_PATH/##p"; else cat; fi; }
-          if ! python3 -m scripts.pr_files --pr "$PR_NUMBER" > "$RUNNER_TEMP/changed.repo.txt"; then
-            : > "$RUNNER_TEMP/changed.repo.txt"
-          fi
-          to_project < "$RUNNER_TEMP/changed.repo.txt" > "$RUNNER_TEMP/changed.txt"
-          # Read now, not from the event: adding the label and re-running the
-          # job must see it.
-          LABELS=$(python3 -m scripts.pr_files --pr "$PR_NUMBER" --labels || true)
-          python -m scripts.select_tests --files "$RUNNER_TEMP/changed.txt" --labels "$LABELS" --out reports/selection.json | tee "$RUNNER_TEMP/select.log"
-          if grep -qx 'mode=selected' "$RUNNER_TEMP/select.log"; then
-            echo "file=reports/selection.json" >> "$GITHUB_OUTPUT"
-          fi
+        run: python -m scripts.agent4_steps select --pr "$PR_NUMBER" --out reports/selection.json
 
       - name: Cache Playwright browsers
         # Playwright's browser binary (Chromium) is ~300 MB and takes ~2-3 min
@@ -542,32 +453,9 @@ jobs:
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-          RUN_ID: ${{ github.run_id }}
           BRANCH: ${{ github.head_ref || github.ref_name }}
           MAX_WAIT_SECONDS: "900"
-        run: |
-          deadline=$(( $(date +%s) + MAX_WAIT_SECONDS ))
-          while :; do
-            if ! RUNS=$(gh api "repos/$REPO/actions/workflows/agent4_runner.yml/runs?per_page=100" --jq '.workflow_runs'); then
-              echo "could not list the runs - not waiting"
-              break
-            fi
-            if ! AHEAD=$(printf '%s' "$RUNS" | python3 "$QA_FRAMEWORK_ROOT/scripts/e2e_turn.py" --me "$RUN_ID" --branch "$BRANCH"); then
-              echo "the turn rule failed - not waiting"
-              break
-            fi
-            if [ -z "$AHEAD" ]; then
-              echo "no earlier pull request is testing - our turn"
-              break
-            fi
-            if [ "$(date +%s)" -ge "$deadline" ]; then
-              echo "::warning::Waited ${MAX_WAIT_SECONDS}s for run(s) $AHEAD; running the tests anyway."
-              break
-            fi
-            echo "waiting for earlier run(s): $AHEAD"
-            sleep 30
-          done
+        run: python -m scripts.agent4_steps wait --branch "$BRANCH"
 
       - name: Run app tests (generated E2E)
         id: e2e
@@ -617,22 +505,7 @@ jobs:
         # an output, and "Decide the E2E result" (the last step) fails the job
         # on what is still failing after the retry - or on an interrupted run,
         # a collection error or no tests at all.
-        run: |
-          set +e
-          PARALLEL=""
-          if [ "${WORKERS:-1}" -gt 1 ]; then PARALLEL="-n $WORKERS"; fi
-          # shellcheck disable=SC2086  # PARALLEL is empty or two words
-          pytest tests/step_defs/ $PARALLEL \
-            --html=reports/pytest-report.html \
-            --self-contained-html \
-            --junit-xml=reports/junit.xml \
-            --reruns 2 --reruns-delay 20 \
-            --only-rerun "HTTP (5[0-9][0-9]|429)\b" \
-            -v
-          code=$?
-          echo "pytest exited with $code"
-          echo "exit_code=$code" >> "$GITHUB_OUTPUT"
-          exit 0
+        run: python -m scripts.agent4_steps run
 
       - name: Keep only the final attempt of re-run tests in the report
         # pytest-rerunfailures writes every attempt as its own testcase, and a
@@ -679,21 +552,7 @@ jobs:
           AGENT4_SELECTION: ${{ steps.select.outputs.file }}
           # As the run: per-worker accounts exist only for parallel workers.
           WORKERS: ${{ steps.test_run.outputs.workers || '1' }}
-        run: |
-          FAILED=$(python -m scripts.finalise_junit --count-failed reports/junit.xml)
-          echo "failed tests: $FAILED"
-          if [ "$FAILED" -lt 1 ] || [ "$FAILED" -gt "$MAX_RETRIED_TESTS" ]; then
-            echo "not retrying ($FAILED failed; the limit is $MAX_RETRIED_TESTS)"
-            exit 0
-          fi
-          set +e
-          PARALLEL=""
-          if [ "${WORKERS:-1}" -gt 1 ]; then PARALLEL="-n $WORKERS"; fi
-          # shellcheck disable=SC2086  # PARALLEL is empty or two words
-          pytest tests/step_defs/ $PARALLEL --last-failed --last-failed-no-failures none \
-            --junit-xml=reports/junit-retry.xml -v
-          echo "the retry exited with $?"
-          exit 0
+        run: python -m scripts.agent4_steps retry
 
       - name: Mark what the run learned about each test
         # Merges the retry (a test that passed on it is marked `flaky`, or
@@ -738,58 +597,11 @@ jobs:
         # (RP2), so a quiet week does not reset the trend. Used only when the
         # cache had none. Never fails the job.
         if: always() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-        run: |
-          if [ -f reports/allure-report/history/history-trend.json ]; then
-            echo "History restored from the cache."; exit 0
-          fi
-          BRANCH=$(python -c "from core.ops_settings import section; print(section('reporting')['store_branch'])" 2>/dev/null || true)
-          if [ -n "$BRANCH" ] && git fetch -q --depth 1 origin "$BRANCH" 2>/dev/null \
-             && git cat-file -e FETCH_HEAD:allure-history 2>/dev/null; then
-            mkdir -p reports/allure-report/history
-            git archive FETCH_HEAD allure-history | tar -x -C "$RUNNER_TEMP"
-            cp -r "$RUNNER_TEMP"/allure-history/. reports/allure-report/history/
-            echo "History restored from the $BRANCH branch."
-          else
-            echo "No Allure history yet."
-          fi
+        run: python -m scripts.agent4_steps allure-history
 
       - name: Generate the Allure report
         if: always()
-        run: |
-          set -euo pipefail
-          if [ ! -d reports/allure-results ]; then
-            echo "No allure-results; skipping."
-            exit 0
-          fi
-
-          ALLURE_VERSION=2.30.0
-          curl -sSL -o /tmp/allure.tgz \
-            "https://github.com/allure-framework/allure2/releases/download/${ALLURE_VERSION}/allure-${ALLURE_VERSION}.tgz"
-          tar -xzf /tmp/allure.tgz -C /tmp
-
-          # conftest copies history into allure-results before the run, but on
-          # a cache restore the folder appears afterwards - so carry it here
-          # too. Copying twice is harmless; missing it flattens the trend.
-          if [ -d reports/allure-report/history ]; then
-            cp -r reports/allure-report/history reports/allure-results/ || true
-          fi
-          # Only the tests this run reported stay in the history: one that
-          # left the report would stay in history.json for ever (it reached
-          # 11 MB with unit tests that no longer write Allure results).
-          python -m scripts.prune_allure_history reports/allure-results || true
-
-          "/tmp/allure-${ALLURE_VERSION}/bin/allure" generate \
-            reports/allure-results -o reports/allure-report --clean
-
-          "/tmp/allure-${ALLURE_VERSION}/bin/allure" generate \
-            reports/allure-results -o reports/allure-single --clean --single-file
-
-          {
-            echo "### Allure report"
-            echo ""
-            echo "Download the **pytest-report-${{ github.run_id }}** artifact below and open"
-            echo "\`allure-single/index.html\` - it is self-contained and needs no server."
-          } >> "$GITHUB_STEP_SUMMARY"
+        run: python -m scripts.agent4_steps allure --artifact "pytest-report-${{ github.run_id }}"
 
       - name: Upload test report
         # Required because the `report` job runs on a separate runner and

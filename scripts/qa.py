@@ -41,6 +41,8 @@ COMMANDS = {
     "health": ("scripts.pipeline_health_check", "The pipeline health check"),
     "safety": ("scripts.check_code_safety", "Refuse unsafe generated test code"),
     "select-tests": ("scripts.select_tests", "The tests a pull request's changes need"),
+    "agent4-step": ("scripts.agent4_steps", "Agent 4's pipeline steps: test-run, push-changes, pr-changes, "
+                                            "safety, select, wait, run, retry, allure-history, allure"),
 }
 
 

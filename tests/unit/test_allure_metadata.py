@@ -262,14 +262,16 @@ def test_the_hook_is_wired_into_conftest():
 # =========================================================================
 
 def _runner_workflow() -> str:
-    return (_PROJECT / ".github" / "workflows" / "agent4_runner.yml").read_text(
-        encoding="utf-8")
+    """Agent 4's workflow and the steps it runs (scripts/agent4_steps.py)."""
+    return ((_PROJECT / ".github" / "workflows" / "agent4_runner.yml").read_text(encoding="utf-8")
+            + "\n" + (_PROJECT / "scripts" / "agent4_steps.py").read_text(encoding="utf-8"))
 
 
 def test_ci_renders_the_report_rather_than_shipping_raw_results():
     workflow = _runner_workflow()
 
-    assert "allure generate" in workflow or "bin/allure" in workflow, (
+    assert ("allure generate" in workflow or "bin/allure" in workflow
+            or ('"bin" / "allure"' in workflow and '"generate"' in workflow)), (
         "CI uploads reports/ with raw allure-results and never renders them - "
         "the artifact needs a tool installed before anyone can read it"
     )

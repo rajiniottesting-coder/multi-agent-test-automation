@@ -25,6 +25,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
+if __name__ == "__main__":                    # one module, however it is imported
+    sys.modules.setdefault("scripts.pr_files", sys.modules[__name__])
 
 
 def project_relative(paths: list[str], project: str) -> list[str]:

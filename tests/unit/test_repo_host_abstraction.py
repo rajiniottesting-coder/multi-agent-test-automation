@@ -419,3 +419,42 @@ def test_the_pipeline_names_are_settings_that_match_the_workflows():
                  for line, value in _strings(f)
                  if value in p["files"].values() or value == p["agent4_report"]["artifact_prefix"]]
     assert not offenders, "pipeline names written outside the settings:\n" + "\n".join(offenders)
+
+
+def test_agent4s_steps_are_commands_not_workflow_script():
+    """L73: Agent 4's decisions - does a change need the browser tests, the
+    safety check, the selection, the turn, the run, the retry, the Allure
+    report - are scripts/agent4_steps.py commands, so another CI runs the same
+    logic; the GitHub workflow keeps one command line per step."""
+    import yaml
+    wf = yaml.safe_load((ROOT / ".github/workflows/agent4_runner.yml").read_text(encoding="utf-8"))
+    long = []
+    for s in wf["jobs"]["test"]["steps"]:
+        code = [l for l in str(s.get("run") or "").splitlines()
+                if l.strip() and not l.strip().startswith("#")]
+        if len(code) > 6 and s.get("name") != "Framework self-test (unit tests)":
+            long.append(f"{s.get('name')}: {len(code)} lines")
+    assert not long, long
+    used = set(re.findall(r"agent4_steps (\w[\w-]*)",
+                          (ROOT / ".github/workflows/agent4_runner.yml").read_text()))
+    ci = (ROOT / "templates/ci/gitlab-ci.yml").read_text()
+    used |= set(re.findall(r"agent4-step ([\w-]+)", ci))
+    import contextlib
+    import io
+    from scripts import agent4_steps
+    help_text = io.StringIO()
+    with contextlib.redirect_stdout(help_text), contextlib.suppress(SystemExit):
+        agent4_steps.main(["--help"])
+    known = set(re.search(r"\{([\w,-]+)\}", help_text.getvalue()).group(1).split(","))
+    assert used <= known and {"pr-changes", "safety", "run", "retry", "wait"} <= used
+
+
+def test_ci_env_knows_the_commit_before_a_push(monkeypatch):
+    from core import ci_env
+    for k in ("GITHUB_ACTIONS", "GITLAB_CI", "TF_BUILD", "JENKINS_URL", "GITHUB_EVENT_PATH"):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setenv("GITLAB_CI", "true")
+    monkeypatch.setenv("CI_COMMIT_BEFORE_SHA", "abc")
+    assert ci_env.before_sha() == "abc"
+    monkeypatch.setenv("CI_COMMIT_BEFORE_SHA", "0" * 40)
+    assert ci_env.before_sha() == ""                     # a new branch: unknown

@@ -33,49 +33,48 @@ def _agent4():
                           .read_text(encoding="utf-8"))
 
 
-def _detector_script():
+def _detector_step():
     step = next(s for s in _agent4()["jobs"]["test"]["steps"] if s.get("id") == "pr_changes")
     assert step["if"] == "github.event_name == 'pull_request'"
     assert step.get("continue-on-error") is True
-    return step["run"]
+    return step
 
 
-def _run_detector(tmp_path, gh_body: str) -> str:
-    """Execute the workflow's own step with the pull request's files faked:
-    `python3 -m scripts.pr_files` (what the step calls for them) answers with
-    `gh_body`; every other python3 call is the real one."""
-    import os
-    import subprocess
-    import sys
-
-    from config.paths import PROJECT_ROOT
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    (bin_dir / "python3").write_text(
-        "#!/bin/sh\n"
-        'if [ "$1" = "-m" ] && [ "$2" = "scripts.pr_files" ]; then\n'
-        + gh_body + "exit $?\nfi\n"
-        f'exec "{sys.executable}" "$@"\n')
-    (bin_dir / "python3").chmod(0o755)
+def _run_detector(monkeypatch, tmp_path, files) -> str:
+    """Run the command the workflow's step runs (scripts/agent4_steps.py
+    pr-changes) with the pull request's files faked: `files` is what the
+    repository host lists, None when it could not be read."""
+    assert _detector_step()["run"].strip() == 'python3 -m scripts.agent4_steps pr-changes --pr "$PR_NUMBER"'
+    from scripts import agent4_steps
+    monkeypatch.setattr(agent4_steps, "pr_files", lambda pr, without_removed=False: files)
     out = tmp_path / "out"
-    env = dict(os.environ, PATH=f"{bin_dir}:{os.environ['PATH']}", GITHUB_OUTPUT=str(out),
-               GH_TOKEN="x", PR_NUMBER="1", REPO="o/r",
-               # Exported by .github/actions/qa-framework in CI.
-               QA_FRAMEWORK_ROOT=str(PROJECT_ROOT))
-    subprocess.run(["bash", "-e", "-c", _detector_script()], cwd=PROJECT_ROOT, env=env,
-                   check=True, capture_output=True, text=True)
+    for k in ("TF_BUILD", "GITLAB_CI", "JENKINS_URL", "QA_OUTPUT_FILE", "QA_PROJECT_PATH"):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    monkeypatch.setenv("GITHUB_OUTPUT", str(out))
+    assert agent4_steps.main(["pr-changes", "--pr", "1"]) == 0
     return out.read_text()
 
 
-@pytest.mark.parametrize("gh_body, expected", [
-    ("printf 'prompts/app_context/module.md\\n'\n", "e2e=false"),
-    ("printf 'prompts/app_context/module.md\\napp_inventory/app.json\\n'\n", "e2e=true"),
-    ("printf 'features/a.feature\\n'\n", "e2e=true"),
-    ("exit 1\n", "e2e=true"),                     # the API failed: run
-    ("true\n", "e2e=true"),                       # no files listed: run
+@pytest.mark.parametrize("files, expected", [
+    (["prompts/app_context/module.md"], "e2e=false"),
+    (["prompts/app_context/module.md", "app_inventory/app.json"], "e2e=true"),
+    (["features/a.feature"], "e2e=true"),
+    (None, "e2e=true"),                            # the host could not be read: run
+    ([], "e2e=true"),                              # no files listed: run
 ])
-def test_the_workflow_step_applies_the_rule_and_fails_open(tmp_path, gh_body, expected):
-    assert _run_detector(tmp_path, gh_body).strip() == expected
+def test_the_workflow_step_applies_the_rule_and_fails_open(monkeypatch, tmp_path, files, expected):
+    assert _run_detector(monkeypatch, tmp_path, files).strip() == expected
+
+
+def test_the_rule_sees_the_projects_own_paths(monkeypatch, tmp_path):
+    """A project folder (QA_PROJECT_PATH): paths outside it are dropped, so a
+    docs change elsewhere in the repository is not the project's."""
+    monkeypatch.setenv("QA_PROJECT_PATH", "examples/x")
+    from scripts import agent4_steps
+    monkeypatch.setattr(agent4_steps, "pr_files",
+                        lambda pr, without_removed=False: ["examples/x/docs/a.md", "core/y.py"])
+    assert agent4_steps.pr_changes(1) is False
 
 
 def test_browser_steps_and_the_report_honour_the_verdict():

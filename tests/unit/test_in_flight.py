@@ -323,10 +323,23 @@ def test_the_nightly_run_waits_for_earlier_pull_requests():
                                                                     event="push")]) == [10]
 
 
-def test_the_wait_lists_runs_of_every_event():
-    run = _wait_step()["run"]
-    assert "runs?per_page=100" in run and "event=pull_request" not in run, \
-        "the scheduled run must be visible to pull requests"
+def test_the_wait_lists_runs_of_every_event(monkeypatch):
+    """Through the host's dependency-free module (GitHub: github_rest.
+    pipeline_runs), of Agent 4's own pipeline (the `pipelines` setting)."""
+    from integrations import github_rest
+    seen = {}
+
+    def fake(path, params=None):
+        seen.update(path=path, params=params)
+        return {"workflow_runs": [{"id": 3, "status": "queued", "event": "schedule",
+                                   "head_branch": "main", "extra": 1}]}
+    monkeypatch.setattr(github_rest, "_json", fake)
+    monkeypatch.setattr(github_rest, "repository", lambda repo=None: "o/r")
+    assert github_rest.pipeline_runs("agent4_runner.yml") == [
+        {"id": 3, "status": "queued", "event": "schedule", "head_branch": "main"}]
+    assert seen == {"path": "/repos/o/r/actions/workflows/agent4_runner.yml/runs",
+                    "params": {"per_page": 100}}, "the scheduled run must be visible to pull requests"
+    assert "agent4_steps wait" in _wait_step()["run"]
 
 
 def _agent4():
@@ -354,30 +367,46 @@ def test_the_wait_step_is_guarded_like_the_browser_run():
     assert _agent4()["jobs"]["test"]["timeout-minutes"] >= 15 + int(step["env"]["MAX_WAIT_SECONDS"]) // 60
 
 
-def _run_wait(tmp_path, gh_body, max_wait="0"):
-    from config.paths import PROJECT_ROOT
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    (bin_dir / "gh").write_text("#!/bin/sh\n" + gh_body)
-    (bin_dir / "gh").chmod(0o755)
-    env = dict(os.environ, PATH=f"{bin_dir}:{os.environ['PATH']}", GH_TOKEN="x", REPO="o/r",
-               QA_FRAMEWORK_ROOT=str(PROJECT_ROOT),    # .github/actions/qa-framework in CI
-               RUN_ID="20", BRANCH="mine", MAX_WAIT_SECONDS=max_wait)
-    return subprocess.run(["bash", "-e", "-c", _wait_step()["run"]], cwd=PROJECT_ROOT,
-                          env=env, capture_output=True, text=True, timeout=60, check=False)
+def _run_wait(runs, max_wait=0):
+    """What the step runs (scripts/agent4_steps.py wait), with the pipeline's
+    runs faked: `runs` is the list, or an exception when they cannot be read."""
+    from scripts.agent4_steps import wait_for_turn
+    clock = iter(range(0, 10_000, 30))
+    lines = []
+
+    def listed():
+        if isinstance(runs, Exception):
+            raise runs
+        return runs
+    import builtins
+    real_print = builtins.print
+    builtins.print = lambda *a, **k: lines.append(" ".join(map(str, a)))
+    try:
+        why = wait_for_turn(20, "mine", max_wait, runs=listed,
+                            clock=lambda: next(clock), sleep=lambda s: None)
+    finally:
+        builtins.print = real_print
+    return why, "\n".join(lines)
 
 
-def test_the_wait_step_goes_at_once_when_nobody_is_ahead(tmp_path):
-    out = _run_wait(tmp_path, "echo '[]'\n", max_wait="900")
-    assert out.returncode == 0 and "our turn" in out.stdout
+def test_the_wait_step_goes_at_once_when_nobody_is_ahead():
+    why, out = _run_wait([], max_wait=900)
+    assert why == "turn" and "our turn" in out
 
 
-def test_the_wait_step_is_bounded(tmp_path):
-    runs = json.dumps([_r(10, branch="other")])
-    out = _run_wait(tmp_path, f"echo '{runs}'\n", max_wait="0")
-    assert out.returncode == 0 and "running the tests anyway" in out.stdout
+def test_the_wait_step_is_bounded():
+    why, out = _run_wait([_r(10, branch="other")], max_wait=0)
+    assert why == "timeout" and "running the tests anyway" in out
 
 
-def test_the_wait_step_fails_open(tmp_path):
-    out = _run_wait(tmp_path, "exit 1\n", max_wait="900")
-    assert out.returncode == 0 and "not waiting" in out.stdout
+def test_the_wait_step_waits_then_goes():
+    calls = iter([[_r(10, branch="other")], [_r(10, branch="other", status="completed")]])
+    from scripts.agent4_steps import wait_for_turn
+    t = iter(range(0, 1000, 30))
+    assert wait_for_turn(20, "mine", 900, runs=lambda: next(calls),
+                         clock=lambda: next(t), sleep=lambda s: None) == "turn"
+
+
+def test_the_wait_step_fails_open():
+    why, out = _run_wait(OSError("HTTP 500"), max_wait=900)
+    assert why == "unknown" and "not waiting" in out
