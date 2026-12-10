@@ -356,6 +356,8 @@ def main() -> int:
                 texts = page_headings(page)
                 wanted = [sel for sel in map(introspect.heading_selector, texts) if sel]
                 heading_counts, _ids = count_on_page(page, wanted, test_attrs)
+                print(f"DIAG headings {name}: " + "; ".join(
+                    f"{t!r} -> {heading_counts.get(introspect.heading_selector(t))}" for t in texts))
                 new_by_page[name].update(introspect.heading_elements(
                     texts, heading_counts,
                     set(selectors.values()) | set(always_selectors), set(found["elements"])))
