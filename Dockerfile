@@ -12,7 +12,8 @@
 # list as the release archive's export-ignore).
 #
 # Built and checked by .github/workflows/container.yml; published to GHCR for
-# each release tag. The base image is pinned by tag and kept current by
+# each release tag. The image is linux/amd64 (CI runners; the GitHub CLI below
+# is that build) - an arm64 host runs it with --platform linux/amd64. The base image is pinned by tag and kept current by
 # Dependabot (docker ecosystem).
 FROM python:3.13-slim-bookworm
 
