@@ -539,8 +539,11 @@ def run(pr_number: int, review_id: int | None = None, comment_id: int | None = N
             items.append(Item(len(items) + 1, t, source=k))
     if not items:
         if ignored_ids:                     # say so, and record them as settled
-            host.post_pr_comment(pr_number, summary_comment(key, [], [], ignored=ignored,
-                                                            ignored_ids=ignored_ids))
+            host.post_pr_comment(pr_number, summary_comment(
+                key, [], [], also=[k for k, _t in also], ignored=ignored, ignored_ids=ignored_ids))
+            for recorder in recorders:      # --dry-run: show the write it would make
+                for line in recorder.describe():
+                    print(line)
         return {**result, "status": "skipped", "reason": "nothing to act on"}
 
     if ctx is None:
