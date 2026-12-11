@@ -68,6 +68,13 @@ project must do, or "Nothing to change".
   `QA_FRAMEWORK_TOKEN` in a client repository only.
 
 ### Changed
+- The dependency audit decides each finding by SECURITY.md's "Accepted
+  vulnerabilities" table (`scripts/audit_dependencies.py`), not by ids listed
+  in the workflow. A row accepted until "a fixed release" ends by itself: the
+  check fails as soon as the package publishes the fix. Four orjson 3.13.0
+  advisories with no fixed release (PYSEC-2026-4403 to 4406) are accepted that
+  way: orjson is reached only through LangSmith tracing, which the framework
+  never turns on.
 - This repository's own project runs its browser tests on 2 parallel
   workers, each signed in as its own account (`test_run.test_data:
   per_worker`, `APP_USER_<ROLE>_W1` / `_W2`); pull requests' runs still
