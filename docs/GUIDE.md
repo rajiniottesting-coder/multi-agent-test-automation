@@ -934,7 +934,9 @@ can be cancelled by the next one; each run therefore also takes the text of
 every earlier **Request changes** review and `/fix` comment no run handled, and
 lists them in its summary (`also handled: review …, comment …`) so they are
 never taken twice. Only people with **write access** steer a fix: a line
-comment by anyone else is not taken, and the summary names its author. Nothing is pushed unless the whole pull request passes the validator
+comment by anyone else is not taken, and the summary names its author; it is
+not taken later either, once its author is given write access - someone with
+write access repeats it. Nothing is pushed unless the whole pull request passes the validator
 gate again. A comment that asks the tests to check something the approved test
 cases do not state is declined: change the test case, then add `ai-regenerate`.
 
@@ -2963,8 +2965,9 @@ framework file, or a change to what the test cases state), and **Nothing was
 pushed** quotes the check that failed. Each review is handled once; ask again
 with a new review or another `/fix`. A request whose own run was cancelled (two
 reviewers at once) is taken by the next run - its summary lists it under
-*also handled*. A line comment by someone without write access is never taken;
-the summary says so and names them. If **Request changes** is greyed out, you
+*also handled*. A line comment by someone without write access is never taken,
+not even after its author is given write access; the summary says so and names
+them. If **Request changes** is greyed out, you
 are the pull request's author: the agents still write with `GH_PAT`, your
 account, and GitHub does not let an author request changes - use `/fix`, or set
 up the agents' GitHub App ([Agent identity](#agent-identity-the-agents-github-app-f-30)).
