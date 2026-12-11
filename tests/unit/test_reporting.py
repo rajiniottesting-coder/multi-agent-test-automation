@@ -38,7 +38,16 @@ LOGIN = "tests.step_defs.test_module_a"
 CART = "tests.step_defs.test_module_b"
 
 
-def sample_run(run_id=1, started="2026-11-12T20:30:00Z"):
+# The site shows the runs of the last `reporting.window_days` (30) days, so a
+# test whose runs must appear dates them from today: a fixed date drops out of
+# the window a month after the test was written (11 Dec 2026: the same-minute
+# test failed on every run once its 11 Nov runs were 30 days old).
+_TODAY = dt.datetime.now(dt.timezone.utc).date()
+RECENT = (_TODAY - dt.timedelta(days=2)).isoformat()          # the latest run's day
+EARLIER = (_TODAY - dt.timedelta(days=3)).isoformat()         # the run before it
+
+
+def sample_run(run_id=1, started=f"{RECENT}T20:30:00Z"):
     return {"id": run_id, "started": started, "event": "schedule", "head_sha": "abc",
             "url": f"https://ci/{run_id}", "conclusion": "success"}
 
@@ -91,7 +100,7 @@ def test_append_is_idempotent_by_run(tmp_path):
     assert len(runs) == 1 and runs[0]["tests"] == 5
     assert (runs[0]["passed"], runs[0]["failed"], runs[0]["flaky"],
             runs[0]["outage"], runs[0]["skipped"]) == (1, 1, 1, 1, 1)
-    assert (tmp_path / "results" / "2026-11.jsonl").is_file()
+    assert (tmp_path / "results" / f"{RECENT[:7]}.jsonl").is_file()     # one file per month
     assert len(rs.read_results(tmp_path)) == 5
 
 
@@ -167,8 +176,8 @@ def test_record_cli_never_fails_the_run(tmp_path, monkeypatch):
 # ── report numbers (RP3) ────────────────────────────────────────────────
 
 def _store_with_two_runs(tmp_path):
-    rs.append(tmp_path, sample_run(1, "2026-11-11T20:30:00Z"),
-              rs.case_records(sample_xml(), sample_run(1, "2026-11-11T20:30:00Z"),
+    rs.append(tmp_path, sample_run(1, f"{EARLIER}T20:30:00Z"),
+              rs.case_records(sample_xml(), sample_run(1, f"{EARLIER}T20:30:00Z"),
                               trace=lambda t: {"owner": "ST-1"} if "module_a" in t else {}))
     second = junit((LOGIN, "test_valid_login", "passed", 4.5, None, ""),
                    (LOGIN, "test_bad_login", "passed", 2, {"flaky": "1"}, ""),
@@ -193,7 +202,7 @@ def test_kpis_trend_and_rankings(tmp_path):
     assert k["flaky"] == 2 and k["tests"] == 5
     t = rd.trend(runs)
     assert t["run"] == [1, 2] and t["failed"] == [1, 0] and t["flaky"] == [1, 1]
-    assert t["started"][0] == "2026-11-11 20:30"
+    assert t["started"][0] == f"{EARLIER} 20:30"
     slow = rd.slowest(results)
     assert slow[0]["test"].endswith("test_bad_login") and slow[0]["max_s"] == 7.2
     flaky = rd.flaky_ranking(results)
@@ -592,12 +601,12 @@ def test_runs_in_the_same_minute_get_a_bar_each(tmp_path):
     from scripts import build_site as bs
     store = tmp_path / "store"
     for i in (1, 2):
-        run = sample_run(i, "2026-11-11T03:05:00Z")
+        run = sample_run(i, f"{RECENT}T03:05:00Z")
         rs.append(store, run, rs.case_records(sample_xml(), run))
     out = tmp_path / "site"
     assert bs.main(["--store", str(store), "--out", str(out), "--no-tracker"]) == 0
     page = (out / "history.html").read_text(encoding="utf-8")
-    assert '"x": ["1", "2"]' in page and 'ticktext:["2026-11-11 03:05", "2026-11-11 03:05"]' in page
+    assert '"x": ["1", "2"]' in page and 'ticktext:["%s 03:05", "%s 03:05"]' % (RECENT, RECENT) in page
 
 
 def test_a_story_without_a_coverage_map_lists_its_test_cases_not_gaps():
