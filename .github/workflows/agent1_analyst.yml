@@ -161,94 +161,27 @@ jobs:
           secrets: ${{ toJSON(secrets) }}
           vars: ${{ toJSON(vars) }}
 
-      - name: Record the stories waiting before the run
-        # The restart step below starts this agent again only if the run took
-        # one of these: a story it skips (a blocked one) stays waiting, and
-        # restarting would repeat the skip (core/handoff.py).
-        if: github.event.inputs.dry_run != 'true'
-        continue-on-error: true
-        run: python -m scripts.start_agent --agent agent1_analyst --record-waiting reports/handoff_waiting.json
-
-      - name: Run Agent 1
-        working-directory: ${{ env.QA_DIR || '.' }}
+      - name: Agent 1 (qa job agent1 - the steps, their order and conditions)
+        # The job's steps - record the stories waiting, run Agent 1 (a story
+        # or a scan), start it again while stories wait - are the framework's
+        # (scripts/qa_job.py), the same on every CI system. This file keeps
+        # what is GitHub's: the triggers, the secrets, the checkout.
+        # Not when the run stopped before its checkout and dependencies:
+        # there is no script to start (12 Nov 2026: 'No module named
+        # scripts' after a red first step).
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         env:
-          # Inputs reach the script as variables, never as text spliced into it.
-          IN_STORY_KEY: ${{ github.event.inputs.story_key }}
-          IN_SPRINT: ${{ github.event.inputs.sprint }}
-          IN_DRY_RUN: ${{ github.event.inputs.dry_run }}
-          # LLM credentials (any OpenAI-compatible endpoint)
+          QA_JOB_STATUS: ${{ job.status }}
+          # The model: its key (only the agent's own step gets it) and routing
+          # (Agent 1: LLM_MODEL_LIGHT, else LLM_MODEL, else the framework's default).
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           OPENAI_API_BASE: ${{ vars.OPENAI_API_BASE }}
-          # Model routing (backlog 1.2). Agent 1 designs test cases — a
-          # Sonnet-class model handles this well at a fraction of Opus pricing.
-          # Kept in the Anthropic family so structured-output behaviour and the
-          # tuned prompt rules carry over unchanged. Override with the
-          # LLM_MODEL_LIGHT repo variable; falls back to LLM_MODEL, then Opus.
-          LLM_MODEL: ${{ vars.LLM_MODEL_LIGHT || vars.LLM_MODEL || 'claude-opus-4-6' }}
-          # A provider outage (5xx, timeout) falls back once to this model;
-          # the run says so where it posts (core/llm_client.py).
-          LLM_MODEL_FALLBACK: ${{ vars.LLM_MODEL_FALLBACK || vars.LLM_MODEL || 'claude-opus-4-6' }}
-
-          # Optional pricing (USD per 1M tokens) for real cost numbers in logs.
-          # Set as repo Variables; leave unset to log token counts only.
+          LLM_MODEL_LIGHT: ${{ vars.LLM_MODEL_LIGHT }}
+          LLM_MODEL: ${{ vars.LLM_MODEL }}
+          LLM_MODEL_FALLBACK: ${{ vars.LLM_MODEL_FALLBACK }}
           LLM_PRICE_INPUT_PER_1M: ${{ vars.LLM_PRICE_INPUT_PER_1M }}
           LLM_PRICE_OUTPUT_PER_1M: ${{ vars.LLM_PRICE_OUTPUT_PER_1M }}
-
-          # Jira credentials
-          # Optional — needed only when config.yaml uses sprint: "auto".
-        run: |
-          # Pick the right CLI mode based on trigger:
-          #   - workflow_dispatch with story_key → process that single story
-          #   - workflow_dispatch with no story_key → scan mode
-          #   - schedule (cron) → always scan mode (no inputs available)
-          # Optional flags as arrays: an empty one passes nothing, and a flag
-          # with a value stays one argument each (shellcheck SC2086).
-          DRY_RUN_FLAG=()
-          if [ "$IN_DRY_RUN" = "true" ]; then
-            DRY_RUN_FLAG=(--dry-run)
-          fi
-
-          # Build optional --sprint flag. Only used in scan mode.
-          # Cron runs never have inputs, so this is always blank on schedule trigger.
-          # One argument however many words the sprint's name has ("PRJ
-          # Sprint 1" was split into three before).
-          SPRINT_FLAG=()
-          if [ -n "$IN_SPRINT" ]; then
-            SPRINT_FLAG=(--sprint "$IN_SPRINT")
-          fi
-
-          if [ -n "$IN_STORY_KEY" ]; then
-            echo "Mode: single story ($IN_STORY_KEY) — manual trigger"
-            python -m agents.agent1_analyst --story "$IN_STORY_KEY" "${DRY_RUN_FLAG[@]}"
-          else
-            echo "Mode: scan (process up to max_stories_per_run from config.yaml)"
-            echo "Trigger: ${{ github.event_name }}"
-            python -m agents.agent1_analyst --scan "${DRY_RUN_FLAG[@]}" "${SPRINT_FLAG[@]}"
-          fi
-
-      - name: Start Agent 1 again while stories wait
-        # More stories waited than max_stories_per_run: the next run starts
-        # now instead of at a schedule GitHub may drop (core/handoff.py).
-        # Also after a red run: a run is red when one story needs a person,
-        # and on 4 Nov 2026 that stopped the chain for every other story
-        # waiting (the schedule, its only other path, rarely starts). No retry
-        # loop: it starts again only if the run took a story that waited
-        # (core/handoff.py), and handoff.max_chain bounds it.
-        # Not when the run stopped before its checkout and dependencies:
-        # there is no script to start, and nothing ran that a restart
-        # follows (12 Nov 2026: 'No module named scripts' after a red
-        # first step).
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' && github.event.inputs.dry_run != 'true' }}
-        continue-on-error: true
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          GITHUB_REPO: ${{ github.repository }}
-          CHAIN: ${{ github.event.inputs.chain }}
-          STORY_KEY: ${{ github.event.inputs.story_key }}
-        # A one-story run took only its own story: judged by what waited
-        # before it, it would never start the scan the waiting stories need
-        # (its own start may have stood back for this run - core/handoff.py).
-        run: |
-          WAITED=(--waiting-before reports/handoff_waiting.json)
-          if [ -n "$STORY_KEY" ]; then WAITED=(); fi
-          python -m scripts.start_agent --agent agent1_analyst --previous-chain "$CHAIN" "${WAITED[@]}"
+          # The run's own token and repository: the restart starts this workflow.
+          QA_RUN_TOKEN: ${{ github.token }}
+          QA_RUN_REPO: ${{ github.repository }}
+        run: python -m scripts.qa job agent1

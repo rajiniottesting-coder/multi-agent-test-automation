@@ -106,6 +106,7 @@ jobs:
           SET_OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY != '' }}
           SET_GH_APP_CLIENT_ID: ${{ vars.GH_APP_CLIENT_ID != '' }}
           SET_GH_REPO: ${{ vars.GH_REPO != '' }}
+          SET_LLM_MODEL: ${{ vars.LLM_MODEL != '' }}
           SET_LLM_MODEL_FALLBACK: ${{ vars.LLM_MODEL_FALLBACK != '' }}
           SET_LLM_MODEL_LIGHT: ${{ vars.LLM_MODEL_LIGHT != '' }}
           SET_LLM_PRICE_INPUT_PER_1M: ${{ vars.LLM_PRICE_INPUT_PER_1M != '' }}
