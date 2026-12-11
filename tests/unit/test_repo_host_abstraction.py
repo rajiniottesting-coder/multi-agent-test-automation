@@ -427,21 +427,21 @@ def test_the_pipeline_names_are_settings_that_match_the_workflows():
 def test_agent4s_steps_are_commands_not_workflow_script():
     """L73: Agent 4's decisions - does a change need the browser tests, the
     safety check, the selection, the turn, the run, the retry, the Allure
-    report - are scripts/agent4_steps.py commands, so another CI runs the same
-    logic; the GitHub workflow keeps one command line per step."""
+    report - are scripts/agent4_steps.py commands that `qa job agent4-test`
+    runs (scripts/qa_job.py); the GitHub workflow and the GitLab example run
+    that job's phases, one line each."""
     import yaml
     wf = yaml.safe_load((ROOT / ".github/workflows/agent4_runner.yml").read_text(encoding="utf-8"))
     long = []
     for s in wf["jobs"]["test"]["steps"]:
         code = [l for l in str(s.get("run") or "").splitlines()
                 if l.strip() and not l.strip().startswith("#")]
-        if len(code) > 6 and s.get("name") != "Framework self-test (unit tests)":
+        if len(code) > 6:
             long.append(f"{s.get('name')}: {len(code)} lines")
     assert not long, long
-    used = set(re.findall(r"agent4_steps (\w[\w-]*)",
-                          (ROOT / ".github/workflows/agent4_runner.yml").read_text()))
+    used = set(re.findall(r'STEP4, "([\w-]+)"', (ROOT / "scripts/qa_job.py").read_text()))
     ci = (ROOT / "templates/ci/gitlab-ci.yml").read_text()
-    used |= set(re.findall(r"agent4-step ([\w-]+)", ci))
+    assert "qa job agent4-test --phase" in ci
     import contextlib
     import io
     from scripts import agent4_steps

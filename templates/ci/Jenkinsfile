@@ -2,8 +2,11 @@
 // framework's container image (P1-9), from your own registry
 // (templates/client/README.md: load the release's image file, push it). Credentials come from the Jenkins
 // credentials store; the tracker and model settings as environment.
-// Agent 4 on a pull request: the same commands as the GitLab example's
-// agent4-merge-request job (python -m scripts.qa agent4-step ...).
+// Every job's steps are the framework's (`python -m scripts.qa job <name>`,
+// `qa job --list`): this file writes the trigger and the credentials. Agent 4
+// on a pull request: `qa job agent4-test`, its phases in turn, as the GitLab
+// example's agent4-merge-request job. Credentials by role
+// (core/job_runner.py): QA_AGENT_TOKEN, QA_RUN_TOKEN.
 pipeline {
   agent {
     docker {
@@ -22,7 +25,7 @@ pipeline {
   }
   stages {
     stage('agent') {
-      steps { sh "python -m scripts.qa ${params.AGENT} --scan" }
+      steps { sh "python -m scripts.qa job ${params.AGENT}" }
     }
   }
 }
