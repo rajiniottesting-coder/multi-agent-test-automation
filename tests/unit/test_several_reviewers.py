@@ -137,7 +137,8 @@ def test_a_comment_not_taken_stays_not_taken_when_its_author_later_gets_write_ac
     host = Host(inline=[outsider, dict(_inline(12), association="OWNER")])
     _run(host, FakeLLM(FIX_IT), review_id=99)
     first = host.comments[-1].splitlines()[0]
-    assert first.startswith(f"{rf.MARKER} review 99 comments:") and "11" in first.split("comments:")[1]
+    assert first.startswith(f"{rf.MARKER} review 99 comments:")
+    assert 11 in rf.handled_comment_ids(host.comments)
     outsider["association"] = "COLLABORATOR"               # given write access afterwards
     llm = FakeLLM(FIX_IT)
     host.records = [_fix(501, "/fix tidy the names", association="OWNER")]
