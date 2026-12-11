@@ -319,6 +319,18 @@ jobs:
       run:
         shell: bash -e {0}
     steps:
+      - name: The project's repository (as a client job starts)
+        # A client job starts with its checkout; the runner fetches the
+        # actions a job names before the container starts. A job that named
+        # none would have the actions folder created by Docker for the
+        # container (as root), and the project's own qa-framework action could
+        # not be fetched into it (run 48799793668: "Access to the path
+        # '.../_actions/_temp_...' is denied").
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+        with:
+          sparse-checkout: README.md
+          path: repository-checkout
+
       - name: A new project, from the image alone
         run: |
           python -m scripts.client_sync --root "$GITHUB_WORKSPACE" --new
