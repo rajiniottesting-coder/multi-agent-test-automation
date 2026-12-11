@@ -145,7 +145,7 @@ def test_the_app_id_is_an_identifier_and_the_key_a_credential():
 
 def test_the_health_check_is_told_when_the_token_is_created_per_run():
     wf = _load(ROOT / ".github" / "workflows" / "pipeline_health.yml")
-    step = next(s for s in wf["jobs"]["check"]["steps"] if s.get("name") == "Run the health check")
+    step = next(s for s in wf["jobs"]["check"]["steps"] if "qa job health" in str(s.get("run")))
     assert step["env"]["REPO_HOST_TOKEN_PER_RUN"] == "${{ steps.identity.outputs.kind == 'app' }}"
 
 

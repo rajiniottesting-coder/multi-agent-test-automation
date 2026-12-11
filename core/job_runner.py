@@ -146,6 +146,7 @@ class Step:
     phase: str = "main"
     creds: tuple = ()
     say: Optional[Callable[[Ctx], str]] = None
+    summary: bool = False          # its output also goes to the run's summary page
 
 
 @dataclass
@@ -292,6 +293,17 @@ def _read_dotenv(path: Path) -> dict:
     return values
 
 
+def _tee(argv: list, env: dict, cwd) -> tuple:
+    """Run argv, printing its output as it comes; (exit code, the output)."""
+    lines = []
+    with subprocess.Popen(argv, env=env, cwd=cwd, stdout=subprocess.PIPE,
+                          stderr=subprocess.STDOUT, text=True, bufsize=1) as proc:
+        for line in proc.stdout:
+            print(line, end="", flush=True)
+            lines.append(line)
+    return proc.returncode, "".join(lines)
+
+
 def run(job: Job, phase: Optional[str] = None, base_env: Optional[dict] = None) -> int:
     """Run the job (or one of its phases). Exit code 1 when a step not
     allowed to fail failed in this phase, else 0."""
@@ -338,9 +350,13 @@ def run(job: Job, phase: Optional[str] = None, base_env: Optional[dict] = None) 
                    "QA_STEP_ENV_FILE": str(env_file)}
             real = [sys.executable if argv[0] == PYTHON else argv[0], *argv[1:]]
             print(f"$ {show(argv)}", flush=True)
+            cwd = (step.cwd(c) if step.cwd else None) or None
             try:
-                code = subprocess.run(real, env=env, cwd=(step.cwd(c) if step.cwd else None) or None
-                                      ).returncode
+                if step.summary:
+                    code, text = _tee(real, env, cwd)
+                    ci_env.add_summary(text)
+                else:
+                    code = subprocess.run(real, env=env, cwd=cwd).returncode
             except OSError as e:
                 print(f"could not start: {e}", flush=True)
                 code = 127
