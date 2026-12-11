@@ -355,32 +355,43 @@ def test_a_live_run_posts_its_cost_to_the_story(monkeypatch, capsys):
 
 
 def test_the_merge_workflow_proposes_the_notes_after_done():
+    """The merge workflow runs `qa job story-done`: the notes are proposed
+    after Done, with the agents' identity (F-30: its PR fires Agents 3 and
+    4, unlike the built-in token) and the model's key, the tracker's
+    settings handed on before the job."""
+    from core import job_runner
+    from scripts.qa_job import JOBS
     wf = yaml.safe_load((ROOT / ".github/workflows/story_done_on_merge.yml").read_text())
     steps = wf["jobs"]["mark-done"]["steps"]
-    names = [s.get("name") for s in steps]
-    i = names.index("Propose the notes the story adds")
-    assert i > names.index("Move story to Done")
-    step = steps[i]
-    assert "scripts.propose_context_addition --branch" in step["run"]
-    # the agents' identity (F-30): its PR fires Agents 3 and 4, unlike the built-in token
-    assert step["env"]["GITHUB_TOKEN"] == "${{ steps.identity.outputs.token }}"
-    assert "OPENAI_API_KEY" in step["env"] and _tracker_settings_before(steps, step)
-    assert "$BRANCH" in step["run"], "the branch reaches the script through the environment"
+    (job_step,) = [s for s in steps if "qa job story-done" in str(s.get("run", ""))]
+    assert job_step["env"]["QA_AGENT_TOKEN"] == "${{ steps.identity.outputs.token }}"
+    assert "OPENAI_API_KEY" in job_step["env"] and _tracker_settings_before(steps, job_step)
+    job = JOBS["story-done"]
+    ids = [s.id for s in job.steps]
+    assert ids.index("notes") > ids.index("done")
+    notes = job.steps[ids.index("notes")]
+    assert notes.creds == ("llm", "agent")
+    ran = dict(job_runner.plan(job, "pull_request", {"pr_branch": "auto/S-1", "pr_number": "4",
+                                                      "merged": "true"}))
+    assert ran["notes"][3:] == ["--branch", "auto/S-1"], "the branch is an argument, never code"
 
 
 def test_a_manual_merge_run_can_be_a_dry_run_that_writes_nothing():
     """A run by hand with dry_run ticked passes --dry-run to BOTH writing steps;
     a real merge (no inputs) passes nothing."""
+    from core import job_runner
+    from scripts.qa_job import JOBS
     wf = yaml.safe_load((ROOT / ".github/workflows/story_done_on_merge.yml").read_text())
     dispatch = (wf.get("on") or wf.get(True))["workflow_dispatch"]["inputs"]
     assert dispatch["dry_run"]["type"] == "boolean" and dispatch["dry_run"]["default"] is False
-    steps = {s.get("name"): s for s in wf["jobs"]["mark-done"]["steps"]}
-    for name, script in (("Move story to Done", "scripts.close_merged_story"),
-                         ("Propose the notes the story adds", "scripts.propose_context_addition")):
-        step = steps[name]
-        assert step["env"]["DRY_RUN"] == "${{ inputs.dry_run }}"
-        assert 'if [ "$DRY_RUN" = "true" ]; then DRY=(--dry-run); fi' in step["run"]
-        assert script in step["run"] and '"${DRY[@]}"' in step["run"]
+    job = JOBS["story-done"]
+    dry = dict(job_runner.plan(job, "manual", {"branch": "auto/S-1", "dry_run": "true"}))
+    assert dry["done"][-1] == "--dry-run" and dry["notes"][-1] == "--dry-run"
+    assert dry["done"][3:7] == ["--branch", "auto/S-1", "--merged", "true"], \
+        "a run by hand is for a merged branch"
+    real = dict(job_runner.plan(job, "pull_request", {"pr_branch": "auto/S-1", "pr_number": "4",
+                                                      "merged": "true"}))
+    assert "--dry-run" not in real["done"] + real["notes"]
 
 
 def test_edited_test_cases_bring_a_new_proposal_on_a_new_branch(repo):

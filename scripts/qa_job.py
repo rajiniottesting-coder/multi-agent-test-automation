@@ -53,6 +53,7 @@ def _model(first=("LLM_MODEL",), fallback=("LLM_MODEL_FALLBACK", "LLM_MODEL"),
 # Agent 1, Agent 2's exploration, the coverage map, heal and the triage: the
 # lighter model; Agents 0, 2, 3 and the review fix: LLM_MODEL.
 LIGHT = _model(first=("LLM_MODEL_LIGHT", "LLM_MODEL"))
+AGENT2_MODEL = _model(fallback=("LLM_MODEL_FALLBACK", "LLM_MODEL_LIGHT"), fallback_default="")
 
 
 def _project_dir(c: Ctx) -> str:
@@ -143,8 +144,7 @@ AGENT2 = Job("agent2", "Agent 2: code from approved test cases, as a pull reques
           "--record-waiting", "reports/handoff_waiting.json"],
          when=lambda c: SUCCESS(c) and _not_dry(c), allow_failure=True, phase="code"),
     Step("agent2", "Run Agent 2", _agent2, cwd=_project_dir, creds=("llm", "agent"),
-         env=lambda c: {**_model(fallback=("LLM_MODEL_FALLBACK", "LLM_MODEL_LIGHT"),
-                                 fallback_default="")(c),
+         env=lambda c: {**AGENT2_MODEL(c),
                         "EXPLORE_REQUESTS_FILE": "reports/explore_requests.json"},
          say=_agent2_mode, phase="code"),
     # Between the phases the pipeline file restores the browser cache and
@@ -172,9 +172,7 @@ AGENT2 = Job("agent2", "Agent 2: code from approved test cases, as a pull reques
 AGENT3 = Job("agent3", "Agent 3: review a pull request", [
     Step("agent3", "Run Agent 3 (Reviewer)", [PYTHON, "-m", "agents.agent3_reviewer"],
          cwd=_project_dir, creds=("llm", "run"),
-         env=lambda c: {**_model(fallback=("LLM_MODEL_FALLBACK", "LLM_MODEL_LIGHT"),
-                                 fallback_default="")(c),
-                        "PR_NUMBER": c.input("pr_number")}),
+         env=lambda c: {**AGENT2_MODEL(c), "PR_NUMBER": c.input("pr_number")}),
 ])
 
 
@@ -193,7 +191,7 @@ def _review_fix(c: Ctx) -> list:
 
 def _review_fix_env(c: Ctx) -> dict:
     text = c.review()["text"]
-    return {**_model(fallback=("LLM_MODEL_FALLBACK", "LLM_MODEL_LIGHT"), fallback_default="")(c),
+    return {**AGENT2_MODEL(c),
             # the review's or comment's own text: data, never part of a command
             "REVIEW_FIX_TEXT": text}
 
@@ -204,7 +202,81 @@ AGENT2_FIX = Job("agent2-fix", "Agent 2: the fix a pull request's reviewer asked
 ])
 
 
-JOBS = {job.name: job for job in (AGENT1, AGENT2, AGENT3, AGENT2_FIX)}
+# ── Story Done: a merged pull request's story, notes and resumed stories ──
+
+def _dry(c: Ctx) -> list:
+    return ["--dry-run"] if c.input("dry_run") == "true" else []
+
+
+def _merged_branch(c: Ctx) -> str:
+    return c.pr_branch() or c.input("branch")
+
+
+STORY_DONE = Job("story-done", "Story Done: move a merged pull request's story to Done", [
+    Step("done", "Move story to Done",
+         lambda c: [PYTHON, "-m", "scripts.close_merged_story", "--branch", _merged_branch(c),
+                    "--merged", "true" if c.event == "manual" else c.pr_merged(),
+                    *(["--pr", c.pr()] if c.pr() else []), *_dry(c)],
+         cwd=_project_dir, creds=("run",)),
+    Step("notes", "Propose the notes the story adds",
+         lambda c: [PYTHON, "-m", "scripts.propose_context_addition", "--branch",
+                    _merged_branch(c), *_dry(c)],
+         when=lambda c: SUCCESS(c) and c.out("done", "story_code") != "false",
+         cwd=_project_dir, creds=("llm", "agent"), env=AGENT2_MODEL),
+    Step("resume", "Start Agent 2 again on a story whose page was added",
+         lambda c: [PYTHON, "-m", "scripts.resume_explored_story", "--pr", c.pr()],
+         when=lambda c: SUCCESS(c) and c.event == "pull_request",
+         cwd=_project_dir, creds=("run",)),
+])
+
+
+# ── Agent 1: the coverage map for existing test cases ─────────────
+
+def _coverage(c: Ctx) -> list:
+    args = []
+    if c.input("stories"):
+        args += ["--story", c.input("stories")]
+    for flag in ("all", "force", "dry_run"):
+        if c.input(flag) == "true":
+            args.append("--" + flag.replace("_", "-"))
+    if c.input("limit"):
+        args += ["--limit", c.input("limit")]
+    if not c.input("stories") and c.input("all") != "true":
+        return [PYTHON, "-c", "import sys; from core import ci_env; sys.exit(ci_env.annotation("
+                              "'error', \"Name the stories, or tick 'all'.\"))"]
+    return [PYTHON, "-m", "agents.agent1_coverage", *args]
+
+
+COVERAGE = Job("agent1-coverage", "Agent 1: the coverage map for existing test cases", [
+    Step("map", "Map the stories", _coverage, creds=("llm",), env=LIGHT),
+])
+
+
+# ── Defects for a pull request labelled raise-defect ──────────────
+
+RAISE_DEFECTS = Job("raise-defects", "Defects for a pull request labelled raise-defect", [
+    Step("raise", "Raise the defects",
+         lambda c: [PYTHON, "-m", "scripts.raise_pr_defects", "--pr", c.pr()], creds=("run",)),
+])
+
+
+# ── A deployment: tell the tracker, remind the stories' people ───
+
+def _deployed(c: Ctx) -> str:
+    """By hand: the input; a deployment's webhook: its payload's stories."""
+    import json
+    return c.input("stories") or json.dumps(c.payload.get("stories"))
+
+
+DEPLOYMENT = Job("deployment-signal", "Tell the tracker which stories were deployed", [
+    Step("signal", "Record the deployment and remind",
+         lambda c: [PYTHON, "-m", "scripts.deployment_signal", "--stories", _deployed(c)],
+         creds=("agent",)),
+])
+
+
+JOBS = {job.name: job for job in (AGENT1, AGENT2, AGENT3, AGENT2_FIX, STORY_DONE, COVERAGE,
+                                  RAISE_DEFECTS, DEPLOYMENT)}
 
 
 # ── the command ───────────────────────────────────────────────────

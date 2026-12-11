@@ -105,65 +105,24 @@ jobs:
           secrets: ${{ toJSON(secrets) }}
           vars: ${{ toJSON(vars) }}
 
-      - name: Move story to Done
-        id: done
-        working-directory: ${{ env.QA_DIR || '.' }}
+      - name: Story Done (qa job story-done)
+        # Move the story to Done, propose the notes it adds, resume a story
+        # whose page was added - the framework's steps (scripts/qa_job.py).
+        # The merged branch, the pull request and whether it merged are read
+        # from the event (core.ci_env); a run by hand gives the branch.
         env:
-          # A branch name is chosen by whoever pushed it and may hold shell
-          # syntax: it reaches the script as a variable, never pasted into it.
-          BRANCH: ${{ github.event.pull_request.head.ref || inputs.branch }}
-          MERGED: ${{ github.event_name == 'workflow_dispatch' && 'true' || github.event.pull_request.merged }}
-          DRY_RUN: ${{ inputs.dry_run }}
-          # A story branch that is not Agent 2's moves the story only when the
-          # pull request changes one of its scenarios (a person's fix for a
-          # refused story is not its code): its changed files are read.
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          GITHUB_TOKEN: ${{ github.token }}
-          GITHUB_REPO: ${{ github.repository }}
-        run: |
-          DRY=()
-          if [ "$DRY_RUN" = "true" ]; then DRY=(--dry-run); fi
-          PR=()
-          if [ -n "$PR_NUMBER" ]; then PR=(--pr "$PR_NUMBER"); fi
-          python -m scripts.close_merged_story --branch "$BRANCH" --merged "$MERGED" "${PR[@]}" "${DRY[@]}"
-
-      # The merged story's feature is live and tested: propose what it adds to
-      # the app notes (rules, limits, messages, flow, test data) as a reviewed
-      # PR (scripts/propose_context_addition.py, core/context_update.py). No
-      # story key -> nothing; Agent 0 off -> nothing; shadow mode -> printed.
-      # Runs after Done and never undoes it. Not for a person's fix that
-      # changed none of the story's scenarios: its code is not merged yet.
-      - name: Propose the notes the story adds
-        if: ${{ steps.done.outputs.story_code != 'false' }}
-        working-directory: ${{ env.QA_DIR || '.' }}
-        env:
+          QA_JOB_STATUS: ${{ job.status }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           OPENAI_API_BASE: ${{ vars.OPENAI_API_BASE }}
-          LLM_MODEL: ${{ vars.LLM_MODEL || 'claude-opus-4-6' }}
-          # A provider outage (5xx, timeout) falls back once to this model;
-          # the run says so where it posts (core/llm_client.py).
-          LLM_MODEL_FALLBACK: ${{ vars.LLM_MODEL_FALLBACK || vars.LLM_MODEL_LIGHT }}
+          LLM_MODEL: ${{ vars.LLM_MODEL }}
+          LLM_MODEL_LIGHT: ${{ vars.LLM_MODEL_LIGHT }}
+          LLM_MODEL_FALLBACK: ${{ vars.LLM_MODEL_FALLBACK }}
           LLM_PRICE_INPUT_PER_1M: ${{ vars.LLM_PRICE_INPUT_PER_1M }}
           LLM_PRICE_OUTPUT_PER_1M: ${{ vars.LLM_PRICE_OUTPUT_PER_1M }}
-          GITHUB_TOKEN: ${{ steps.identity.outputs.token }}
+          # The run's own token and repository move the story and resume
+          # Agent 2; the agents' identity proposes the notes.
+          QA_RUN_TOKEN: ${{ github.token }}
+          QA_RUN_REPO: ${{ github.repository }}
+          QA_AGENT_TOKEN: ${{ steps.identity.outputs.token }}
           GITHUB_REPO: ${{ vars.GH_REPO || github.repository }}
-          BRANCH: ${{ github.event.pull_request.head.ref || inputs.branch }}
-          DRY_RUN: ${{ inputs.dry_run }}
-        run: |
-          DRY=()
-          if [ "$DRY_RUN" = "true" ]; then DRY=(--dry-run); fi
-          python -m scripts.propose_context_addition --branch "$BRANCH" "${DRY[@]}"
-
-      # PW1: a merged exploration pull request added the page a refused story
-      # needs - start Agent 2 on that story again (scripts/
-      # resume_explored_story.py). Any other merged pull request: nothing.
-      - name: Start Agent 2 again on a story whose page was added
-        if: github.event_name == 'pull_request'
-        working-directory: ${{ env.QA_DIR || '.' }}
-        env:
-          # The built-in token: `actions: write` above lets it start a
-          # workflow (workflow_dispatch runs even when this token starts it).
-          GITHUB_TOKEN: ${{ github.token }}
-          GITHUB_REPO: ${{ github.repository }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: python -m scripts.resume_explored_story --pr "$PR_NUMBER"
+        run: python -m scripts.qa job story-done

@@ -88,6 +88,21 @@ class Ctx:
                     "comment_id": self.input("comment_id"), "text": self.input("text")}
         return ci_env.review_request()
 
+    def pr(self) -> str:
+        """The pull request the run is for (core.ci_env.pull_request_number);
+        planned: the input pr_number."""
+        if self.planning:
+            return self.input("pr_number")
+        number = ci_env.pull_request_number()
+        return str(number) if number else ""
+
+    def pr_branch(self) -> str:
+        """Its source branch; planned: the input pr_branch."""
+        return self.input("pr_branch") if self.planning else ci_env.pr_head_branch()
+
+    def pr_merged(self) -> str:
+        return self.input("merged") if self.planning else ci_env.pr_merged()
+
     def exists(self, path: str) -> bool:
         """A file a step left (relative to the checkout)."""
         if self.files is not None:
