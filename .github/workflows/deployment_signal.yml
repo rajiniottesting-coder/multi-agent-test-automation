@@ -88,12 +88,12 @@ jobs:
           secrets: ${{ toJSON(secrets) }}
           vars: ${{ toJSON(vars) }}
 
-      - name: Record the deployment and remind
+      - name: Record the deployment and remind (qa job deployment-signal)
+        # The stories: the run's input, else the deployment's payload
+        # (core.ci_env.payload) - data, never spliced into a command.
         env:
-          GITHUB_TOKEN: ${{ steps.identity.outputs.token }}
+          QA_JOB_STATUS: ${{ job.status }}
+          QA_AGENT_TOKEN: ${{ steps.identity.outputs.token }}
           REPO_HOST_TOKEN_PER_RUN: ${{ steps.identity.outputs.kind == 'app' }}
           GITHUB_REPO: ${{ vars.GH_REPO || github.repository }}
-          # Through the environment, never pasted into the script: the
-          # payload is the caller's text.
-          STORIES: ${{ github.event.inputs.stories || toJSON(github.event.client_payload.stories) }}
-        run: python -m scripts.deployment_signal --stories "$STORIES"
+        run: python -m scripts.qa job deployment-signal

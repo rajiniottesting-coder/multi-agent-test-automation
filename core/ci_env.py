@@ -15,6 +15,7 @@ own variables: the build fails when something does
     event_name()          what started the run, the same word on every system
     inputs(), payload()   a run's inputs (by hand) and payload (a tracker rule's)
     review_request()      a review asking for changes, or a /fix comment
+    pr_merged()           whether the closed pull request was merged
     set_outputs({name: value})   a step's outputs for later steps
     export_env({name: value})    environment variables for later steps
     add_summary(markdown)        the job summary
@@ -253,6 +254,18 @@ def payload() -> dict:
         except ValueError:
             data = {}
     return data if isinstance(data, dict) else {}
+
+
+def pr_merged() -> str:
+    """"true" / "false": whether the pull request whose closing started the
+    run was merged; "" when the run is for none. GitHub: the event's
+    pull_request.merged; elsewhere QA_IN_MERGED."""
+    if system() == "github":
+        pr = event().get("pull_request")
+        if isinstance(pr, dict) and "merged" in pr:
+            return "true" if pr.get("merged") else "false"
+        return ""
+    return (os.environ.get("QA_IN_MERGED") or "").strip().lower()
 
 
 def review_request() -> dict:
