@@ -74,6 +74,20 @@ class Ctx:
     def out(self, step_id: str, name: str) -> str:
         return str(((self.steps.get(step_id) or {}).get("outputs") or {}).get(name, ""))
 
+    @property
+    def planning(self) -> bool:
+        """plan(): nothing is read from the run or the disk."""
+        return self.files is not None
+
+    def review(self) -> dict:
+        """The review or /fix comment that started the run
+        (core.ci_env.review_request); planned: from the inputs (pr_number,
+        review_id, comment_id, text)."""
+        if self.planning:
+            return {"pr": self.input("pr_number"), "review_id": self.input("review_id"),
+                    "comment_id": self.input("comment_id"), "text": self.input("text")}
+        return ci_env.review_request()
+
     def exists(self, path: str) -> bool:
         """A file a step left (relative to the checkout)."""
         if self.files is not None:

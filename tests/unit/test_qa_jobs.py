@@ -263,3 +263,21 @@ def test_agent2_runs_what_its_workflow_ran(event, inputs, assume, files, steps):
         "the application's logins reach the exploration only"
     c = jr.Ctx(event, inputs, files={EXPLORE: True})
     assert job.exports["explore"](c) == "true"
+
+
+def test_agent3_and_the_review_fix_run_what_their_workflows_ran():
+    """Agent 3: one step, the run's own token (it reviews as the workflow),
+    PR_NUMBER from a run by hand, Agent 2's fallback routing. The review fix:
+    the agents' identity; --review-id before --comment-id; --dry-run."""
+    from scripts.qa_job import JOBS
+    (review,) = JOBS["agent3"].steps
+    assert review.creds == ("llm", "run")
+    assert jr.plan(JOBS["agent3"], "pull_request") == [
+        ("agent3", [PYTHON, "-m", "agents.agent3_reviewer"])]
+    env = review.env(jr.Ctx("manual", {"pr_number": "9"}, base_env={}))
+    assert env == {"LLM_MODEL": "claude-opus-4-6", "LLM_MODEL_FALLBACK": "", "PR_NUMBER": "9"}
+    (fix,) = JOBS["agent2-fix"].steps
+    assert fix.creds == ("llm", "agent")
+    both = jr.plan(JOBS["agent2-fix"], "manual", {"pr_number": "3", "review_id": "1",
+                                                  "comment_id": "2", "dry_run": "true"})
+    assert both[0][1][3:] == ["--pr", "3", "--review-id", "1", "--dry-run"]

@@ -492,11 +492,39 @@ def test_the_workflow_admits_only_people_with_write_access_and_never_a_bot():
     assert checkout["with"]["ref"] == "main"
 
 
-def test_the_reviewers_text_never_reaches_the_shell_as_code():
+def test_the_reviewers_text_never_reaches_the_shell_as_code(tmp_path, monkeypatch):
+    """The workflow runs `qa job agent2-fix`, which reads the review or /fix
+    comment from the event (core.ci_env.review_request) and hands its text
+    to the agent as a variable - no shell, no expression in the command."""
+    import json
+    from core import ci_env, job_runner
+    from scripts.qa_job import JOBS
     wf = yaml.safe_load((ROOT / ".github/workflows/agent2_review_fix.yml").read_text(encoding="utf-8"))
-    step = next(s for s in wf["jobs"]["fix"]["steps"] if "agent2_review_fix" in (s.get("run") or ""))
+    step = next(s for s in wf["jobs"]["fix"]["steps"] if "qa job agent2-fix" in (s.get("run") or ""))
     assert "${{" not in step["run"]
-    assert "github.event.review.body" in step["env"]["REVIEW_FIX_TEXT"]
+    assert "REVIEW_FIX_TEXT" not in str(step.get("env")), "the text is not in the workflow"
+    evil = "$(rm -rf ~); `id`; ${{ secrets.X }}"
+    event = tmp_path / "event.json"
+    event.write_text(json.dumps({"pull_request": {"number": 12},
+                                 "review": {"id": 34, "body": evil}}))
+    for k in ("GITLAB_CI", "TF_BUILD", "JENKINS_URL"):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    monkeypatch.setenv("GITHUB_EVENT_PATH", str(event))
+    assert ci_env.review_request() == {"pr": "12", "review_id": "34", "comment_id": "",
+                                       "text": evil}
+    fix = JOBS["agent2-fix"].steps[0]
+    c = job_runner.Ctx("review", {})
+    assert job_runner.argv_of(fix, c)[3:] == ["--pr", "12", "--review-id", "34"]
+    assert fix.env(c)["REVIEW_FIX_TEXT"] == evil
+    comment = tmp_path / "comment.json"
+    comment.write_text(json.dumps({"issue": {"number": 7, "pull_request": {}},
+                                   "comment": {"id": 56, "body": "/fix please"}}))
+    monkeypatch.setenv("GITHUB_EVENT_PATH", str(comment))
+    assert job_runner.argv_of(fix, c)[3:] == ["--pr", "7", "--comment-id", "56"]
+    monkeypatch.setenv("GITHUB_EVENT_PATH", str(tmp_path / "none.json"))
+    planned = job_runner.argv_of(fix, c)
+    assert planned[1] == "-c" and "Give a review id" in planned[2], "neither: refused"
 
 
 def test_only_a_job_that_runs_waits_its_turn():
