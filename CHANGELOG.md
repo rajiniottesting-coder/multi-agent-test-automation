@@ -12,6 +12,13 @@ project must do, or "Nothing to change".
 
 ## [Unreleased]
 
+## [1.0.0-rc.3] - 2026-12-11
+
+Tool neutrality, the client pipeline and the container image for any project:
+a project in its own repository runs the framework's whole pipeline, brings
+its own tracker or repository-host adapter by config, and the image carries
+every browser and names no application.
+
 ### Added
 - The container image installs every browser `test_run.browsers` accepts
   (chromium, firefox, webkit; `--build-arg BROWSERS=chromium` for a narrower
