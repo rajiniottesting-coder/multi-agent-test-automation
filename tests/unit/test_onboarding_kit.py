@@ -736,7 +736,9 @@ def test_every_synced_job_finds_the_framework_before_it_uses_it():
                 read_later = s.get("id") and f"steps.{s['id']}." in (REPO / f).read_text()
                 if installs and read_later:
                     assert "QA_IN_IMAGE" not in str(s.get("if")), (name, job_name, s.get("name"))
-                    assert 'if [ "${QA_IN_IMAGE:-}" = "true" ]; then' in str(s.get("run")).splitlines()[2], (
+                    commands = [ln.strip() for ln in str(s.get("run")).splitlines()
+                                if ln.strip() and not ln.strip().startswith("#")]
+                    assert commands[0].startswith('if [ "${QA_IN_IMAGE:-}" = "true" ]; then'), (
                         name, job_name, s.get("name"))
                 else:
                     assert not installs or "env.QA_IN_IMAGE != 'true'" in str(s.get("if")), (
@@ -766,6 +768,34 @@ def test_a_framework_without_the_pipeline_is_refused_not_skipped(tmp_path, capsy
     with pytest.raises(FileNotFoundError, match="agent4_runner.yml"):
         cs.sync(client, framework, "9.9.9")
     assert cs.sync(client, framework, "9.9.9", pipeline=False)          # runtime files only
+
+
+def test_every_tool_a_synced_workflow_calls_is_in_the_image():
+    """A client's jobs run in the framework's image in image mode, which has
+    only what the Dockerfile installs on a slim Python base: a command-line
+    tool a synced workflow or action calls (beyond the shell's own) must be
+    installed there (Agent 3 on #720: gh and unzip were not)."""
+    import yaml
+    from scripts import client_sync as cs
+    dockerfile = (REPO / "Dockerfile").read_text(encoding="utf-8")
+    apt = re.search(r"apt-get install -y --no-install-recommends ([^\\\n]+)", dockerfile).group(1).split()
+    in_image = set(apt) | {"gh"} if "dpkg -i /tmp/deps/gh.deb" in dockerfile else set(apt)
+    watched = {"gh", "unzip", "zip", "jq", "yq", "curl", "wget", "node", "npm", "npx", "sudo",
+               "apt-get", "docker", "xvfb-run", "git"}
+    used = set()
+    for f in cs.pipeline_files():
+        doc = yaml.safe_load((REPO / f).read_text())
+        jobs = doc.get("jobs") or {"action": (doc.get("runs") or {})}
+        for job in jobs.values():
+            for step in job.get("steps") or []:
+                for line in str(step.get("run", "")).splitlines():
+                    if line.strip().startswith("#"):
+                        continue
+                    used |= {t for t in watched
+                             if re.search(rf"(^|[\s|;&(`$]){re.escape(t)}(\s|$)", line.strip())}
+    used.discard("docker")              # only named in an error message's advice
+    assert used <= in_image, sorted(used - in_image)
+    assert {"gh", "unzip", "git"} <= used           # what the pipeline calls today
 
 
 def test_every_flow_a_synced_workflow_runs_is_a_qa_command():
