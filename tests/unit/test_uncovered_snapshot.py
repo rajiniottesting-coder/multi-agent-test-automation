@@ -131,6 +131,8 @@ def _jobs():
 def test_the_nightly_check_runs_compare_and_keeps_its_report():
     """Nightly the report comes from Inventory Health (X10), which keeps it;
     a drift run by hand crawls itself and keeps its own."""
+    from core import job_runner as jr
+    from scripts.qa_job import JOBS
     steps = _jobs()["drift"]["steps"]
     run = "\n".join(s.get("run", "") for s in steps)
     assert "check_inventory_staleness --compare --json reports/drift.json" in run
@@ -144,8 +146,8 @@ def test_the_nightly_check_runs_compare_and_keeps_its_report():
             if "upload-artifact" in s.get("uses", "")
             and s["with"]["name"] == "inventory-drift-report"]
     assert len(kept) == 1 and kept[0]["with"]["path"] == "reports/drift.json"
-    verify = next(s for s in health["jobs"]["verify"]["steps"] if s.get("id") == "verify")
-    assert "check_inventory_staleness --compare" in verify["run"]
+    verify = dict(jr.plan(JOBS["inventory-health"], "schedule"))["verify"]
+    assert verify[2:4] == ["scripts.check_inventory_staleness", "--compare"]
 
 
 def test_the_scan_fetches_it_without_ever_failing_on_it():

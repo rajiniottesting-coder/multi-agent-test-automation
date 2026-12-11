@@ -103,6 +103,18 @@ class Ctx:
     def pr_merged(self) -> str:
         return self.input("merged") if self.planning else ci_env.pr_merged()
 
+    def read_json(self, path: str):
+        """A JSON file a step left, or None (missing, unreadable); planned:
+        the content given in `files`."""
+        if self.planning:
+            got = self.files.get(path)
+            return got if isinstance(got, (dict, list)) else None
+        try:
+            import json as _json
+            return _json.loads(Path(path).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+
     def exists(self, path: str) -> bool:
         """A file a step left (relative to the checkout)."""
         if self.files is not None:
@@ -153,6 +165,11 @@ class Step:
     # on the summary page, say): returns the exit code; `run` is then unused.
     do: Optional[Callable[[Ctx], int]] = None
     dirs: tuple = ()               # folders made (in its working directory) before it runs
+    remove: tuple = ()             # files removed before it runs
+    log: Optional[str] = None      # its output (with errors) also written to this file
+    # The step's exit code is its output `code` and the step succeeds whatever
+    # it is (a later step decides on it) - GitHub's `set +e ... code=$?`.
+    record_code: bool = False
 
 
 @dataclass
@@ -299,14 +316,22 @@ def _read_dotenv(path: Path) -> dict:
     return values
 
 
-def _tee(argv: list, env: dict, cwd) -> tuple:
-    """Run argv, printing its output as it comes; (exit code, the output)."""
+def _tee(argv: list, env: dict, cwd, log: Optional[Path] = None) -> tuple:
+    """Run argv, printing its output as it comes (and writing it to `log`);
+    (exit code, the output)."""
     lines = []
-    with subprocess.Popen(argv, env=env, cwd=cwd, stdout=subprocess.PIPE,
-                          stderr=subprocess.STDOUT, text=True, bufsize=1) as proc:
-        for line in proc.stdout:
-            print(line, end="", flush=True)
-            lines.append(line)
+    out = open(log, "w", encoding="utf-8") if log else None
+    try:
+        with subprocess.Popen(argv, env=env, cwd=cwd, stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT, text=True, bufsize=1) as proc:
+            for line in proc.stdout:
+                print(line, end="", flush=True)
+                lines.append(line)
+                if out:
+                    out.write(line)
+    finally:
+        if out:
+            out.close()
     return proc.returncode, "".join(lines)
 
 
@@ -347,8 +372,9 @@ def run(job: Job, phase: Optional[str] = None, base_env: Optional[dict] = None) 
             continue
         argv = None if step.do else argv_of(step, c)
         print(ci_env.group_start(step.name), flush=True)
-        if step.say:
-            print(step.say(c), flush=True)
+        note = step.say(c) if step.say else ""
+        if note:
+            print(note, flush=True)
         outcome, outputs, exported = "success", {}, {}
         if step.do:
             try:
@@ -365,20 +391,26 @@ def run(job: Job, phase: Optional[str] = None, base_env: Optional[dict] = None) 
             cwd = (step.cwd(c) if step.cwd else None) or None
             for folder in step.dirs:
                 Path(cwd or ".", folder).mkdir(parents=True, exist_ok=True)
+            for name in step.remove:
+                Path(cwd or ".", name).unlink(missing_ok=True)
             try:
-                if step.summary:
-                    code, text = _tee(real, env, cwd)
+                if step.summary or step.log:
+                    code, text = _tee(real, env, cwd,
+                                      Path(cwd or ".", step.log) if step.log else None)
                     if callable(step.summary):
                         text = (f"## {step.summary(c)}\n\n```\n{text}"
                                 f"{'' if text.endswith(chr(10)) or not text else chr(10)}```")
-                    ci_env.add_summary(text)
+                    if step.summary:
+                        ci_env.add_summary(text)
                 else:
                     code = subprocess.run(real, env=env, cwd=cwd).returncode
             except OSError as e:
                 print(f"could not start: {e}", flush=True)
                 code = 127
-            outcome = "success" if code == 0 else "failure"
+            outcome = "success" if code == 0 or step.record_code else "failure"
             outputs, exported = _read_dotenv(out_file), _read_dotenv(env_file)
+            if step.record_code:
+                outputs["code"] = str(code)
         print(ci_env.group_end(), flush=True)
         c.steps[step.id] = {"outcome": outcome, "outputs": outputs}
         c.env.update(exported)

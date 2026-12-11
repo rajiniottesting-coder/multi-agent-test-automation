@@ -130,103 +130,22 @@ jobs:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ hashFiles('requirements.lock', '.qa-framework/requirements.lock') }}
 
-      - if: env.QA_IN_IMAGE != 'true'
-        name: Install Playwright browsers
-        # OS-level apt packages are not cached and need reinstalling each run.
-        run: bash "$QA_FRAMEWORK_ROOT/scripts/install_browser.sh" chromium
-
       - name: The application's login secrets (APP_USER_*, APP_PASSWORD*)
         uses: ./.github/actions/app-secrets
         with:
           secrets: ${{ toJSON(secrets) }}
 
-      - name: Verify inventory selectors
-        id: verify
-        # Never fails the step itself: the exit code is captured and read in
-        # the next step, so a login failure and real drift can be reported
-        # differently. `tee` keeps the human-readable output in the log.
-        # --fail-on-breakage: 1 when something would break a test (a new
-        # element alone does not); 2 when the login failed (no report); 4
-        # when nothing read would break a test but some page was not read
-        # just now (a timeout, refusal or server error - not drift).
-        # --compare adds the elements no selector covers, for Agent 0.
-        continue-on-error: true
+      - name: Verify the inventory (qa job inventory-health --phase check)
+        # The browser (unless the image has it), the check, the probe and the
+        # second reading when the application is up, and the report kept only
+        # when it was - the framework's steps (scripts/qa_job.py).
+        id: check
         env:
-          PAGE_KEY: ${{ github.event.inputs.page }}
-          CI: 'true'
-        run: |
-          mkdir -p reports
-          set +e
-          # No --login-url: the check finds the login page in the inventory
-          # itself. Passing it here would duplicate a fact that is already
-          # curated, and a workflow that repeats inventory data is a workflow
-          # that drifts from it.
-          PAGE=()
-          if [ -n "$PAGE_KEY" ]; then PAGE=(--page "$PAGE_KEY"); fi
-          python -m scripts.check_inventory_staleness --compare --fail-on-breakage \
-            --json reports/drift.json "${PAGE[@]}" \
-            2>&1 | tee reports/inventory-health.txt
-          echo "code=${PIPESTATUS[0]}" >> "$GITHUB_OUTPUT"
-
-      - name: Check the application is up
-        # Only when the verifier did not pass: is the APPLICATION up, or was it
-        # serving pages without their content? (core/app_probe.py - a browser,
-        # no model, no token spent.) 31 Oct 2026: the login page loaded with
-        # none of its elements and the summary blamed the credentials. The
-        # pages and elements checked come from app_under_test.health_check;
-        # nothing here names an application. Waits up to
-        # app_health.wait_minutes for it to come back. Never fails the job.
-        id: probe
-        if: always() && steps.verify.outputs.code != '0'
-        continue-on-error: true
-        env:
-          CI: 'true'
-        run: python -m scripts.app_probe --report reports/app_probe.json
-
-      - name: Verify once more when the application is up
-        # X9 (12 Nov 2026): a login form slow to render read as a failed
-        # login and the night went red; the re-run was green. The probe above
-        # has just found the application up (and warmed it), so one more
-        # reading tells a slow moment from drift or a credential problem. Not
-        # when the application is down - the report raises that as an alert.
-        id: retry
-        if: always() && steps.verify.outputs.code != '0'
-        continue-on-error: true
-        env:
-          PAGE_KEY: ${{ github.event.inputs.page }}
-          CI: 'true'
-        run: |
-          set +e
-          if ! python -c "import json, sys; d = json.load(open('reports/app_probe.json')); sys.exit(0 if d.get('available') is True else 1)" 2>/dev/null; then
-            echo "The application is not known to be up: no second reading."
-            exit 0
-          fi
-          # The second reading replaces the first: a report left from the
-          # first would otherwise be handed on if this one cannot sign in.
-          rm -f reports/drift.json
-          PAGE=()
-          if [ -n "$PAGE_KEY" ]; then PAGE=(--page "$PAGE_KEY"); fi
-          python -m scripts.check_inventory_staleness --compare --fail-on-breakage \
-            --json reports/drift.json "${PAGE[@]}" \
-            2>&1 | tee reports/inventory-health-retry.txt
-          echo "code=${PIPESTATUS[0]}" >> "$GITHUB_OUTPUT"
-
-      - name: Keep the report only when the application was up
-        # A reading taken while the application was not up says nothing about
-        # the inventory: its uncovered elements would be the outage page's.
-        if: always()
-        run: |
-          if [ -f reports/drift.json ] && python -c "import json, sys; d = json.load(open('reports/app_probe.json')); sys.exit(0 if d.get('available') is False else 1)" 2>/dev/null; then
-            rm -f reports/drift.json
-            echo "The application was not up: the report is not kept or handed on."
-          fi
+          QA_JOB_STATUS: ${{ job.status }}
+        run: python -m scripts.qa job inventory-health --phase check
 
       - name: Keep the drift report for Agent 0
-        # Agent 0's weekday scan reads the newest one for its uncovered-element
-        # hint, and the drift analysis below reads this one. Short retention:
-        # Agent 0 refuses a report older than 48h anyway. A one-page run is not
-        # kept - it does not describe the inventory.
-        if: always() && !github.event.inputs.page
+        if: always() && steps.check.outputs.whole == 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         with:
           name: inventory-drift-report
@@ -234,51 +153,26 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
-      - name: Hand the report to Agent 0
-        # Agent 0's drift analysis and the inventory update read THIS report -
-        # no second crawl (X10). Only a whole-inventory report, and only when
-        # Agent 0 is on (agents.agent0_impact.enabled). A refused hand-over
-        # fails the run: it is the only notice that the analysis did not start.
-        if: always() && !github.event.inputs.page
+      - name: Hand the report to Agent 0 (qa job inventory-health --phase handoff)
+        if: ${{ !cancelled() && steps.check.outcome != 'skipped' }}
         env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          if [ ! -f reports/drift.json ]; then
-            echo "No report to hand over (login failed, or the application was not up)."
-            exit 0
-          fi
-          enabled=$(python -c "from core.impact_settings import impact_settings; print(str(impact_settings()['enabled']).lower())")
-          if [ "$enabled" != "true" ]; then
-            echo "Agent 0 is off (agents.agent0_impact.enabled): the report is kept, not analysed."
-            exit 0
-          fi
-          gh workflow run agent0_impact.yml --repo "${{ github.repository }}" --ref main \
-            -f mode=drift -f drift_report_run="${{ github.run_id }}"
-          echo "Agent 0's drift analysis started on this run's report."
+          QA_JOB_STATUS: ${{ job.status }}
+          QA_RUN_TOKEN: ${{ github.token }}
+          QA_RUN_REPO: ${{ github.repository }}
+        run: python -m scripts.qa job inventory-health --phase handoff
 
       - name: The tracker's settings (the ones its adapter declares)
-        # Every later step of the job has them; none here runs a pull request's code.
         if: ${{ !cancelled() }}
         uses: ./.github/actions/tracker-settings
         with:
           secrets: ${{ toJSON(secrets) }}
           vars: ${{ toJSON(vars) }}
 
-      - name: Report
-        # always() so a crashed verify step still produces a summary rather
-        # than a bare red X with nothing to read. The headline is decided by
-        # scripts/inventory_health_report.py: healthy, drift, a failed login
-        # on an application that is up, or an application that is not up.
-        if: always()
-        # The application not up opens a pipeline health alert instead of a
-        # red run (--alert); the tracker's credentials are for that alone.
+      - name: Report (qa job inventory-health --phase report)
+        if: ${{ !cancelled() && steps.check.outcome != 'skipped' }}
         env:
-          CODE: ${{ steps.verify.outputs.code }}
-          RETRY_CODE: ${{ steps.retry.outputs.code }}
-        run: >-
-          python -m scripts.inventory_health_report --code "$CODE" --retry-code "$RETRY_CODE"
-          --output reports/inventory-health.txt --app-probe reports/app_probe.json --alert
-          --run-url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          QA_JOB_STATUS: ${{ job.status }}
+        run: python -m scripts.qa job inventory-health --phase report
 
       - name: Upload report
         if: always()

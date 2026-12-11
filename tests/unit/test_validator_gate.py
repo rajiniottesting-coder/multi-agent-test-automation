@@ -249,6 +249,8 @@ def test_inventory_health_workflow_is_wired():
     """The nightly DOM check is the only thing that proves a selector RESOLVES.
     If it stops being scheduled, that class of failure goes back to surfacing
     mid-story."""
+    from core import job_runner as jr
+    from scripts.qa_job import JOBS
     wf_path = _repo_root() / ".github" / "workflows" / "inventory_health.yml"
     assert wf_path.is_file(), "the nightly inventory check is missing"
     wf = yaml.safe_load(wf_path.read_text(encoding="utf-8"))
@@ -256,24 +258,25 @@ def test_inventory_health_workflow_is_wired():
     assert "schedule" in triggers, "inventory health must run on a schedule"
     assert "workflow_dispatch" in triggers, "it must also be runnable on demand"
     steps = wf["jobs"]["verify"]["steps"]
+    assert any("qa job inventory-health --phase check" in str(s.get("run", "")) for s in steps)
     # X10: the one nightly crawl is check_inventory_staleness (verify_locators
     # stays the person's visual tool).
-    assert any("check_inventory_staleness" in str(s.get("run", "")) for s in steps), \
+    assert any(argv and "scripts.check_inventory_staleness" in argv
+               for _, argv in jr.plan(JOBS["inventory-health"], "schedule")), \
         "it must actually call the inventory check"
 
 
 def test_inventory_health_does_not_hardcode_the_login_path():
-    """The login page is recorded in the inventory, so the workflow must not
-    repeat it. A workflow that duplicates inventory data is one that drifts
+    """The login page is recorded in the inventory, so the job must not
+    repeat it. A pipeline that duplicates inventory data is one that drifts
     from it - and the flag only existed to paper over a wrong default."""
-    wf_path = _repo_root() / ".github" / "workflows" / "inventory_health.yml"
-    verify = [s for s in yaml.safe_load(wf_path.read_text(encoding="utf-8"))
-              ["jobs"]["verify"]["steps"] if s.get("id") == "verify"][0]
-    run = str(verify.get("run", ""))
-    # strip comment lines before asserting - the comment explains the absence
-    code = "\n".join(l for l in run.splitlines() if not l.strip().startswith("#"))
-    assert "--login-url" not in code, \
-        "the login path should come from the inventory, not this workflow"
+    from core import job_runner as jr
+    from scripts.qa_job import JOBS
+    for _, argv in jr.plan(JOBS["inventory-health"], "schedule",
+                           assume={"verify": {"outputs": {"code": "1"}}},
+                           files={"reports/app_probe.json": {"available": True}}):
+        assert "--login-url" not in (argv or []), \
+            "the login path should come from the inventory, not the pipeline"
 
 
 def test_inventory_health_lists_no_pages():

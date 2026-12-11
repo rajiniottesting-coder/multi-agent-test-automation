@@ -310,3 +310,16 @@ def test_the_inventory_draft_and_setup_jobs():
         == ["browser", "crawl", "show"], "the draft is shown whatever the crawl did"
     assert {s.id: s.creds for s in job.steps} == {"browser": (), "crawl": ("app",), "show": ()}
     assert JOBS["setup"].steps[0].creds == ("run",)
+
+
+def test_a_step_can_log_record_its_code_and_remove_a_file_first(ci, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "old.json").write_text("{}")
+    job = _job(Step("check", "C", _py("print('read'); import os; "
+                                      "print(os.path.exists('old.json')); raise SystemExit(4)"),
+                    log="out/check.txt", dirs=("out",), remove=("old.json",), record_code=True),
+               Step("next", "N", _py("pass"), when=lambda c: c.out("check", "code") == "4"),
+               exports={"seen": lambda c: c.outcome("next")})
+    assert jr.run(job) == 0, "a recorded code is the step's output, not its failure"
+    assert (tmp_path / "out" / "check.txt").read_text() == "read\nFalse\n"
+    assert "seen=success" in ci.read_text()
