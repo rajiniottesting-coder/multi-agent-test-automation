@@ -2361,10 +2361,16 @@ reads. `--stage` names the step; otherwise the story's labels choose it.
   arguments and exit code. The **container image** (`Dockerfile`, built and
   checked by *Container image*, `container.yml`, and pushed to
   `ghcr.io/<owner>/qa-agents-framework:<version>` for each release tag)
-  holds the framework, the locked dependencies and every browser a
-  project's `test_run.browsers` may list (chromium, firefox, webkit; a
-  narrower image: `--build-arg BROWSERS=chromium`); a project is mounted at
-  `/project`. A project on another tracker or repository host adds its own
+  holds the framework, the locked dependencies, git, Java and the Allure
+  command line, and every browser a project's `test_run.browsers` may list
+  (chromium, firefox, webkit; a narrower image:
+  `--build-arg BROWSERS=chromium`); a project is mounted at `/project`. Each
+  release also carries it as one file (`qa-agents-framework-<version>-image.tar.gz`,
+  `docker load -i`), so a project keeps it in its own registry and needs
+  nothing of this repository; `sync --new` starts a project from it, and a
+  client repository's variable `QA_IMAGE` runs every job of its pipeline in
+  it (image mode: nothing checked out, `QA_FRAMEWORK_REPO` not needed;
+  templates/client/README.md). A project on another tracker or repository host adds its own
   adapter module and names it in its config.yaml (`tracker.adapter_module`,
   `repo_host.adapter_module`): the image imports it from `/project`, so the
   image itself never changes ([REUSE_FOR_NEW_PROJECT.md](./REUSE_FOR_NEW_PROJECT.md),

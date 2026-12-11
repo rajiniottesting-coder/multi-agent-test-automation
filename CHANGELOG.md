@@ -12,6 +12,31 @@ project must do, or "Nothing to change".
 
 ## [Unreleased]
 
+### Added
+
+- Image mode: a project runs the framework from its container image with
+  nothing of the framework's repository. The repository variable `QA_IMAGE`
+  makes every job of the synced pipeline run in the image (the job's
+  `container`; empty, a job runs on the runner as before);
+  `.github/actions/qa-framework` then takes the image's framework, checks
+  nothing out and refuses an image of another version than
+  `.framework-version` names, and the setup-python, dependency and browser
+  steps are skipped (the image has them). `QA_FRAMEWORK_REPO` is then not
+  needed - the Setup check says so.
+- `sync --new` starts a project from the image alone: the client template,
+  the runtime files, the pipeline and `.framework-version`, in an empty
+  folder (`docker run --rm -v "<folder>:/project" <image> sync --new`).
+- Each release carries the image as one file,
+  `qa-agents-framework-<version>-image.tar.gz` with its `.sha256`
+  (`docker load -i`), for a project to push to its own registry; the CI
+  templates name the project's registry, not this repository's.
+
+### Upgrade notes
+
+- A client repository re-syncs (`client_sync`): every synced workflow job has
+  the `container` and `defaults` lines of image mode. Without `QA_IMAGE` the
+  jobs run as before.
+
 ### Fixed
 
 - A line comment a review fix did not take (its author had no write access)

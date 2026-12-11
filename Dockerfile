@@ -33,6 +33,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PLAYWRIGHT_BROWSERS_PATH=/ms-playwright \
     PYTHONPATH=/opt/qa-framework \
     QA_PROJECT_ROOT=/project \
+    QA_FRAMEWORK_IMAGE=/opt/qa-framework \
     QA_ALLURE_HOME=/opt/allure
 
 # git: the agents read a project's history; the browser and its OS packages:

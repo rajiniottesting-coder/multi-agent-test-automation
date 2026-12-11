@@ -147,6 +147,15 @@ jobs:
     # libvpx9, libx264-164), so WebKit could not start. Move with Playwright:
     # raise both together (KNOWN_LIMITATIONS L70).
     runs-on: ubuntu-24.04
+    # The framework's container image, when the project runs from it (the
+    # variable QA_IMAGE, e.g. <registry>/qa-agents-framework:<version>): every
+    # step runs inside it and .github/actions/qa-framework finds the framework
+    # there. Unset (empty), the job runs on the runner as before. bash -e is
+    # the runner's own default shell; a container's would be sh.
+    container: ${{ vars.QA_IMAGE }}
+    defaults:
+      run:
+        shell: bash -e {0}
     # 15 for the run itself + up to 15 waiting for earlier pull requests'
     # browser runs (the wait-for-turn step below) + up to 10 for retrying
     # failed tests once (at most MAX_RETRIED_TESTS of them, F-19).
@@ -286,13 +295,15 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: python3 -m scripts.agent4_steps pr-changes --pr "$PR_NUMBER"
 
-      - name: Set up Python 3.13
+      - if: env.QA_IN_IMAGE != 'true'
+        name: Set up Python 3.13
         uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5
         with:
           python-version: "3.13"
           cache: "pip"
 
-      - name: Install Python dependencies
+      - if: env.QA_IN_IMAGE != 'true'
+        name: Install Python dependencies
         run: |
           python -m pip install --upgrade pip
           # The locked dependencies (requirements.lock, hashes checked) - with what the unit gate below needs
@@ -368,7 +379,7 @@ jobs:
         # Over-running costs three minutes. Under-running ships an untested
         # change behind a green tick. Same reasoning as the fallbacks inside
         # the detector itself.
-        if: (github.event_name != 'push' || steps.changes.outputs.inventory != 'false') && steps.pr_changes.outputs.e2e != 'false'
+        if: ${{ ((github.event_name != 'push' || steps.changes.outputs.inventory != 'false') && steps.pr_changes.outputs.e2e != 'false') && env.QA_IN_IMAGE != 'true' }}
         id: playwright-cache
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830  # v4
         with:
@@ -381,7 +392,7 @@ jobs:
         # OS-level apt packages are NOT cached and need to be reinstalled fresh.
         # Skipped on push — saves ~2-3 min on every framework commit.
         id: browser
-        if: (github.event_name != 'push' || steps.changes.outputs.inventory != 'false') && steps.pr_changes.outputs.e2e != 'false'
+        if: ${{ ((github.event_name != 'push' || steps.changes.outputs.inventory != 'false') && steps.pr_changes.outputs.e2e != 'false') && env.QA_IN_IMAGE != 'true' }}
         # Every browser test_run.browsers lists (chromium unless set).
         run: bash "$QA_FRAMEWORK_ROOT/scripts/install_browser.sh" ${{ steps.test_run.outputs.browsers || 'chromium' }}
 
@@ -716,6 +727,15 @@ jobs:
     needs: test
     if: always() && github.event_name == 'pull_request' && needs.test.outputs.e2e != 'false'
     runs-on: ubuntu-latest
+    # The framework's container image, when the project runs from it (the
+    # variable QA_IMAGE, e.g. <registry>/qa-agents-framework:<version>): every
+    # step runs inside it and .github/actions/qa-framework finds the framework
+    # there. Unset (empty), the job runs on the runner as before. bash -e is
+    # the runner's own default shell; a container's would be sh.
+    container: ${{ vars.QA_IMAGE }}
+    defaults:
+      run:
+        shell: bash -e {0}
     timeout-minutes: 5
 
     steps:
@@ -733,13 +753,15 @@ jobs:
           repository: ${{ vars.QA_FRAMEWORK_REPO }}
           token: ${{ secrets.QA_FRAMEWORK_TOKEN }}
 
-      - name: Set up Python 3.13
+      - if: env.QA_IN_IMAGE != 'true'
+        name: Set up Python 3.13
         uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5
         with:
           python-version: "3.13"
           cache: "pip"
 
-      - name: Install Python dependencies
+      - if: env.QA_IN_IMAGE != 'true'
+        name: Install Python dependencies
         # requirements.lock carries Matplotlib, for the trend chart on the
         # story's report (RP10); without it the report is posted unchanged.
         run: |
@@ -820,6 +842,15 @@ jobs:
     needs: test
     if: always() && needs.test.result != 'cancelled' && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && needs.test.outputs.push_e2e != 'false'))
     runs-on: ubuntu-latest
+    # The framework's container image, when the project runs from it (the
+    # variable QA_IMAGE, e.g. <registry>/qa-agents-framework:<version>): every
+    # step runs inside it and .github/actions/qa-framework finds the framework
+    # there. Unset (empty), the job runs on the runner as before. bash -e is
+    # the runner's own default shell; a container's would be sh.
+    container: ${{ vars.QA_IMAGE }}
+    defaults:
+      run:
+        shell: bash -e {0}
     # PW2 reads up to live_browser.heal_max_pages pages live (a browser
     # install and a sign-in each) before the triage.
     timeout-minutes: 25
@@ -839,13 +870,15 @@ jobs:
           repository: ${{ vars.QA_FRAMEWORK_REPO }}
           token: ${{ secrets.QA_FRAMEWORK_TOKEN }}
 
-      - name: Set up Python 3.13
+      - if: env.QA_IN_IMAGE != 'true'
+        name: Set up Python 3.13
         uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5
         with:
           python-version: "3.13"
           cache: "pip"
 
-      - name: Install Python dependencies
+      - if: env.QA_IN_IMAGE != 'true'
+        name: Install Python dependencies
         run: |
           python -m pip install --upgrade pip
           pip install --require-hashes -r "$QA_FRAMEWORK_ROOT/requirements.lock"
@@ -880,7 +913,7 @@ jobs:
           fallback-token: ${{ secrets.GH_PAT }}
 
       - name: Install Playwright browsers
-        if: steps.heal_plan.outputs.needed == 'true'
+        if: ${{ (steps.heal_plan.outputs.needed == 'true') && env.QA_IN_IMAGE != 'true' }}
         run: bash "$QA_FRAMEWORK_ROOT/scripts/install_browser.sh" chromium
 
       - name: The application's login secrets (APP_USER_*, APP_PASSWORD*)

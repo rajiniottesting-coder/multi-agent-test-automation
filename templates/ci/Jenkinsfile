@@ -1,15 +1,16 @@
 // EXAMPLE (not run in this repository): the agents in Jenkins from the
-// framework's container image (P1-9). Credentials come from the Jenkins
+// framework's container image (P1-9), from your own registry
+// (templates/client/README.md: load the release's image file, push it). Credentials come from the Jenkins
 // credentials store; the tracker and model settings as environment.
 // Agent 4 on a pull request: the same commands as the GitLab example's
 // agent4-merge-request job (python -m scripts.qa agent4-step ...).
 pipeline {
   agent {
     docker {
-      image 'ghcr.io/<owner>/qa-agents-framework:<version>'
+      image '<your-registry>/qa-agents-framework:<version>'
       args '--entrypoint=""'
-      registryUrl 'https://ghcr.io'
-      registryCredentialsId 'ghcr'
+      registryUrl 'https://<your-registry>'
+      registryCredentialsId '<your-registry-credentials>'
     }
   }
   triggers { cron('H 4 * * 1-5') }
