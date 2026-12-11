@@ -170,6 +170,7 @@ class Step:
     # The step's exit code is its output `code` and the step succeeds whatever
     # it is (a later step decides on it) - GitHub's `set +e ... code=$?`.
     record_code: bool = False
+    timeout_s: Optional[int] = None  # the step fails when it runs longer
 
 
 @dataclass
@@ -403,7 +404,10 @@ def run(job: Job, phase: Optional[str] = None, base_env: Optional[dict] = None) 
                     if step.summary:
                         ci_env.add_summary(text)
                 else:
-                    code = subprocess.run(real, env=env, cwd=cwd).returncode
+                    code = subprocess.run(real, env=env, cwd=cwd, timeout=step.timeout_s).returncode
+            except subprocess.TimeoutExpired:
+                print(f"{step.name}: stopped after {step.timeout_s} s", flush=True)
+                code = 124
             except OSError as e:
                 print(f"could not start: {e}", flush=True)
                 code = 127

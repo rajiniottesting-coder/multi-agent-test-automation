@@ -333,11 +333,60 @@ def _step(name_fragment: str) -> dict:
     raise AssertionError(f"no step matching {name_fragment!r}")
 
 
+# Agent 4's steps, order and conditions are `qa job agent4-test`
+# (scripts/qa_job.py); the workflow runs its phases and keeps GitHub's own
+# steps (the browser cache, the logins, the report artifact) between them,
+# deciding those on the job's outputs. The conditions are evaluated here, not
+# matched as text.
+
+_IDS = {"Detect runtime-affecting changes": "changes", "Install Playwright browsers": "browser",
+        "Run app tests": "e2e", "Retry failed tests once": "retry",
+        "Write test summary": "summary"}
+
+
+def _job():
+    from scripts.qa_job import JOBS
+    return JOBS["agent4-test"]
+
+
+def _jstep(name: str):
+    return next(s for s in _job().steps if s.id == _IDS[name])
+
+
+def _ctx(event, inventory="true", pr_e2e="true", browser="success", safety="success",
+         exit_code="1", available="true"):
+    """The run as the browser steps see it; None: that step wrote nothing."""
+    from core.job_runner import Ctx
+    steps = {}
+    for sid, outcome, name, value in (("changes", "success", "inventory", inventory),
+                                      ("pr_changes", "success", "e2e", pr_e2e),
+                                      ("e2e", "success", "exit_code", exit_code),
+                                      ("probe", "success", "available", available)):
+        steps[sid] = {"outcome": outcome, "outputs": {} if value is None else {name: value}}
+    steps["browser"] = {"outcome": browser, "outputs": {}}
+    steps["safety"] = {"outcome": safety, "outputs": {}}
+    return Ctx({"workflow_dispatch": "manual"}.get(event, event), {}, steps=steps)
+
+
+def _runs(name: str, c) -> bool:
+    """Whether the named browser step runs: a job step's condition, or - for
+    the workflow's own cache and upload - the job output it reads."""
+    if name == "Cache Playwright browsers":
+        assert "steps.prepare.outputs.browser_due == 'true'" in _step(name)["if"]
+        return _job().exports["browser_due"](c) == "true"
+    if name == "Upload test report":
+        assert _step(name)["if"] == "always() && steps.prepare.outputs.upload == 'true'"
+        return _job().exports["upload"](c) == "true"
+    return bool(_jstep(name).when(c))
+
+
 def test_the_detection_step_exists_and_is_push_only():
-    step = _step("Detect runtime-affecting changes")
-    assert step.get("id") == "changes", "the browser steps reference steps.changes"
-    assert "github.event_name == 'push'" in str(step.get("if")), \
-        "detection is meaningless on pull_request and dispatch, which always run the E2E"
+    step = _jstep("Detect runtime-affecting changes")
+    assert step.phase == "detect", "it decides before anything is installed"
+    for event in ("pull_request", "manual", "schedule"):
+        assert not step.when(_ctx(event)), \
+            "detection is meaningless on pull_request and dispatch, which always run the E2E"
+    assert step.when(_ctx("push"))
 
 
 def test_checkout_fetches_enough_history_to_diff():
@@ -357,16 +406,14 @@ _BROWSER_STEPS = [
 
 @pytest.mark.parametrize("step_name", _BROWSER_STEPS)
 def test_browser_steps_also_run_when_a_runtime_file_changed(step_name):
-    cond = str(_step(step_name).get("if"))
-    assert "steps.changes.outputs.inventory" in cond, (
+    assert _runs(step_name, _ctx("push", inventory="true")), (
         f"{step_name!r} still skips on every push. A runtime-file edit changes "
-        f"what the existing E2E tests do, so it must run them."
-    )
+        f"what the existing E2E tests do, so it must run them.")
 
 
 @pytest.mark.parametrize("step_name", _BROWSER_STEPS)
 def test_browser_steps_fail_open(step_name):
-    """`!= 'false'`, never `== 'true'`.
+    """Only an explicit 'false' may skip - never `== 'true'`.
 
     With `== 'true'` there were only two ways to run the browser: the detector
     ran AND wrote 'true'. Every other outcome - crashed, skipped, empty output,
@@ -374,23 +421,21 @@ def test_browser_steps_fail_open(step_name):
     went green reporting "all unit tests passed". An inventory change no
     browser had exercised, merged on a passing check.
 
-    Only an explicit 'false' may skip. Over-running costs three minutes;
-    under-running ships an untested change behind a green tick.
+    Over-running costs three minutes; under-running ships an untested change
+    behind a green tick.
     """
-    cond = str(_step(step_name).get("if"))
-    assert "steps.changes.outputs.inventory != 'false'" in cond, (
-        f"{step_name!r} uses a fail-CLOSED condition. A crashed or skipped "
-        f"detector would silently downgrade the run to unit-only."
-    )
-    assert "outputs.inventory == 'true'" not in cond
+    for value in ("", None, "True", "maybe"):
+        assert _runs(step_name, _ctx("push", inventory=value)), (
+            f"{step_name!r} uses a fail-CLOSED condition: detector output {value!r} "
+            f"silently downgrades the run to unit-only.")
+    assert not _runs(step_name, _ctx("push", inventory="false"))
 
 
 def test_a_crashed_detector_cannot_fail_the_job():
     """The detector is advisory. If it dies the run must continue and the
     browser steps must fail open - not turn a diagnostic aid into a new way
     for the build to go red."""
-    step = _step("Detect runtime-affecting changes")
-    assert step.get("continue-on-error") is True
+    assert _jstep("Detect runtime-affecting changes").allow_failure is True
 
 
 @pytest.mark.parametrize("output_value,should_run", [
@@ -401,24 +446,11 @@ def test_a_crashed_detector_cannot_fail_the_job():
     ("True",  True),   # casing drift in a future edit
 ])
 def test_every_output_value_resolves_correctly(output_value, should_run):
-    """Evaluates the real condition rather than trusting the string match."""
-    cond = str(_step("Run app tests").get("if"))
-    expr = (cond
-            .replace("github.event_name != 'push'", "False")   # a push
-            .replace("steps.changes.outputs.inventory != 'false'",
-                     str(output_value != "false"))
-            # The pull-request check does not run on a push: empty output.
-            .replace("steps.pr_changes.outputs.e2e != 'false'", "True")
-            # The browser was installed (a complete setup).
-            .replace("steps.browser.outcome == 'success'", "True")
-            # Nor does the code-safety check (S1) run on a push.
-            .replace("github.event_name != 'pull_request'", "True")
-            .replace("steps.safety.outcome == 'success'", "False")
-            .replace("always()", "True")
-            .replace("||", " or ").replace("&&", " and "))
-    assert eval(expr) is should_run, (
-        f"output {output_value!r} should {'run' if should_run else 'skip'} the E2E"
-    )
+    """Evaluates the real condition rather than trusting the string match. On
+    a push the pull-request check and the code-safety check (S1) do not run."""
+    c = _ctx("push", inventory=output_value, pr_e2e=None, safety="skipped")
+    assert _runs("Run app tests", c) is should_run, (
+        f"output {output_value!r} should {'run' if should_run else 'skip'} the E2E")
 
 
 @pytest.mark.parametrize("pr_verdict,should_run", [
@@ -433,34 +465,13 @@ def test_a_pull_request_runs_the_e2e_unless_nothing_runtime_changed(pr_verdict, 
     never skip the browser. The PR's own check (pr_changes, core/test_runtime.py)
     may skip it only with an explicit 'false', for a PR changing nothing a test
     reads. Every other outcome fails open."""
-    cond = str(_step("Run app tests").get("if"))
-    expr = (cond
-            .replace("github.event_name != 'push'", "True")
-            .replace("steps.changes.outputs.inventory != 'false'", "True")
-            .replace("steps.pr_changes.outputs.e2e != 'false'", str(pr_verdict != "false"))
-            .replace("steps.browser.outcome == 'success'", "True")
-            .replace("github.event_name != 'pull_request'", "False")
-            .replace("steps.safety.outcome == 'success'", "True")
-            .replace("always()", "True")
-            .replace("||", " or ").replace("&&", " and "))
-    assert eval(expr) is should_run
+    c = _ctx("pull_request", inventory=None, pr_e2e=pr_verdict)
+    assert _runs("Run app tests", c) is should_run
 
 
 def _e2e_runs(name, event, safety, browser="success") -> bool:
-    """Evaluate a browser step's real condition for one event and outcomes."""
-    cond = str(_step(name).get("if"))
-    expr = (cond
-            .replace("github.event_name != 'push'", str(event != "push"))
-            .replace("github.event_name != 'pull_request'", str(event != "pull_request"))
-            .replace("steps.changes.outputs.inventory != 'false'", "True")
-            .replace("steps.pr_changes.outputs.e2e != 'false'", "True")
-            .replace("steps.e2e.outputs.exit_code == '1'", "True")
-            .replace("steps.probe.outputs.available != 'false'", "True")
-            .replace("steps.browser.outcome == 'success'", str(browser == "success"))
-            .replace("steps.safety.outcome == 'success'", str(safety == "success"))
-            .replace("always()", "True")
-            .replace("||", " or ").replace("&&", " and "))
-    return eval(expr)
+    """A browser step's real condition for one event and outcomes."""
+    return _runs(name, _ctx(event, safety=safety, browser=browser))
 
 
 @pytest.mark.parametrize("outcome,should_run", [
@@ -474,9 +485,14 @@ def test_unsafe_test_code_never_reaches_the_browser_run(outcome, should_run):
     it runs only after the code-safety check PASSED - fail closed. It used to
     need only "did not fail": a dependency install that failed skipped the
     check, and the PR's test code was imported with the login anyway (run
-    46563593266)."""
+    46563593266). The logins reach the job only then (output `logins`), and
+    only the browser runs get them (role app)."""
     for name in ("Run app tests", "Retry failed tests once"):
         assert _e2e_runs(name, "pull_request", outcome) is should_run, name
+        assert _jstep(name).creds == ("app",)
+    assert _job().exports["logins"](_ctx("pull_request", safety=outcome)) == \
+        ("true" if should_run else "false")
+    assert _step("login secrets")["if"] == "always() && steps.prepare.outputs.logins == 'true'"
 
 
 @pytest.mark.parametrize("event", ["push", "schedule", "workflow_dispatch"])
@@ -492,10 +508,12 @@ def test_no_browser_run_on_an_incomplete_setup(event, browser):
     """A failed dependency or browser install means nothing can be tested: the
     browser run used to start anyway (always()) and every test failed on
     "Executable doesn't exist" - a setup failure reported as test failures, on
-    main a defect per test. The browser install has no always(), so its
-    success means every step before it succeeded."""
-    assert "if" not in _step("Install Playwright browsers") or \
-        "always()" not in str(_step("Install Playwright browsers")["if"])
+    main a defect per test. The browser install runs only after every step
+    before it succeeded."""
+    from core.job_runner import Ctx
+    install = _jstep("Install Playwright browsers")
+    assert not install.when(Ctx({"workflow_dispatch": "manual"}.get(event, event), {},
+                                failed=True)), "the install is never always()"
     for name in ("Run app tests", "Retry failed tests once"):
         assert _e2e_runs(name, event, "success", browser=browser) is False, name
 
@@ -519,7 +537,8 @@ def test_detection_pattern_is_anchored_and_exact():
 
 def _push_runtime_pattern() -> str:
     """The detector's rule: scripts/agent4_steps.py, which the step runs."""
-    assert "agent4_steps push-changes" in str(_step("Detect runtime-affecting changes").get("run"))
+    assert _jstep("Detect runtime-affecting changes").run[2:] == [
+        "scripts.agent4_steps", "push-changes"]
     from scripts.agent4_steps import PUSH_RUNTIME
     return PUSH_RUNTIME.pattern
 
@@ -616,22 +635,26 @@ def test_generated_step_defs_are_not_swept_in_wholesale():
 # than it appears to.
 # ─────────────────────────────────────────────────────────────────────────
 
-def _summary_step() -> dict:
-    return _step("Write test summary")
+def _summary_step():
+    return _jstep("Write test summary")
+
+
+def _summary_env(**outcomes) -> dict:
+    return _summary_step().env(_ctx(**outcomes))
 
 
 def _summary_source() -> str:
     """The summary's logic: scripts/run_summary.py, which the step runs."""
-    assert _summary_step()["run"].strip() == "python3 -m scripts.run_summary"
+    assert _summary_step().run[2:] == ["scripts.run_summary"]
     return (Path(__file__).resolve().parents[2] / "scripts" / "run_summary.py").read_text(
         encoding="utf-8")
 
 
 def test_summary_receives_the_detector_verdict():
     """It cannot explain what it was never told."""
-    env = _summary_step().get("env") or {}
-    for key in ("E2E_EVENT", "E2E_DETECTOR", "E2E_DETECTOR_OUTCOME"):
-        assert key in env, f"the summary step needs {key} to explain the E2E"
+    env = _summary_env(event="push", inventory="false")
+    assert env["E2E_EVENT"] == "push" and env["E2E_DETECTOR"] == "false"
+    assert env["E2E_DETECTOR_OUTCOME"] == "success"
 
 
 def test_summary_distinguishes_the_three_cases():
@@ -901,7 +924,7 @@ def _run_summary(tmp_path, **env_extra) -> str:
 
 @pytest.mark.parametrize("setup", ["failure", "skipped", "cancelled"])
 def test_the_summary_says_a_failed_setup_tested_nothing(tmp_path, setup):
-    assert "E2E_SETUP" in (_summary_step().get("env") or {})
+    assert _summary_env(event="pull_request", browser=setup)["E2E_SETUP"] == setup
     text = _run_summary(tmp_path, E2E_EVENT="pull_request", E2E_SAFETY="skipped",
                         E2E_SETUP=setup)
     assert "App E2E not run: the setup failed" in text

@@ -327,20 +327,26 @@ def test_the_committed_test_code_passes():
 
 
 def _job_with_the_check() -> tuple:
+    """The workflow job that runs Agent 4's job (its safety check, in the
+    job's prepare phase)."""
     wf = yaml.safe_load((ROOT / ".github" / "workflows" / "agent4_runner.yml")
                         .read_text(encoding="utf-8"))
     for name, job in wf["jobs"].items():
-        if any(s.get("id") == "safety" for s in job.get("steps", [])):
+        if any("qa job agent4-test --phase prepare" in str(s.get("run", ""))
+               for s in job.get("steps", [])):
             return name, job["steps"]
     raise AssertionError("no Agent 4 job runs the code safety check")
 
 
 def test_agent4_checks_before_any_step_that_has_the_login():
-    _job, steps = _job_with_the_check()
-    ids = [s.get("id") for s in steps]
+    from core import job_runner as jr
+    from scripts.qa_job import JOBS
+    job = JOBS["agent4-test"]
+    ids = [s.id for s in job.steps]
     at = ids.index("safety")
-    check = steps[at]
-    assert check["run"] == 'python -m scripts.agent4_steps safety --pr "$PR_NUMBER"'
+    check = job.steps[at]
+    assert jr.argv_of(check, jr.Ctx("pull_request", {"pr_number": "1"}, files={}))[2:] == \
+        ["scripts.agent4_steps", "safety", "--pr", "1"]
     # what the command checks: the files the pull request lists (as the
     # project sees them), or every test-code file when it cannot list them
     from scripts import agent4_steps
@@ -357,30 +363,38 @@ def test_agent4_checks_before_any_step_that_has_the_login():
     finally:
         ccs.main, agent4_steps.pr_files = orig, real
     assert seen == [(["--stdin"], "pages/a.py\ntests/b.py"), (["--all"], "")]
-    assert "pull_request" in check["if"]
-    assert "APP_PASSWORD" not in str(check.get("env", {}))
-    # The login reaches the job through the app-secrets action (every
-    # APP_USER_* / APP_PASSWORD* secret, scripts/app_secrets.py), and from
-    # that step on every later step has it - so the hand-over itself must come
-    # after the check and only when it passed.
-    with_login = [i for i, s in enumerate(steps)
-                  if "secrets.APP_" in str(s.get("env", {}))
-                  or str(s.get("uses", "")).endswith("/actions/app-secrets")]
+    assert [e for e in ("pull_request", "push", "schedule") if check.when(jr.Ctx(e, {}))] == \
+        ["pull_request"]
+    assert "app" not in check.creds
+    # The login: the workflow hands it to the job only when the check passed
+    # (output `logins`), after the phase that runs the check; inside the job
+    # only the browser runs get it (role app), all after the check.
+    with_login = [i for i, s in enumerate(job.steps) if "app" in s.creds]
     assert with_login and all(i > at for i in with_login)
     for i in with_login:
-        assert ("(github.event_name != 'pull_request' || steps.safety.outcome == 'success')"
-                in steps[i]["if"]), steps[i].get("name")
+        assert not job.steps[i].when(jr.Ctx("pull_request", {}, steps={
+            "safety": {"outcome": "failure"}, "browser": {"outcome": "success"}})), ids[i]
+    steps = _job_with_the_check()[1]
+    names = [s.get("name") or "" for s in steps]
+    login = next(i for i, s in enumerate(steps)
+                 if str(s.get("uses", "")).endswith("/actions/app-secrets"))
+    assert steps[login]["if"] == "always() && steps.prepare.outputs.logins == 'true'"
+    assert next(i for i, n in enumerate(names) if "--phase prepare" in n) < login
 
 
 def test_a_refusal_is_explained_in_the_run_summary():
     """Found live (E258, run 44033374696): the check refused the code, the
     unit gate and the browser run were skipped, and the summary said only
     'Framework Unit Tests: no report' - a red job that did not say why."""
-    _job, steps = _job_with_the_check()
-    summary = next(s for s in steps if s.get("name", "").startswith("Write test summary"))
-    assert summary["env"]["E2E_SAFETY"] == "${{ steps.safety.outcome }}"
-    assert summary["if"] == "always()"
-    assert summary["run"].strip() == "python3 -m scripts.run_summary"
+    from core import job_runner as jr
+    from scripts.qa_job import JOBS
+    job = JOBS["agent4-test"]
+    refused = {"safety": {"outcome": "failure"}}
+    ran = [i for i, _ in jr.plan(job, "pull_request", {"pr_number": "1"}, assume=refused)]
+    assert "summary" in ran and "unit" not in ran and "e2e" not in ran
+    summary = next(s for s in job.steps if s.id == "summary")
+    assert summary.env(jr.Ctx("pull_request", {}, steps=refused))["E2E_SAFETY"] == "failure"
+    assert summary.run[2:] == ["scripts.run_summary"]
     source = (ROOT / "scripts" / "run_summary.py").read_text(encoding="utf-8")
     assert 'os.environ.get("E2E_SAFETY")' in source
     assert "Unsafe test code refused (S1)" in source

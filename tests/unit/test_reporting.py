@@ -577,7 +577,8 @@ def test_allure_history_survives_the_cache():
     a4 = (root / "agent4_runner.yml").read_text()
     path = a4[a4.index("name: pytest-report-"):]
     assert path.index("!reports/allure-report/") < path.index("reports/allure-report/history/")
-    assert "Restore Allure history from the results store" in a4
+    from scripts.qa_job import JOBS
+    assert any(s.id == "allure_history" for s in JOBS["agent4-test"].steps)
     assert "store/allure-history" in (root / "reports.yml").read_text()
 
 

@@ -374,6 +374,17 @@ INVENTORY_DRAFT = Job("inventory-draft", "Draft an inventory from the live appli
 ])
 
 
+def _pipelines() -> dict:
+    """The pipeline's own names (core/ops_settings.py `pipelines`): another
+    CI system's pipeline names its own."""
+    from core.ops_settings import section
+    return section("pipelines")
+
+
+def _pipeline(key: str) -> str:
+    return _pipelines()["files"][key]
+
+
 # ── Inventory Health: every selector checked on the live application ──
 
 DRIFT, PROBE = "reports/drift.json", "reports/app_probe.json"
@@ -412,7 +423,7 @@ def _hand_to_agent0(c: Ctx):
     if not c.exists(DRIFT):
         return None
     from core import ci_env
-    return [PYTHON, "-m", "scripts.qa_job", "--start-pipeline", "agent0_impact.yml",
+    return [PYTHON, "-m", "scripts.qa_job", "--start-pipeline", _pipeline("agent0_impact"),
             "--ref", "main", "--input", "mode=drift",
             "--input", f"drift_report_run={c.input('run_id') if c.planning else ci_env.run_id()}",
             "--if-agent0-enabled"]
@@ -459,10 +470,220 @@ INVENTORY_HEALTH = Job("inventory-health", "Check every inventory selector on th
 ], exports={"whole": lambda c: "true" if _whole_inventory(c) else "false"})
 
 
+# ── Agent 4: the tests of a pull request, a push or a full run ────
+#
+# Who decides what (as agent4_runner.yml did):
+#   a push runs the browser only when a runtime-affecting file changed
+#   (`changes`), a pull request only when it can change a test result
+#   (`pr_changes`); its test code is checked before the browser run
+#   (`safety`) and the application's logins reach the browser runs only.
+
+STEP4 = "scripts.agent4_steps"
+
+
+def _push(c: Ctx) -> bool:
+    return c.event == "push"
+
+
+def _pr(c: Ctx) -> bool:
+    return c.event == "pull_request"
+
+
+def _gate(c: Ctx) -> bool:
+    """The browser is due: not a push without a runtime change, not a pull
+    request that cannot change a test result."""
+    return ((not _push(c) or c.out("changes", "inventory") != "false")
+            and c.out("pr_changes", "e2e") != "false")
+
+
+def _safe(c: Ctx) -> bool:
+    return not _pr(c) or c.outcome("safety") == "success"
+
+
+def _browser_ok(c: Ctx) -> bool:
+    return c.outcome("browser") == "success"
+
+
+def _browsers(c: Ctx):
+    if c.var("QA_IN_IMAGE") == "true":
+        return None
+    return ["bash", f"{c.var('QA_FRAMEWORK_ROOT')}/scripts/install_browser.sh",
+            *(c.out("test_run", "browsers") or "chromium").split()]
+
+
+def _selection(c: Ctx) -> dict:
+    return {"AGENT4_SELECTION": c.out("select", "file"),
+            "WORKERS": c.out("test_run", "workers") or "1"}
+
+
+def _summary_reports(c: Ctx) -> str:
+    """Which results the summary shows (the framework's own unit gate, the
+    application's tests, or none when the browser was not due)."""
+    unit, e2e = "reports/junit-unit.xml|Framework Unit Tests", "reports/junit.xml|App Tests (E2E)"
+    if c.var("QA_FRAMEWORK_SELF") == "true":
+        return unit if (_push(c) or c.out("pr_changes", "e2e") == "false") else f"{unit};{e2e}"
+    if ((_push(c) and c.out("changes", "inventory") == "false")
+            or c.out("pr_changes", "e2e") == "false"):
+        return "none"
+    return e2e
+
+
+def _run_url(c: Ctx) -> str:
+    from core import ci_env
+    return c.input("run_url") if c.planning else ci_env.run_url()
+
+
+def _run_id(c: Ctx) -> str:
+    from core import ci_env
+    return c.input("run_id") if c.planning else ci_env.run_id()
+
+
+def _turn_branch(c: Ctx) -> str:
+    from core import ci_env
+    return c.pr_branch() or (c.input("branch") if c.planning else ci_env.branch())
+
+
+AGENT4_TEST = Job("agent4-test", "Agent 4: run the tests", [
+    # before the dependencies (the system's Python): is the browser due?
+    Step("changes", "Detect runtime-affecting changes", [PYTHON, "-m", STEP4, "push-changes"],
+         when=lambda c: SUCCESS(c) and _push(c), allow_failure=True, phase="detect"),
+    Step("pr_changes", "Detect whether this pull request can change a test result",
+         lambda c: [PYTHON, "-m", STEP4, "pr-changes", "--pr", c.pr()],
+         when=lambda c: SUCCESS(c) and _pr(c), allow_failure=True, creds=("run",),
+         phase="detect"),
+    # after the dependencies
+    Step("sync_check", "A client project's framework files match its release",
+         lambda c: [PYTHON, "-m", "scripts.client_sync", "--root", c.var("QA_PROJECT_ROOT"),
+                    "--check"],
+         when=lambda c: SUCCESS(c) and c.var("QA_FRAMEWORK_SELF") == "false", phase="prepare"),
+    Step("test_run", "Read how the tests run (test_run, environments)",
+         [PYTHON, "-m", STEP4, "test-run"], cwd=_project_dir, phase="prepare"),
+    Step("safety", "Refuse unsafe test code before the browser run",
+         lambda c: [PYTHON, "-m", STEP4, "safety", "--pr", c.pr()],
+         when=lambda c: SUCCESS(c) and _pr(c) and c.out("pr_changes", "e2e") != "false",
+         cwd=_project_dir, creds=("run",), phase="prepare"),
+    Step("select", "Choose the tests for this pull request",
+         lambda c: [PYTHON, "-m", STEP4, "select", "--pr", c.pr(), "--out",
+                    "reports/selection.json"],
+         when=lambda c: SUCCESS(c) and _pr(c) and c.out("pr_changes", "e2e") != "false",
+         allow_failure=True, cwd=_project_dir, creds=("run",), phase="prepare"),
+    # Between: the browser cache, the application's logins (the pipeline file's).
+    Step("browser", "Install Playwright browsers", _browsers,
+         when=lambda c: SUCCESS(c) and _gate(c),
+         say=lambda c: ("The framework's image has them already."
+                        if c.var("QA_IN_IMAGE") == "true" else ""), phase="run"),
+    # The framework's own repository: its unit gate. It runs the pull
+    # request's code - no credential reaches it.
+    Step("unit", "Framework self-test (unit tests)",
+         ["pytest", "tests/unit/", "-n", "auto", "-o", "faulthandler_timeout=240",
+          "--durations=15", "--junit-xml=reports/junit-unit.xml", "-v"],
+         when=lambda c: SUCCESS(c) and c.var("QA_FRAMEWORK_SELF") == "true",
+         env=lambda c: {"UNIT_TESTS_NO_SKIPS": "1",
+                        "UNIT_TESTS_BROWSER": "true" if _browser_ok(c) else "false",
+                        "QA_PROJECT_ROOT": _workspace(c), "QA_PROJECT_PATH": ""},
+         dirs=("reports",), timeout_s=15 * 60, phase="run"),
+    Step("wait", "Wait for earlier pull requests' browser runs",
+         lambda c: [PYTHON, "-m", STEP4, "wait", "--branch", _turn_branch(c)],
+         when=lambda c: (ALWAYS(c) and c.event in ("pull_request", "schedule", "manual")
+                         and c.out("pr_changes", "e2e") != "false"
+                         and c.out("test_run", "takes_turns") != "false"),
+         allow_failure=True, creds=("run",), env=lambda c: {"MAX_WAIT_SECONDS": "900"},
+         phase="run"),
+    Step("e2e", "Run app tests (generated E2E)", [PYTHON, "-m", STEP4, "run"],
+         when=lambda c: ALWAYS(c) and _gate(c) and _browser_ok(c) and _safe(c),
+         cwd=_project_dir, creds=("app",), env=_selection, phase="run"),
+    Step("collapse", "Keep only the final attempt of re-run tests in the report",
+         [PYTHON, "-m", "scripts.collapse_junit_reruns", "reports/junit.xml"],
+         when=lambda c: ALWAYS(c) and _gate(c), cwd=_project_dir, phase="run"),
+    Step("probe", "Check the application is up",
+         [PYTHON, "-m", "scripts.app_probe", "--report", "reports/app_probe.json"],
+         when=lambda c: ALWAYS(c) and _gate(c) and c.out("e2e", "exit_code") == "1",
+         allow_failure=True, cwd=_project_dir, phase="run"),
+    Step("retry", "Retry failed tests once", [PYTHON, "-m", STEP4, "retry"],
+         when=lambda c: (ALWAYS(c) and _gate(c) and c.out("e2e", "exit_code") == "1"
+                         and c.out("probe", "available") != "false" and _browser_ok(c)
+                         and _safe(c)),
+         cwd=_project_dir, creds=("app",),
+         env=lambda c: {"MAX_RETRIED_TESTS": "100", **_selection(c)}, phase="run"),
+    Step("mark", "Mark what the run learned about each test",
+         [PYTHON, "-m", "scripts.finalise_junit", "reports/junit.xml", "--retry",
+          "reports/junit-retry.xml", "--app-probe", "reports/app_probe.json"],
+         when=lambda c: ALWAYS(c) and _gate(c), cwd=_project_dir, phase="run"),
+    # Between: the Allure history cache (the pipeline file's).
+    Step("allure_history", "Restore Allure history from the results store",
+         [PYTHON, "-m", STEP4, "allure-history"],
+         when=lambda c: ALWAYS(c) and c.on_main, phase="report"),
+    Step("allure", "Generate the Allure report",
+         lambda c: [PYTHON, "-m", STEP4, "allure", "--artifact",
+                    f"{_pipelines()['agent4_report']['artifact_prefix']}{_run_id(c)}"],
+         when=ALWAYS, phase="report"),
+    # Between: the report artifact (the pipeline file's).
+    Step("summary", "Write test summary to Agent 4's run page", [PYTHON, "-m", "scripts.run_summary"],
+         when=ALWAYS, phase="summary",
+         env=lambda c: {"SUMMARY_REPORTS": _summary_reports(c),
+                        "E2E_UNIT_GATE": c.var("QA_FRAMEWORK_SELF"), "E2E_EVENT": c.event,
+                        "E2E_DETECTOR": c.out("changes", "inventory"),
+                        "E2E_DETECTOR_OUTCOME": c.outcome("changes"),
+                        "E2E_PR_VERDICT": c.out("pr_changes", "e2e"),
+                        "E2E_SAFETY": c.outcome("safety"), "E2E_SETUP": c.outcome("browser")}),
+    # Between: the tracker's settings (the verdict may raise defects).
+    Step("verdict", "Decide the E2E result",
+         lambda c: [PYTHON, "-m", "scripts.finalise_junit", "--verdict", "reports/junit.xml",
+                    "--exit-code", c.out("e2e", "exit_code"), "--expected-failures"],
+         when=lambda c: ALWAYS(c) and _gate(c) and c.outcome("e2e") != "skipped",
+         cwd=_project_dir, phase="verdict"),
+], exports={
+    # the jobs after this one (Agent 5, the triage) and the pipeline file's own steps
+    "e2e": lambda c: c.out("pr_changes", "e2e"),
+    "push_e2e": lambda c: c.out("changes", "inventory"),
+    "browser_due": lambda c: "true" if _gate(c) else "false",
+    "logins": lambda c: "true" if _gate(c) and _safe(c) else "false",
+    "upload": lambda c: "true" if (not _push(c) or c.out("changes", "inventory") != "false")
+              else "false",
+})
+
+
+def _workspace(c: Ctx) -> str:
+    from core import ci_env
+    return c.input("workspace") if c.planning else (ci_env.workspace() or str(Path.cwd()))
+
+
+AGENT5 = Job("agent5", "Agent 5: report a pull request's test results to its story", [
+    Step("agent5", "Run Agent 5 (Reporter)",
+         [PYTHON, "-m", "agents.agent5_reporter", "--reports-dir", "reports/"],
+         cwd=_project_dir, creds=("llm", "run"),
+         env=lambda c: {**LIGHT(c), "PR_NUMBER": c.pr()}),
+])
+
+
+TRIAGE = Job("agent4-triage", "Agent 4: defects for failures on main, and selector heals", [
+    Step("heal_plan", "Find failures a changed selector may explain",
+         [PYTHON, "-m", "scripts.heal_selectors", "--reports-dir", "reports", "--plan"],
+         allow_failure=True, phase="plan"),
+    # Between: the agents' identity and the application's logins, when a heal
+    # is needed; the tracker's settings (the pipeline file's).
+    Step("browser", "Install Playwright browsers",
+         lambda c: ["bash", f"{c.var('QA_FRAMEWORK_ROOT')}/scripts/install_browser.sh",
+                    "chromium"],
+         when=lambda c: (SUCCESS(c) and c.out("heal_plan", "needed") == "true"
+                         and c.var("QA_IN_IMAGE") != "true"), phase="triage"),
+    Step("heal", "Heal changed selectors",
+         lambda c: [PYTHON, "-m", "scripts.heal_selectors", "--reports-dir", "reports",
+                    "--run-url", _run_url(c)],
+         when=lambda c: SUCCESS(c) and c.out("heal_plan", "needed") == "true",
+         allow_failure=True, creds=("llm", "agent", "app"),
+         env=lambda c: {**LIGHT(c), "CI": "true"}, phase="triage"),
+    Step("triage", "Triage the run",
+         lambda c: [PYTHON, "-m", "scripts.triage_failures", "--reports-dir", "reports",
+                    "--run-url", _run_url(c)], phase="triage"),
+], exports={"heal": lambda c: "true" if c.out("heal_plan", "needed") == "true" else "false"})
+
+
 JOBS = {job.name: job for job in (AGENT1, AGENT2, AGENT3, AGENT2_FIX, STORY_DONE, COVERAGE,
                                   RAISE_DEFECTS, DEPLOYMENT, DELETE_ISSUES, REVERT_WRITES,
                                   SWEEPER, PIPELINE_HEALTH, ARTIFACT_CLEANUP, SETUP,
-                                  INVENTORY_DRAFT, INVENTORY_HEALTH)}
+                                  INVENTORY_DRAFT, INVENTORY_HEALTH, AGENT4_TEST, AGENT5,
+                                  TRIAGE)}
 
 
 # ── starting another pipeline (the repository host's dispatch) ────
