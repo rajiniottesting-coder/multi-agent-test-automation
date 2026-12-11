@@ -34,15 +34,19 @@ def test_a_browser_skip_is_accepted_only_where_no_browser_was_installed():
 
 
 def test_the_gate_installs_what_the_tests_need_and_refuses_skips():
+    from core import job_runner as jr
+    from scripts.qa_job import JOBS
     wf = yaml.safe_load((ROOT / ".github" / "workflows" / "agent4_runner.yml")
                         .read_text(encoding="utf-8"))
     steps = {s.get("name"): s for s in wf["jobs"]["test"]["steps"]}
     assert 'pip install --require-hashes -r "$QA_FRAMEWORK_ROOT/requirements.lock"' in \
         steps["Install Python dependencies"]["run"]
-    unit = steps["Framework self-test (unit tests)"]
-    assert unit["env"]["UNIT_TESTS_NO_SKIPS"] == "1"
-    assert unit["env"]["UNIT_TESTS_BROWSER"] == "${{ steps.browser.outcome == 'success' }}"
-    assert steps["Install Playwright browsers"]["id"] == "browser"
+    unit = next(s for s in JOBS["agent4-test"].steps if s.id == "unit")
+    for outcome, seen in (("success", "true"), ("failure", "false"), ("skipped", "false")):
+        env = unit.env(jr.Ctx("push", {"workspace": "/w"}, steps={"browser": {"outcome": outcome}},
+                              files={}))
+        assert env["UNIT_TESTS_NO_SKIPS"] == "1" and env["UNIT_TESTS_BROWSER"] == seen
+    assert any(s.id == "browser" for s in JOBS["agent4-test"].steps)
     needs = (ROOT / "requirements.txt").read_text(encoding="utf-8")
     assert all(p in needs for p in ("actionlint-py", "shellcheck-py", "reportlab", "matplotlib"))
     assert not list(ROOT.glob("requirements*.txt"))[1:], "one requirements file"

@@ -16,6 +16,7 @@ repo_host:
   adapter_module: str
 pipelines:
   files:
+    agent0_impact: str
     agent3_review: str
     agent4_run: str
     pipeline_health: str

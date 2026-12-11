@@ -391,11 +391,14 @@ def test_workflows_list_pull_request_files_through_the_command():
 
 def test_agent4s_summary_is_a_command_not_workflow_script():
     """Its 280 lines of Python lived inside agent4_runner.yml; now any CI
-    runs `python3 -m scripts.run_summary` with the same inputs."""
+    runs it as a step of `qa job agent4-test` with the same inputs."""
     import yaml
+    from scripts.qa_job import JOBS
     wf = yaml.safe_load((ROOT / ".github/workflows/agent4_runner.yml").read_text(encoding="utf-8"))
     runs = [str(s.get("run") or "") for s in wf["jobs"]["test"]["steps"]]
-    assert "python3 -m scripts.run_summary" in runs
+    assert "python -m scripts.qa job agent4-test --phase summary" in runs
+    assert any(s.run[2:] == ["scripts.run_summary"] for s in JOBS["agent4-test"].steps
+               if isinstance(s.run, list))
     assert not any("PYEOF" in r for r in runs)
 
 

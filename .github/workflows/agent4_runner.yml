@@ -161,12 +161,12 @@ jobs:
     # failed tests once (at most MAX_RETRIED_TESTS of them, F-19).
     timeout-minutes: 40
     # 'false' only when a pull request changes nothing a test run reads (see
-    # the pr_changes step); the report job then has no E2E result to post.
+    # the job's pr_changes step); the report job then has no E2E result to post.
     outputs:
-      e2e: ${{ steps.pr_changes.outputs.e2e }}
+      e2e: ${{ steps.detect.outputs.e2e }}
       # 'false' only on a push that changed nothing read at test runtime; the
       # triage job then has no E2E result to read.
-      push_e2e: ${{ steps.changes.outputs.inventory }}
+      push_e2e: ${{ steps.detect.outputs.push_e2e }}
     # Serialise test runs per PR (or per branch on push) - two runs of one PR
     # must not drive the live application at the same time.
     #
@@ -239,61 +239,18 @@ jobs:
           pr-number: ${{ github.event.pull_request.number }}
           token: ${{ github.token }}
 
-      # ── DID THIS PUSH TOUCH THE APP INVENTORY? ────────────────────
-      # Page objects hold no selectors: they call self.sel("key") and BasePage
-      # reads app_inventory/<app>.json AT RUNTIME. Editing the inventory
-      # therefore changes what every existing E2E test does, with no code
-      # change at all - and on a push only the unit suite ran, which proves the
-      # inventory is structurally sound and nothing about whether the tests
-      # still pass against it.
-      #
-      # The same is true of config.yaml (base_url, timeouts), base_page.py and
-      # the two conftest files - all read while a test runs.
-      #
-      # A prompt change is deliberately NOT treated this way, nor is
-      # core/app_context.py. Both are inputs to the AGENTS: they shape what
-      # gets generated next time and cannot alter code that already exists, so
-      # running a browser would prove nothing.
-      #
-      # Consulted on push only. A pull request has its own check (pr_changes,
-      # below): it skips the E2E only when nothing changed is read at test
-      # runtime. workflow_dispatch runs the E2E unconditionally.
-      - name: Detect runtime-affecting changes
-        id: changes
-        if: github.event_name == 'push'
-        # Advisory only. If this step dies - a git error, a $GITHUB_OUTPUT
-        # write failure - the run must continue and the browser steps must
-        # then FAIL OPEN (see their `!= 'false'` conditions). A detector that
-        # can fail the job turns a diagnostic aid into a new way to go red.
-        continue-on-error: true
-        run: python3 -m scripts.agent4_steps push-changes
-
-      # ── CAN THIS PULL REQUEST CHANGE A TEST RESULT? ───────────────
-      # A pull request that changes only agent inputs and prose - prompts/
-      # (agent prompts and the app-context notes), docs/, Markdown - cannot
-      # change what any existing test does: nothing in it is read while a test
-      # runs. Running the browser then proves nothing, and a live-site flake
-      # turns such a PR red for a reason it cannot have caused. A context-
-      # update PR that rewrites notes only is the case that hit this.
-      #
-      # Anything else - features, step definitions, page objects, the
-      # inventory, config, conftest, requirements, workflows, an unknown path -
-      # runs the E2E. The rule is core/test_runtime.py (stdlib only, so it runs
-      # before dependencies are installed); Agent 3 uses the same rule so a
-      # unit-only green run is never read as evidence about app tests. The
-      # unit suite always runs.
-      #
-      # Fails open like the push detector: an API error or an empty file list
-      # runs the E2E. Over-running costs minutes; under-running ships an
-      # untested change behind a green tick.
-      - name: Detect whether this pull request can change a test result
-        id: pr_changes
-        if: github.event_name == 'pull_request'
-        continue-on-error: true
+      # The job's steps, their order and their conditions are the framework's
+      # (scripts/qa_job.py, `qa job agent4-test`), the same on every CI
+      # system; this file keeps what is GitHub's - the Python set-up, the
+      # caches, the application's logins, the report artifact - between the
+      # job's phases.
+      - name: Is the browser due? (qa job agent4-test --phase detect)
+        # Before the dependencies: the system's Python is enough.
+        id: detect
         env:
-          GH_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: python3 -m scripts.agent4_steps pr-changes --pr "$PR_NUMBER"
+          QA_JOB_STATUS: ${{ job.status }}
+          QA_RUN_TOKEN: ${{ github.token }}
+        run: python3 -m scripts.qa job agent4-test --phase detect
 
       - if: env.QA_IN_IMAGE != 'true'
         name: Set up Python 3.13
@@ -311,304 +268,43 @@ jobs:
           # for a missing tool. pytest-html (the HTML report) is in it too.
           pip install --require-hashes -r "$QA_FRAMEWORK_ROOT/requirements.lock"
 
-      - name: A client project's framework files match its release
-        # A client repository only (scripts/client_sync.py): its copies of
-        # BasePage, the conftest files, these workflows and their actions
-        # must be the release's own - an edited copy fails here, because the
-        # fix belongs in the framework, not in one project's copy.
-        if: env.QA_FRAMEWORK_SELF == 'false'
-        run: python -m scripts.client_sync --root "$QA_PROJECT_ROOT" --check
-
-      - name: Read how the tests run (test_run, environments)
-        # P1-11, P1-12 (core/test_run.py): parallel workers, browsers, whether
-        # this project's tests share accounts (and so take turns with other
-        # pull requests' runs) and the QA_ENV profile. A QA_ENV naming no
-        # profile fails here - testing the wrong environment silently is worse
-        # than not testing.
-        id: test_run
-        working-directory: ${{ env.QA_DIR || '.' }}
-        run: python -m scripts.agent4_steps test-run
-
-      # ── S1: NOTHING UNSAFE RUNS WITH THE LOGIN ─────────────────────────
-      # The pull request's test code (pages/, tests/step_defs/ - not the
-      # framework's conftest.py or reserved files) is checked with the rules
-      # Agent 2's gate applies (validators/code_safety.py) BEFORE the browser
-      # run that has the application's credentials. A finding fails the job and
-      # the browser run and the retry do not start. Files not listable: every
-      # test-code file is checked.
-      - name: Refuse unsafe test code before the browser run
-        id: safety
-        working-directory: ${{ env.QA_DIR || '.' }}
-        if: github.event_name == 'pull_request' && steps.pr_changes.outputs.e2e != 'false'
+      - name: Prepare the run (qa job agent4-test --phase prepare)
+        # The client's files against its release, how the tests run, the
+        # pull request's code checked and its tests chosen.
+        id: prepare
+        if: ${{ !cancelled() }}
         env:
-          GH_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: python -m scripts.agent4_steps safety --pr "$PR_NUMBER"
-
-      # ── WHICH TESTS DOES THIS PULL REQUEST RUN? (X1) ──────────────────
-      # The scenarios of the feature files, step modules and page objects it
-      # changes (Agent 0's impact graph) plus every smoke-tagged scenario
-      # (core/test_selection.py, agents.agent4_runner.pr_selection). Anything
-      # else read at test runtime, the full_label label on the pull request,
-      # or any error here runs the whole suite. The nightly run and runs by
-      # hand always run everything. The choice goes into the report artifact
-      # (reports/selection.json), so Agent 3 knows what a green run ran.
-      - name: Choose the tests for this pull request
-        id: select
-        working-directory: ${{ env.QA_DIR || '.' }}
-        if: github.event_name == 'pull_request' && steps.pr_changes.outputs.e2e != 'false'
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: python -m scripts.agent4_steps select --pr "$PR_NUMBER" --out reports/selection.json
+          QA_JOB_STATUS: ${{ job.status }}
+          QA_RUN_TOKEN: ${{ github.token }}
+        run: python -m scripts.qa job agent4-test --phase prepare
 
       - name: Cache Playwright browsers
-        # Playwright's browser binary (Chromium) is ~300 MB and takes ~2-3 min
-        # to download. Caching it between runs saves significant CI time.
-        # Cache key includes OS and requirements.lock hash — if either changes,
-        # we re-download (e.g., a new Playwright version may need a new binary).
-        # Skipped on push ONLY when the detector explicitly reported no
-        # runtime-affecting change. The test is `!= 'false'`, not `== 'true'`,
-        # and the difference is the whole point: a skipped, crashed or empty
-        # output must FAIL OPEN. With `== 'true'` a detector that died left the
-        # output empty, the browser steps silently skipped, and the job went
-        # GREEN reporting "all unit tests passed" - an inventory change that no
-        # browser had exercised, merged on a passing check.
-        #
-        # Over-running costs three minutes. Under-running ships an untested
-        # change behind a green tick. Same reasoning as the fallbacks inside
-        # the detector itself.
-        if: ${{ ((github.event_name != 'push' || steps.changes.outputs.inventory != 'false') && steps.pr_changes.outputs.e2e != 'false') && env.QA_IN_IMAGE != 'true' }}
+        if: ${{ steps.prepare.outputs.browser_due == 'true' && env.QA_IN_IMAGE != 'true' }}
         id: playwright-cache
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830  # v4
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ hashFiles('requirements.lock', '.qa-framework/requirements.lock') }}
 
-      - name: Install Playwright browsers
-        # `--with-deps` installs the OS-level libs Chromium needs (libnss, etc.).
-        # The browser binary itself is restored from cache when the key matches.
-        # OS-level apt packages are NOT cached and need to be reinstalled fresh.
-        # Skipped on push — saves ~2-3 min on every framework commit.
-        id: browser
-        if: (github.event_name != 'push' || steps.changes.outputs.inventory != 'false') && steps.pr_changes.outputs.e2e != 'false'
-        # Every browser test_run.browsers lists (chromium unless set).
-        run: |
-          # Image mode: the step succeeds (a later step reads its outcome); the
-          # framework's image has them already.
-          if [ "${QA_IN_IMAGE:-}" = "true" ]; then echo "The framework's image has them already."; exit 0; fi
-          bash "$QA_FRAMEWORK_ROOT/scripts/install_browser.sh" ${{ steps.test_run.outputs.browsers || 'chromium' }}
-
-      - name: Framework self-test (unit tests)
-        # Runs the framework's own unit tests FIRST as a gate. If the
-        # framework itself is broken, the generated code's trustworthiness is
-        # already in question, so we fail fast before running app E2E tests.
-        # Written to a SEPARATE junit file so it never mixes into the story
-        # report (Agent 5 only reports the app tests below).
-        #
-        # On push this step IS the job — every step after it is skipped.
-        # Deliberately NOT `if: always()`: a failure here must fail the run.
-        # The env holds no secret - these tests touch none, which is what
-        # makes the push path safe to run without any.
-        #
-        # No unexplained skip: a unit test that skips for a missing tool or
-        # package fails the gate (tests/unit/conftest.py). The browser tests
-        # may skip only when this job installed no browser on purpose (a push
-        # or a pull request that changes nothing a browser run reads); a
-        # project-state skip ("no page objects committed yet") is a fresh
-        # project's, never refused.
-        #
-        # `mkdir -p reports` because reports/ is gitignored and therefore
-        # absent from a fresh checkout.
-        #
-        # The framework's repository only: a client project (its copy of this
-        # workflow, scripts/client_sync.py) has no framework unit suite - the
-        # release it runs passed this gate before it was tagged.
-        if: env.QA_FRAMEWORK_SELF == 'true'
-        # A test stuck for 4 minutes prints its stack (faulthandler); the
-        # gate ends at 15 instead of holding the job (10 Dec 2026: a test that
-        # ran the live suite took 23 minutes and its log was lost on cancel).
-        timeout-minutes: 15
-        env:
-          UNIT_TESTS_NO_SKIPS: "1"
-          UNIT_TESTS_BROWSER: ${{ steps.browser.outcome == 'success' }}
-          # The framework's own suite is this repository's root project's,
-          # whichever project the pull request is for (scripts/qa_project.py).
-          QA_PROJECT_ROOT: ${{ github.workspace }}
-          QA_PROJECT_PATH: ""
-        #
-        # `-n auto`: one worker per CPU (pytest-xdist). The tests share no
-        # state between them, and the no-skip gate reads every worker's
-        # results in the main process (tests/unit/test_unit_suite_runs_in_parallel.py).
-        # `--durations=15` lists the slowest tests in the log, so a test that
-        # starts costing seconds is seen the day it lands.
-        run: |
-          mkdir -p reports
-          pytest tests/unit/ \
-            -n auto \
-            -o faulthandler_timeout=240 \
-            --durations=15 \
-            --junit-xml=reports/junit-unit.xml \
-            -v
-
+      # The logins reach the job only when its code was checked; the job
+      # hands them to the browser runs alone (core/job_runner.py, role app).
       - name: The application's login secrets (APP_USER_*, APP_PASSWORD*)
-        if: always() && (github.event_name != 'push' || steps.changes.outputs.inventory != 'false') && steps.pr_changes.outputs.e2e != 'false' && steps.browser.outcome == 'success' && (github.event_name != 'pull_request' || steps.safety.outcome == 'success')
+        if: always() && steps.prepare.outputs.logins == 'true'
         uses: ./.github/actions/app-secrets
         with:
           secrets: ${{ toJSON(secrets) }}
 
-      # ── WAIT FOR EARLIER PULL REQUESTS' BROWSER RUNS ──────────────
-      # Every PR's E2E drives the same live application with the same test
-      # accounts, and some of what a test does persists - so two PRs testing
-      # at once change each other's results. First come, first served: wait
-      # while a run of another PR that started earlier has not finished
-      # (scripts/e2e_turn.py explains why a shared concurrency group cannot
-      # do this). Bounded and fail-open: after MAX_WAIT_SECONDS, or if the
-      # runs cannot be read, the tests run anyway - a possible overlap is
-      # better than a stuck pipeline.
-      - name: Wait for earlier pull requests' browser runs
-        # always(): the E2E runs even when the unit gate failed, so the wait must too.
-        # The scheduled run on main takes its turn too, and pull requests wait
-        # for it: it drives the same application with the same accounts.
-        # Only for tests that share accounts (test_run.test_data: shared, the
-        # default, and per_worker - worker n of every run is the same account):
-        # tests that create their own data (test_owned) cannot change another
-        # run's results, so they do not wait (P1-11).
-        if: always() && (github.event_name == 'pull_request' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.pr_changes.outputs.e2e != 'false' && steps.test_run.outputs.takes_turns != 'false'
-        continue-on-error: true
+      - name: Run the tests (qa job agent4-test --phase run)
+        # The browser, the framework's unit gate (its own repository), the
+        # turn, the browser run, the probe and the retry, the marks.
+        id: run
+        if: ${{ !cancelled() }}
         env:
-          GH_TOKEN: ${{ github.token }}
-          BRANCH: ${{ github.head_ref || github.ref_name }}
-          MAX_WAIT_SECONDS: "900"
-        run: python -m scripts.agent4_steps wait --branch "$BRANCH"
+          QA_JOB_STATUS: ${{ job.status }}
+          QA_RUN_TOKEN: ${{ github.token }}
+        run: python -m scripts.qa job agent4-test --phase run
 
-      - name: Run app tests (generated E2E)
-        id: e2e
-        working-directory: ${{ env.QA_DIR || '.' }}
-        # Runs only on a complete setup: `steps.browser.outcome == 'success'`
-        # (the browser install has no always(), so its success means the
-        # dependencies installed and nothing before it failed), and on a pull
-        # request only after the code-safety check PASSED (S1) - fail closed.
-        # It used to need only "safety did not fail": on 1 Dec 2026 (run
-        # 46563593266) a dependency install failed, the safety check and the
-        # browser install were skipped, and the PR's test code was still
-        # imported with the application's login - every test then failed on
-        # "Executable doesn't exist", a setup failure reported as test failures.
-        # CI=true is auto-set by GitHub Actions, which our conftest.py uses
-        # to force headless mode (overriding config.yaml's headless: false).
-        # This junit.xml contains ONLY the app-under-test E2E results — it's
-        # what Agent 5 reads and reports to the Jira story, so the story's
-        # test counts reflect the feature, not framework internals.
-        # always() so a failed unit gate still yields E2E signal on a PR.
-        # Never on push: no browser is installed, and the app secrets this
-        # step needs are irrelevant to a framework change.
-        if: always() && (github.event_name != 'push' || steps.changes.outputs.inventory != 'false') && steps.pr_changes.outputs.e2e != 'false' && steps.browser.outcome == 'success' && (github.event_name != 'pull_request' || steps.safety.outcome == 'success')
-        # Application credentials. Feature files log in by ROLE; the
-        # `credentials` fixture (tests/step_defs/conftest.py) resolves the role
-        # from APP_USER_<ROLE> / APP_PASSWORD at runtime. The step before this
-        # one hands every secret so named to the job (.github/actions/
-        # app-secrets) - no role is listed here: the roles are the
-        # application's, and a client project runs a synced copy of this file.
-        # Nothing authenticating is ever committed to the repo.
-        env:
-          # X1: set only when this pull request runs a selection (empty: all).
-          AGENT4_SELECTION: ${{ steps.select.outputs.file }}
-          # P1-11: parallel workers (pytest-xdist) - more than 1 only when the
-          # tests do not share accounts (core/test_run.py makes it 1 otherwise).
-          # A per_worker or QA_ENV account (APP_USER_<ROLE>_W<n>,
-          # APP_USER_<ROLE>_<SUFFIX>) is a secret of that name: handed on too.
-          WORKERS: ${{ steps.test_run.outputs.workers || '1' }}
-        # Re-run a test ONLY when its failure names a temporary HTTP error from
-        # the application under test (5xx, 429): from CI the site answers some
-        # requests with 503 in short bursts while it loads fine in a browser
-        # (L14). BasePage.navigate() already retries a page load; this covers
-        # an action's own request (an add-to-cart call) failing that way. A
-        # real assertion failure, a 404 or a timeout is not re-run HERE; the
-        # retry step below gives every remaining failure one more try (F-19).
-        #
-        # This step never fails the job itself: pytest's exit code is kept as
-        # an output, and "Decide the E2E result" (the last step) fails the job
-        # on what is still failing after the retry - or on an interrupted run,
-        # a collection error or no tests at all.
-        run: python -m scripts.agent4_steps run
-
-      - name: Keep only the final attempt of re-run tests in the report
-        # pytest-rerunfailures writes every attempt as its own testcase, and a
-        # re-run attempt has no <failure> - Agent 5, the run summary and Agent 3
-        # would count it as a pass. Never fails the job.
-        if: always() && (github.event_name != 'push' || steps.changes.outputs.inventory != 'false') && steps.pr_changes.outputs.e2e != 'false'
-        working-directory: ${{ env.QA_DIR || '.' }}
-        run: python -m scripts.collapse_junit_reruns reports/junit.xml
-
-      - name: Check the application is up
-        # After a run with failures, ask the application directly
-        # (core/app_probe.py, scripts/app_probe.py): open the pages listed in
-        # app_under_test.health_check and look for elements always on them,
-        # waiting up to app_health.wait_minutes for it to come back. A failure
-        # says what the TEST saw; this says whether the APPLICATION was up.
-        # On 30 Oct 2026 all 17 tests failed on pages served without their
-        # content, and the next night all 17 passed - nothing told the two
-        # apart. Not up: the retry is skipped and every failure is marked an
-        # outage (not judged, never a defect) with what was served instead.
-        # Up, or the check could not run (`unknown`): the retry runs as before.
-        # Never fails the job; the report goes into the artifact.
-        id: probe
-        working-directory: ${{ env.QA_DIR || '.' }}
-        if: always() && (github.event_name != 'push' || steps.changes.outputs.inventory != 'false') && steps.pr_changes.outputs.e2e != 'false' && steps.e2e.outputs.exit_code == '1'
-        continue-on-error: true
-        run: python -m scripts.app_probe --report reports/app_probe.json
-
-      - name: Retry failed tests once
-        # F-19: a test that fails and then passes when run again is FLAKY - it
-        # counts as passed, and Agent 5 / the defect triage record it on the
-        # pipeline health issue, so it is never silently forgotten nor raised
-        # as a defect. A test that fails again is a failure, and only such a
-        # test can become a defect (defects.only_after_retry). Only when
-        # pytest reported failures (exit code 1) and the application was not
-        # found down. Every failure is retried up to MAX_RETRIED_TESTS - a cap
-        # against doubling a huge run, not a guess that many failures mean an
-        # outage: the application check above answers that. A failure past the
-        # cap is never raised as a defect; one health alert lists it.
-        id: retry
-        working-directory: ${{ env.QA_DIR || '.' }}
-        if: always() && (github.event_name != 'push' || steps.changes.outputs.inventory != 'false') && steps.pr_changes.outputs.e2e != 'false' && steps.e2e.outputs.exit_code == '1' && steps.probe.outputs.available != 'false' && steps.browser.outcome == 'success' && (github.event_name != 'pull_request' || steps.safety.outcome == 'success')
-        env:
-          MAX_RETRIED_TESTS: "100"
-          AGENT4_SELECTION: ${{ steps.select.outputs.file }}
-          # As the run: per-worker accounts exist only for parallel workers.
-          WORKERS: ${{ steps.test_run.outputs.workers || '1' }}
-        run: python -m scripts.agent4_steps retry
-
-      - name: Mark what the run learned about each test
-        # Merges the retry (a test that passed on it is marked `flaky`, or
-        # `outage_recovered` when its first failure was the application's
-        # outage) and marks every failure that says the application was
-        # unavailable `outage` - and every failure, when the application check
-        # found it not up (--app-probe) - (core/junit_marks.py) - so this summary,
-        # Agent 5, Agent 3 and the defect triage read one answer (F-7, F-19).
-        # Never fails the job.
-        if: always() && (github.event_name != 'push' || steps.changes.outputs.inventory != 'false') && steps.pr_changes.outputs.e2e != 'false'
-        working-directory: ${{ env.QA_DIR || '.' }}
-        run: python -m scripts.finalise_junit reports/junit.xml --retry reports/junit-retry.xml --app-probe reports/app_probe.json
-
-      # ── Allure ────────────────────────────────────────────────────────
-      #
-      # pytest writes reports/allure-results (raw JSON). Rendering it needs
-      # the Allure CLI, which is not on the runner - so without these steps
-      # the artifact contains results nobody can open without installing a
-      # tool first, and the report may as well not exist.
-      #
-      # Generated as a SINGLE FILE. A directory report fetches its data over
-      # XHR, which browsers block on file:// - so a downloaded folder shows
-      # "Loading..." for ever and reads as broken. One self-contained HTML
-      # opens by double-clicking, which is what somebody sent an artifact
-      # will actually do.
       - name: Restore Allure history
-        # TREND plots a series, and the series lives in the PREVIOUS report.
-        # Nothing carries it between CI runs, which is why the panel says
-        # "there is nothing to show" on the tenth run as loudly as the first.
-        # A cache is enough: losing it costs one flat trend, not a failure.
         if: always()
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830  # v4
         with:
@@ -617,17 +313,12 @@ jobs:
           restore-keys: |
             allure-history-
 
-      - name: Restore Allure history from the results store
-        # The cache above is dropped after 7 days unused; the Reports workflow
-        # keeps the default branch's history on the results store branch
-        # (RP2), so a quiet week does not reset the trend. Used only when the
-        # cache had none. Never fails the job.
-        if: always() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-        run: python -m scripts.agent4_steps allure-history
-
-      - name: Generate the Allure report
-        if: always()
-        run: python -m scripts.agent4_steps allure --artifact "pytest-report-${{ github.run_id }}"
+      - name: The Allure report (qa job agent4-test --phase report)
+        if: ${{ !cancelled() }}
+        env:
+          QA_JOB_STATUS: ${{ job.status }}
+          QA_RUN_TOKEN: ${{ github.token }}
+        run: python -m scripts.qa job agent4-test --phase report
 
       - name: Upload test report
         # Required because the `report` job runs on a separate runner and
@@ -637,7 +328,7 @@ jobs:
         # `report` job (the only consumer) does not run there, and 14-day
         # artifacts for every framework commit are pure storage cost — the
         # job summary below already names the failing tests.
-        if: always() && (github.event_name != 'push' || steps.changes.outputs.inventory != 'false')
+        if: always() && steps.prepare.outputs.upload == 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         # Only what someone reads: junit for Agent 5, the HTML report, the
         # one-file Allure report and the failure evidence. The multi-file
@@ -656,76 +347,27 @@ jobs:
             reports/allure-report/history/
           retention-days: 3
 
-      - name: Write test summary to Agent 4's run page
-        # Inline Python that parses the junit report(s) and writes a markdown
-        # summary to $GITHUB_STEP_SUMMARY. Replaces the buggy EnricoMi action.
-        # Visible at: PR -> Checks -> "Run Tests" -> Summary section at top.
-        #
-        # Summarises BOTH reports on a pull_request. It used to summarise only
-        # the app tests, so a failing framework unit gate showed up here as
-        # nothing at all - you had to open the step log to find it. On push
-        # there is no app report, so only the unit gate is listed.
-        if: always()  # run even when pytest fails - failures need reporting
+      - name: Write test summary to Agent 4's run page (qa job agent4-test --phase summary)
+        if: ${{ !cancelled() }}
         env:
-          # One line on purpose: a folded scalar would keep the newlines of an
-          # indented continuation inside the ${{ }}, and the expression would
-          # not evaluate.
-          # A client project runs no unit gate: its app report alone, or
-          # `none` when no browser test was due.
-          SUMMARY_REPORTS: ${{ env.QA_FRAMEWORK_SELF == 'true' && ((github.event_name == 'push' || steps.pr_changes.outputs.e2e == 'false') && 'reports/junit-unit.xml|Framework Unit Tests' || 'reports/junit-unit.xml|Framework Unit Tests;reports/junit.xml|App Tests (E2E)') || (((github.event_name == 'push' && steps.changes.outputs.inventory == 'false') || steps.pr_changes.outputs.e2e == 'false') && 'none' || 'reports/junit.xml|App Tests (E2E)') }}
-          E2E_UNIT_GATE: ${{ env.QA_FRAMEWORK_SELF }}
-          # Why the E2E did or did not run, so a green tick cannot mean less
-          # than it appears to. A summary reading "All 635 tests passed" with
-          # no mention of the browser invites the reader to assume the app
-          # tests passed too.
-          E2E_EVENT: ${{ github.event_name }}
-          E2E_DETECTOR: ${{ steps.changes.outputs.inventory }}
-          E2E_DETECTOR_OUTCOME: ${{ steps.changes.outcome }}
-          E2E_PR_VERDICT: ${{ steps.pr_changes.outputs.e2e }}
-          # S1: the code-safety check's outcome - a refusal skips the unit
-          # gate and the browser run, so the summary must say why.
-          E2E_SAFETY: ${{ steps.safety.outcome }}
-          # The browser install's outcome: not success where the E2E was due
-          # means the setup failed and nothing was tested.
-          E2E_SETUP: ${{ steps.browser.outcome }}
-        # The summary's logic is scripts/run_summary.py - Python any CI runs.
-        run: python3 -m scripts.run_summary
+          QA_JOB_STATUS: ${{ job.status }}
+          QA_RUN_TOKEN: ${{ github.token }}
+        run: python -m scripts.qa job agent4-test --phase summary
 
       - name: The tracker's settings (the ones its adapter declares)
-        # Every later step of the job has them; none here runs a pull request's code.
         if: ${{ !cancelled() }}
         uses: ./.github/actions/tracker-settings
         with:
           secrets: ${{ toJSON(secrets) }}
           vars: ${{ toJSON(vars) }}
 
-      - name: Decide the E2E result
-        # The run step keeps pytest's exit code instead of failing (so the
-        # retry can run). This fails the job on what is STILL failing after
-        # the retry, outages included - a test the application stopped was not
-        # tested, so the check must not go green - and on a run that was
-        # interrupted, could not collect, or produced no report or no tests.
-        # X6: a failure whose story awaits its deployment (X4) is expected,
-        # not a failure - so the required Run Tests check does not block a
-        # change story's pull request before the change is live. The tracker
-        # decides; unreadable (a fork's pull request has no secrets), every
-        # failure counts. Outages still fail.
-        if: always() && (github.event_name != 'push' || steps.changes.outputs.inventory != 'false') && steps.pr_changes.outputs.e2e != 'false' && steps.e2e.outcome != 'skipped'
-        working-directory: ${{ env.QA_DIR || '.' }}
-        run: python -m scripts.finalise_junit --verdict reports/junit.xml --exit-code "${{ steps.e2e.outputs.exit_code }}" --expected-failures
+      - name: Decide the E2E result (qa job agent4-test --phase verdict)
+        if: ${{ !cancelled() }}
+        env:
+          QA_JOB_STATUS: ${{ job.status }}
+          QA_RUN_TOKEN: ${{ github.token }}
+        run: python -m scripts.qa job agent4-test --phase verdict
 
-  # ─────────────────────────────────────────────────────────────
-  # Job 2: Agent 5 — Post test results back to Jira
-  # ─────────────────────────────────────────────────────────────
-  # `needs: test` means this runs AFTER the test job completes.
-  # `if: always() && github.event_name == 'pull_request'` ensures:
-  #   - Run even if tests failed (failed tests need to be reported too)
-  #   - Skip on workflow_dispatch (no PR context, no story key to find)
-  #
-  # Visible on PR as: "Agent 4 - Runner / Post Results to Jira"
-  # Also skipped when the test job ran no E2E (a prompts/docs-only PR):
-  # there is no app result to report, and such a branch has no story to
-  # report to.
   report:
     name: Post Results to Jira
     needs: test
@@ -795,52 +437,22 @@ jobs:
           secrets: ${{ toJSON(secrets) }}
           vars: ${{ toJSON(vars) }}
 
-      - name: Run Agent 5 (Reporter)
-        working-directory: ${{ env.QA_DIR || '.' }}
-        # Agent 5 reads:
-        #   - PR branch from GITHUB_HEAD_REF (auto-set by GHA on pull_request)
-        #   - PR number from PR_NUMBER env var (set explicitly here)
-        #   - junit.xml from the downloaded artifact
-        #   - Workflow context from GITHUB_* vars (auto-set)
+      - name: Run Agent 5 (Reporter) (qa job agent5)
+        # The run's own token (Agent 5 writes as the workflow), the light
+        # model, the pull request from the event (scripts/qa_job.py).
         env:
+          QA_JOB_STATUS: ${{ job.status }}
+          QA_RUN_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPO: ${{ vars.GH_REPO || github.repository }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           OPENAI_API_BASE: ${{ vars.OPENAI_API_BASE }}
-          # Model routing (backlog 1.2). Agent 5 writes a short prose summary —
-          # the cheapest capable tier is sufficient. All facts, links and counts
-          # in the report are appended by Python (build_final_comment), not the
-          # model, so a lighter model cannot degrade correctness here.
-          # Override with LLM_MODEL_LIGHT; falls back to LLM_MODEL, then Opus.
-          LLM_MODEL: ${{ vars.LLM_MODEL_LIGHT || vars.LLM_MODEL || 'claude-opus-4-6' }}
-          # A provider outage (5xx, timeout) falls back once to this model;
-          # the run says so where it posts (core/llm_client.py).
-          LLM_MODEL_FALLBACK: ${{ vars.LLM_MODEL_FALLBACK || vars.LLM_MODEL || 'claude-opus-4-6' }}
-          # Optional pricing (USD per 1M tokens) for cost tracking
+          LLM_MODEL: ${{ vars.LLM_MODEL }}
+          LLM_MODEL_LIGHT: ${{ vars.LLM_MODEL_LIGHT }}
+          LLM_MODEL_FALLBACK: ${{ vars.LLM_MODEL_FALLBACK }}
           LLM_PRICE_INPUT_PER_1M: ${{ vars.LLM_PRICE_INPUT_PER_1M }}
           LLM_PRICE_OUTPUT_PER_1M: ${{ vars.LLM_PRICE_OUTPUT_PER_1M }}
-          # PR_NUMBER is read directly from the pull_request event — no
-          # need for the artifact-passing workaround we used in the
-          # workflow_run version. Real PR event context is available here.
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          # Agent 5 reads the PR's changed files to scope the report to the
-          # story's own tests, and the impact-results step reads the repo.
-          # Without these the lookup failed silently ("GITHUB_TOKEN and
-          # GITHUB_REPO must be set") and every story was reported unscoped.
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GITHUB_REPO: ${{ vars.GH_REPO || github.repository }}
-        run: |
-          python -m agents.agent5_reporter --reports-dir reports/
+        run: python -m scripts.qa job agent5
 
-  # ─────────────────────────────────────────────────────────────
-  # Job 3: defect triage for runs on main (F-22)
-  # ─────────────────────────────────────────────────────────────
-  # A test failing on main reached nobody: Agent 5 reports only on a pull
-  # request's story. After a run on MAIN - the nightly schedule (F-21), a push
-  # that ran the E2E, or a manual run on main - this raises one defect per
-  # failing test and cause (core/defects.py), opens a pipeline health alert for
-  # an outage, and records flakes. Never on a pull request, and not when the
-  # test job was CANCELLED: a push to main cancels the run of the push before
-  # it (cancel-in-progress), and that run's missing report is no problem to
-  # report - the newer run is triaged instead.
   triage:
     name: Raise defects for failures on main
     needs: test
@@ -896,66 +508,47 @@ jobs:
           name: pytest-report-${{ github.run_id }}
           path: reports/
 
-      # ── PW2: a failure a changed selector explains, healed ───────────
-      # A test failing again after the retry, read as an element that never
-      # appeared: its pages are read live with the nightly check, a key whose
-      # element is still there with another selector is updated in ONE pull
-      # request, and the triage below raises no defect for that test
-      # (reports/heal.json). scripts/heal_selectors.py, core/selector_heal.py.
-      - name: Find failures a changed selector may explain
-        id: heal_plan
-        continue-on-error: true
-        run: python -m scripts.heal_selectors --reports-dir reports --plan
+      - name: Find failures a changed selector may explain (qa job agent4-triage --phase plan)
+        id: plan
+        env:
+          QA_JOB_STATUS: ${{ job.status }}
+        run: python -m scripts.qa job agent4-triage --phase plan
 
       - name: Agent identity (the GitHub App's token, else GH_PAT)
         id: identity
-        if: steps.heal_plan.outputs.needed == 'true'
+        if: steps.plan.outputs.heal == 'true'
         uses: ./.github/actions/agent-identity
         with:
           client-id: ${{ vars.GH_APP_CLIENT_ID }}
           private-key: ${{ secrets.GH_APP_PRIVATE_KEY }}
           fallback-token: ${{ secrets.GH_PAT }}
 
-      - name: Install Playwright browsers
-        if: ${{ (steps.heal_plan.outputs.needed == 'true') && env.QA_IN_IMAGE != 'true' }}
-        run: bash "$QA_FRAMEWORK_ROOT/scripts/install_browser.sh" chromium
-
       - name: The application's login secrets (APP_USER_*, APP_PASSWORD*)
-        if: steps.heal_plan.outputs.needed == 'true'
+        if: steps.plan.outputs.heal == 'true'
         uses: ./.github/actions/app-secrets
         with:
           secrets: ${{ toJSON(secrets) }}
 
       - name: The tracker's settings (the ones its adapter declares)
-        # Every later step of the job has them; none here runs a pull request's code.
         if: ${{ !cancelled() }}
         uses: ./.github/actions/tracker-settings
         with:
           secrets: ${{ toJSON(secrets) }}
           vars: ${{ toJSON(vars) }}
 
-      - name: Heal changed selectors
-        # Never fails the job: an unhealed failure is raised by the triage.
-        if: steps.heal_plan.outputs.needed == 'true'
-        continue-on-error: true
+      - name: Heal changed selectors, triage the run (qa job agent4-triage --phase triage)
+        # A heal (the browser, the light model, the agents' identity, the
+        # logins) only when the plan found one; then the triage.
+        if: ${{ !cancelled() && steps.plan.outcome != 'skipped' }}
         env:
+          QA_JOB_STATUS: ${{ job.status }}
+          QA_AGENT_TOKEN: ${{ steps.identity.outputs.token }}
+          GITHUB_REPO: ${{ vars.GH_REPO || github.repository }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           OPENAI_API_BASE: ${{ vars.OPENAI_API_BASE }}
-          # One light call per key whose live element has another name.
-          LLM_MODEL: ${{ vars.LLM_MODEL_LIGHT || vars.LLM_MODEL || 'claude-opus-4-6' }}
-          # A provider outage (5xx, timeout) falls back once to this model;
-          # the run says so where it posts (core/llm_client.py).
-          LLM_MODEL_FALLBACK: ${{ vars.LLM_MODEL_FALLBACK || vars.LLM_MODEL || 'claude-opus-4-6' }}
+          LLM_MODEL: ${{ vars.LLM_MODEL }}
+          LLM_MODEL_LIGHT: ${{ vars.LLM_MODEL_LIGHT }}
+          LLM_MODEL_FALLBACK: ${{ vars.LLM_MODEL_FALLBACK }}
           LLM_PRICE_INPUT_PER_1M: ${{ vars.LLM_PRICE_INPUT_PER_1M }}
           LLM_PRICE_OUTPUT_PER_1M: ${{ vars.LLM_PRICE_OUTPUT_PER_1M }}
-          GITHUB_TOKEN: ${{ steps.identity.outputs.token }}
-          GITHUB_REPO: ${{ vars.GH_REPO || github.repository }}
-          CI: 'true'
-        run: |
-          python -m scripts.heal_selectors --reports-dir reports \
-            --run-url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
-
-      - name: Triage the run
-        run: |
-          python -m scripts.triage_failures --reports-dir reports \
-            --run-url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+        run: python -m scripts.qa job agent4-triage --phase triage

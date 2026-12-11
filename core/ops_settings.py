@@ -137,7 +137,8 @@ DEFAULTS: dict = {
     # workflow files; another CI's pipeline sets its own (REUSE_FOR_NEW_PROJECT,
     # "Another CI system").
     "pipelines": {
-        "files": {"agent3_review": "agent3-reviewer.yml",
+        "files": {"agent0_impact": "agent0_impact.yml",
+                  "agent3_review": "agent3-reviewer.yml",
                   "agent4_run": "agent4_runner.yml",
                   "pipeline_health": "pipeline_health.yml"},
         "agent4_report": {"artifact_prefix": "pytest-report-", "file": "junit.xml"},

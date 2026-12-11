@@ -34,9 +34,12 @@ def _agent4():
 
 
 def _detector_step():
-    step = next(s for s in _agent4()["jobs"]["test"]["steps"] if s.get("id") == "pr_changes")
-    assert step["if"] == "github.event_name == 'pull_request'"
-    assert step.get("continue-on-error") is True
+    from core import job_runner as jr
+    from scripts.qa_job import JOBS
+    step = next(s for s in JOBS["agent4-test"].steps if s.id == "pr_changes")
+    assert step.allow_failure and step.phase == "detect"
+    assert [e for e in ("pull_request", "push", "schedule", "manual")
+            if step.when(jr.Ctx(e, {}))] == ["pull_request"]
     return step
 
 
@@ -44,7 +47,10 @@ def _run_detector(monkeypatch, tmp_path, files) -> str:
     """Run the command the workflow's step runs (scripts/agent4_steps.py
     pr-changes) with the pull request's files faked: `files` is what the
     repository host lists, None when it could not be read."""
-    assert _detector_step()["run"].strip() == 'python3 -m scripts.agent4_steps pr-changes --pr "$PR_NUMBER"'
+    from core import job_runner as jr
+    step = _detector_step()
+    assert jr.argv_of(step, jr.Ctx("pull_request", {"pr_number": "1"}, files={}))[2:] == \
+        ["scripts.agent4_steps", "pr-changes", "--pr", "1"]
     from scripts import agent4_steps
     monkeypatch.setattr(agent4_steps, "pr_files", lambda pr, without_removed=False: files)
     out = tmp_path / "out"
@@ -78,17 +84,23 @@ def test_the_rule_sees_the_projects_own_paths(monkeypatch, tmp_path):
 
 
 def test_browser_steps_and_the_report_honour_the_verdict():
+    from core import job_runner as jr
+    from scripts.qa_job import JOBS
+    job = JOBS["agent4-test"]
     jobs = _agent4()["jobs"]
-    guarded = [s["name"] for s in jobs["test"]["steps"]
-               if "steps.pr_changes.outputs.e2e != 'false'" in (s.get("if") or "")]
-    assert {"Cache Playwright browsers", "Install Playwright browsers",
-            "Run app tests (generated E2E)"} <= set(guarded)
-    assert jobs["test"]["outputs"]["e2e"] == "${{ steps.pr_changes.outputs.e2e }}"
+    no = {"pr_changes": {"outputs": {"e2e": "false"}}}
+    ran = [i for i, _ in jr.plan(job, "pull_request", {"pr_number": "1"}, assume=no)]
+    assert not {"browser", "e2e", "wait", "retry", "verdict"} & set(ran)
+    assert job.exports["browser_due"](jr.Ctx("pull_request", {}, steps=no)) == "false", \
+        "no browser cache either"
+    assert jobs["test"]["outputs"]["e2e"] == "${{ steps.detect.outputs.e2e }}"
     assert "needs.test.outputs.e2e != 'false'" in jobs["report"]["if"]
-    unit = next(s for s in jobs["test"]["steps"] if s["name"] == "Framework self-test (unit tests)")
     # The unit suite always runs in the framework's repository, whatever the
     # verdict; a client project (a synced copy of the workflow) has none.
-    assert unit["if"] == "env.QA_FRAMEWORK_SELF == 'true'"
+    unit = next(s for s in job.steps if s.id == "unit")
+    for self_, runs in (("true", True), ("false", False)):
+        c = jr.Ctx("pull_request", {}, steps=no, base_env={"QA_FRAMEWORK_SELF": self_})
+        assert unit.when(c) is runs
 
 
 def test_agent3_does_not_read_a_unit_only_green_as_evidence(monkeypatch):
