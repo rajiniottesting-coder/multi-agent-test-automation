@@ -95,6 +95,11 @@ OPTIONAL CAPABILITIES (scripts/setup.py, P2-16): `actions_setting_names() ->
 [name]` and `create_label(name, description)`. A host without them: setup says
 those checks were not run.
 
+OPTIONAL CAPABILITY: `get_latest_artifact_file(artifact_name, filename) ->
+bytes | None` - one file of the newest artifact of that name any CI run kept
+(Agent 0's scan reads the nightly drift report, scripts/qa_job.py). Without it
+the scan runs without the report, as when none was kept.
+
 OPTIONAL CAPABILITY: `remove_pr_label(pr_number, label) -> bool` takes a label
 off a pull request (scripts/raise_pr_defects.py, D6: the one-shot
 `raise-defect` label). Without it the label stays and a person removes it.

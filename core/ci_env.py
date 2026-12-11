@@ -423,6 +423,19 @@ def group_end() -> str:
     return "---"
 
 
+def mask(value: str) -> None:
+    """Keep `value` (a credential) out of the CI system's log from now on;
+    nothing on a system without such a command."""
+    value = _single_line(value).strip()
+    if not value:
+        return
+    sys_ = system()
+    if sys_ == "github":
+        print(f"::add-mask::{value}", flush=True)
+    elif sys_ == "azure":
+        print(f"##vso[task.setsecret]{value}", flush=True)
+
+
 def runner_os() -> str:
     """The operating system of the machine running the job."""
     import platform

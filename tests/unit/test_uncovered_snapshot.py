@@ -134,12 +134,16 @@ def test_the_nightly_check_runs_compare_and_keeps_its_report():
     from core import job_runner as jr
     from scripts.qa_job import JOBS
     steps = _jobs()["drift"]["steps"]
-    run = "\n".join(s.get("run", "") for s in steps)
-    assert "check_inventory_staleness --compare --json reports/drift.json" in run
+    check = dict(jr.plan(JOBS["agent0-drift"], "manual", {}, phase="drift"))["check"]
+    assert check[2:] == ["scripts.check_inventory_staleness", "--compare", "--json",
+                         "reports/drift.json"]
     upload = next(s for s in steps if "upload-artifact" in s.get("uses", ""))
     assert upload["with"]["name"] == "inventory-drift-report"
     assert upload["with"]["path"] == "reports/drift.json"
-    assert upload.get("if") == "always() && github.event.inputs.drift_report_run == ''"
+    assert upload.get("if") == "always() && steps.drift.outputs.keep == 'true'"
+    keep = JOBS["agent0-drift"].exports["keep"]
+    assert keep(jr.Ctx("manual", {})) == "true" and \
+        keep(jr.Ctx("manual", {"drift_report_run": "4"})) == "false"
     health = yaml.safe_load((Path(__file__).resolve().parents[2] / ".github" / "workflows"
                              / "inventory_health.yml").read_text(encoding="utf-8"))
     kept = [s for s in health["jobs"]["verify"]["steps"]
@@ -151,19 +155,23 @@ def test_the_nightly_check_runs_compare_and_keeps_its_report():
 
 
 def test_the_scan_fetches_it_without_ever_failing_on_it():
+    from scripts.qa_job import JOBS
     job = _jobs()["scan"]
     # actions: write since the job also starts Agent 1 (core/handoff.py);
     # it includes the read the artifact fetch needs. Nothing else is granted.
     assert job["permissions"] == {"contents": "read", "actions": "write"}
-    names = [s.get("name") for s in job["steps"]]
-    fetch = names.index("Fetch the latest nightly drift report")
-    assert fetch < names.index("Run Agent 0")
-    assert job["steps"][fetch]["continue-on-error"] is True
-    assert "inventory-drift-report" in job["steps"][fetch]["run"]
+    ids = [s.id for s in JOBS["agent0-scan"].steps]
+    assert ids.index("fetch") < ids.index("agent0")
+    fetch = JOBS["agent0-scan"].steps[ids.index("fetch")]
+    assert fetch.allow_failure and "inventory-drift-report" in fetch.run
 
 
 def test_the_scan_passes_the_snapshot_to_both_modes():
-    run = next(s for s in _jobs()["scan"]["steps"] if s.get("name") == "Run Agent 0")["run"]
-    calls = [line for line in run.splitlines() if "python -m agents.agent0_impact" in line]
-    assert len(calls) == 2                       # --story and --scan
-    assert all(line.rstrip().endswith('"${SNAP[@]}"') for line in calls)   # an array
+    from core import job_runner as jr
+    from scripts.qa_job import JOBS
+    files = {"reports/drift.json": True}
+    for inputs in ({}, {"story_key": "S-1"}):
+        planned = dict(jr.plan(JOBS["agent0-scan"], "manual", inputs, files=files))["agent0"]
+        assert planned[-2:] == ["--uncovered-snapshot", "reports/drift.json"]
+        assert "--uncovered-snapshot" not in dict(jr.plan(JOBS["agent0-scan"], "manual",
+                                                         inputs))["agent0"]

@@ -106,64 +106,25 @@ jobs:
           python -m pip install --upgrade pip
           pip install --require-hashes -r "$QA_FRAMEWORK_ROOT/requirements.lock"
 
-      - name: Open the results store
-        id: store
-        env:
-          GITHUB_TOKEN: ${{ steps.identity.outputs.token }}
-        run: |
-          set -euo pipefail
-          BRANCH=$(python -c "from core.ops_settings import section; print(section('reporting')['store_branch'])")
-          echo "branch=$BRANCH" >> "$GITHUB_OUTPUT"
-          AUTH=$(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)
-          echo "::add-mask::$AUTH"
-          git config --local http.https://github.com/.extraheader "AUTHORIZATION: basic $AUTH"
-          git config --global user.name "github-actions[bot]"
-          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          if git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null; then
-            git fetch --depth 1 origin "$BRANCH:refs/remotes/origin/$BRANCH"
-            git worktree add -B "$BRANCH" store "origin/$BRANCH"
-          else
-            echo "No $BRANCH branch yet: starting an empty store."
-            git worktree add --orphan -b "$BRANCH" store
-          fi
-
       - name: The tracker's settings (the ones its adapter declares)
-        # Every later step of the job has them; none here runs a pull request's code.
         if: ${{ !cancelled() }}
         uses: ./.github/actions/tracker-settings
         with:
           secrets: ${{ toJSON(secrets) }}
           vars: ${{ toJSON(vars) }}
 
-      - name: Record new runs
-        id: record
+      - name: Record the runs (qa job reports --phase store)
+        # The results store (its branch, checked out with the agents'
+        # identity), the new runs recorded, the latest run's Allure report -
+        # the framework's steps (scripts/qa_job.py, scripts/reports_store.py).
+        id: store
         env:
-          GITHUB_TOKEN: ${{ steps.identity.outputs.token }}
+          QA_JOB_STATUS: ${{ job.status }}
+          QA_AGENT_TOKEN: ${{ steps.identity.outputs.token }}
           GITHUB_REPO: ${{ vars.GH_REPO || github.repository }}
-        run: python -m scripts.record_results --store store
-
-      - name: Take the latest run's Allure report
-        if: github.event_name == 'workflow_dispatch' || steps.record.outputs.recorded != '0'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -uo pipefail
-          mkdir -p site/allure
-          RUN=$(python -c "from core.results_store import read_runs; r = read_runs('store'); print(r[-1]['run_id'] if r else '')")
-          if [ -n "$RUN" ] && gh run download "$RUN" -R "$GITHUB_REPOSITORY" -n "pytest-report-$RUN" -D "$RUNNER_TEMP/rep" \
-             && [ -f "$RUNNER_TEMP/rep/allure-single/index.html" ]; then
-            cp "$RUNNER_TEMP/rep/allure-single/index.html" site/allure/index.html
-            echo "Allure report of run $RUN taken."
-            # Its trend history, for Agent 4's next run on the default branch
-            # when its cache is gone (RP2).
-            if [ -d "$RUNNER_TEMP/rep/allure-report/history" ]; then
-              rm -rf store/allure-history
-              cp -r "$RUNNER_TEMP/rep/allure-report/history" store/allure-history
-            fi
-          else
-            echo "::notice::The latest run's Allure report is not available (its artifact lasts 3 days)."
-            printf '%s' "<!doctype html><meta charset=utf-8><title>Allure report</title><p>The Allure report of the latest recorded run is no longer available: a run's report is kept for 3 days. It returns with the next run. <a href='../index.html'>Back to the dashboard</a></p>" > site/allure/index.html
-          fi
+          QA_RUN_TOKEN: ${{ github.token }}
+          QA_RUN_REPO: ${{ github.repository }}
+        run: python -m scripts.qa job reports --phase store
 
       - name: Is GitHub Pages on?
         # Pages is a repository setting (Settings -> Pages), and a private
@@ -174,7 +135,7 @@ jobs:
         # nothing (#635); then each run warned. Pages off is a chosen state:
         # it is asked here, quietly, and the summary says where the pages are.
         id: has_pages
-        if: github.event_name == 'workflow_dispatch' || steps.record.outputs.recorded != '0'
+        if: steps.store.outputs.publish == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         # Only GitHub's "Not Found" (HTTP 404) means off. Any other failure - a
@@ -201,51 +162,15 @@ jobs:
         if: steps.has_pages.outputs.on == 'true'
         uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b  # v5
 
-      - name: Build the site
-        # On the active sprint's last day it also records the sprint's summary
-        # on the tracker (RP7); by hand, the input does it at once.
-        if: github.event_name == 'workflow_dispatch' || steps.record.outputs.recorded != '0'
+      - name: Build and keep the site (qa job reports --phase site)
+        # The pages, a copy of them on the store, the store saved.
+        if: ${{ !cancelled() && steps.store.outcome != 'skipped' }}
         env:
+          QA_JOB_STATUS: ${{ job.status }}
           SITE_URL: ${{ steps.pages.outputs.base_url }}
-          # The board whose active sprint the PDF and the sprint summary cover.
-          SPRINT_SUMMARY: ${{ inputs.sprint_summary && 'force' || 'auto' }}
-        run: python -m scripts.build_site --store store --out site --site-url "$SITE_URL" --sprint-summary "$SPRINT_SUMMARY"
-
-      - name: Keep a copy of the pages on the store
-        # RP9: a folder on a person's machine that pulls the store branch has
-        # the latest pages and PDF without opening GitHub (GUIDE -> Reports in
-        # a folder). Small files only: the Allure report stays on Pages.
-        if: github.event_name == 'workflow_dispatch' || steps.record.outputs.recorded != '0'
-        run: |
-          rm -rf store/latest && mkdir -p store/latest
-          for f in site/*.html site/summary.pdf site/data.json; do
-            [ -f "$f" ] && cp "$f" store/latest/
-          done
-          ls store/latest
-
-      - name: Save the results store
-        # Before the deploy: a site never shows numbers the store lost.
-        #
-        # ONE commit, replaced each time - no git history. The files are the
-        # history (runs.jsonl, results/, trimmed to reporting.keep_days); a
-        # commit per run kept every earlier copy of the pages and PDFs as well,
-        # and a clone of the branch reached 14 MB on its first day (13 Nov
-        # 2026). Runs of this workflow take turns (concurrency group), so the
-        # forced replace never drops another run's results.
-        if: github.event_name == 'workflow_dispatch' || steps.record.outputs.recorded != '0'
-        env:
-          BRANCH: ${{ steps.store.outputs.branch }}
-        run: |
-          set -euo pipefail
-          cd store
-          git add -A
-          if git diff --cached --quiet; then
-            echo "Store unchanged."; exit 0
-          fi
-          git checkout -q --orphan store-snapshot
-          git commit -q -m "Test results and reports ($(date -u +%Y-%m-%dT%H:%MZ))"
-          git push -q --force origin "HEAD:refs/heads/$BRANCH"
-          echo "Store saved: $(git ls-files | wc -l) file(s), $(du -sh --exclude=.git . | cut -f1)."
+          QA_AGENT_TOKEN: ${{ steps.identity.outputs.token }}
+          GITHUB_REPO: ${{ vars.GH_REPO || github.repository }}
+        run: python -m scripts.qa job reports --phase site
 
       - name: Upload the site
         if: steps.has_pages.outputs.on == 'true'
@@ -264,7 +189,7 @@ jobs:
         run: |
           {
             echo "### Reports"
-            echo "Runs recorded this time: ${{ steps.record.outputs.recorded || '0' }}"
+            echo "Runs recorded this time: ${{ steps.store.outputs.recorded || '0' }}"
             if [ -n "${{ steps.deploy.outputs.page_url }}" ]; then
               echo "Published: ${{ steps.deploy.outputs.page_url }}"
             elif [ "${{ steps.has_pages.outputs.on }}" = "false" ]; then
