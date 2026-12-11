@@ -612,6 +612,9 @@ repository or its registry once a project has it:
   refuses an image of another version than `.framework-version` names.
   Unset, a job runs on the runner from a release checkout, as before.
 - **Another CI system:** the image as the job's image (`templates/ci/`).
+- **Platform:** the image is built for `linux/amd64`, what CI runners use. On
+  an arm64 machine (an Apple Silicon Mac, say) Docker runs it under emulation:
+  `docker run --platform linux/amd64 ...`.
 
 `templates/client/README.md` (also in the image, `/opt/qa-framework/templates/client/`)
 is the project's own guide to all of this.
