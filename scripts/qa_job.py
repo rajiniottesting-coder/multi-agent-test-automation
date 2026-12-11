@@ -374,10 +374,126 @@ INVENTORY_DRAFT = Job("inventory-draft", "Draft an inventory from the live appli
 ])
 
 
+# ── Inventory Health: every selector checked on the live application ──
+
+DRIFT, PROBE = "reports/drift.json", "reports/app_probe.json"
+
+
+def _staleness(c: Ctx) -> list:
+    page = ["--page", c.input("page")] if c.input("page") else []
+    return [PYTHON, "-m", "scripts.check_inventory_staleness", "--compare", "--fail-on-breakage",
+            "--json", DRIFT, *page]
+
+
+def _app_up(c: Ctx):
+    """True / False as the probe found the application; None: not known."""
+    found = c.read_json(PROBE)
+    return found.get("available") if isinstance(found, dict) else None
+
+
+def _second_reading(c: Ctx):
+    """A second reading only when the application is known to be up."""
+    return _staleness(c) if _app_up(c) is True else None
+
+
+def _keep_only_when_up(c: Ctx) -> int:
+    if Path(DRIFT).is_file() and _app_up(c) is False:
+        Path(DRIFT).unlink()
+        print("The application was not up: the report is not kept or handed on.")
+    return 0
+
+
+def _whole_inventory(c: Ctx) -> bool:
+    """A run for one page hands nothing to Agent 0."""
+    return not c.input("page")
+
+
+def _hand_to_agent0(c: Ctx):
+    if not c.exists(DRIFT):
+        return None
+    from core import ci_env
+    return [PYTHON, "-m", "scripts.qa_job", "--start-pipeline", "agent0_impact.yml",
+            "--ref", "main", "--input", "mode=drift",
+            "--input", f"drift_report_run={c.input('run_id') if c.planning else ci_env.run_id()}",
+            "--if-agent0-enabled"]
+
+
+def _hand_note(c: Ctx) -> str:
+    return ("" if c.exists(DRIFT)
+            else "No report to hand over (login failed, or the application was not up).")
+
+
+def _health_report(c: Ctx) -> list:
+    from core import ci_env
+    return [PYTHON, "-m", "scripts.inventory_health_report", "--code", c.out("verify", "code"),
+            "--retry-code", c.out("retry", "code"), "--output", "reports/inventory-health.txt",
+            "--app-probe", PROBE, "--alert",
+            "--run-url", c.input("run_url") if c.planning else ci_env.run_url()]
+
+
+INVENTORY_HEALTH = Job("inventory-health", "Check every inventory selector on the live application", [
+    Step("browser", "Install Playwright browsers",
+         lambda c: ["bash", f"{c.var('QA_FRAMEWORK_ROOT')}/scripts/install_browser.sh", "chromium"],
+         when=lambda c: SUCCESS(c) and c.var("QA_IN_IMAGE") != "true", phase="check"),
+    Step("verify", "Verify inventory selectors", _staleness, creds=("app",),
+         env=lambda c: {"CI": "true"}, dirs=("reports",), log="reports/inventory-health.txt",
+         record_code=True, allow_failure=True, phase="check"),
+    Step("probe", "Check the application is up",
+         [PYTHON, "-m", "scripts.app_probe", "--report", PROBE],
+         when=lambda c: ALWAYS(c) and c.out("verify", "code") != "0",
+         env=lambda c: {"CI": "true"}, allow_failure=True, phase="check"),
+    Step("retry", "Verify once more when the application is up", _second_reading,
+         when=lambda c: ALWAYS(c) and c.out("verify", "code") != "0",
+         say=lambda c: ("" if _app_up(c) is True
+                        else "The application is not known to be up: no second reading."),
+         creds=("app",), env=lambda c: {"CI": "true"}, remove=(DRIFT,),
+         log="reports/inventory-health-retry.txt", record_code=True, allow_failure=True,
+         phase="check"),
+    Step("keep", "Keep the report only when the application was up", None, when=ALWAYS,
+         do=_keep_only_when_up, phase="check"),
+    # Between: the pipeline file keeps the drift report for Agent 0 (an artifact).
+    Step("handoff", "Hand the report to Agent 0", _hand_to_agent0, say=_hand_note,
+         when=lambda c: ALWAYS(c) and _whole_inventory(c), creds=("run",), phase="handoff"),
+    # Between: the tracker's settings (the report's alert is a tracker issue).
+    Step("report", "Report", _health_report, when=ALWAYS, phase="report"),
+], exports={"whole": lambda c: "true" if _whole_inventory(c) else "false"})
+
+
 JOBS = {job.name: job for job in (AGENT1, AGENT2, AGENT3, AGENT2_FIX, STORY_DONE, COVERAGE,
                                   RAISE_DEFECTS, DEPLOYMENT, DELETE_ISSUES, REVERT_WRITES,
                                   SWEEPER, PIPELINE_HEALTH, ARTIFACT_CLEANUP, SETUP,
-                                  INVENTORY_DRAFT)}
+                                  INVENTORY_DRAFT, INVENTORY_HEALTH)}
+
+
+# ── starting another pipeline (the repository host's dispatch) ────
+
+def start_pipeline(argv: list) -> int:
+    """`--start-pipeline NAME [--ref REF] [--input k=v ...] [--if-agent0-enabled]`:
+    start the pipeline NAME through the repository host
+    (RepoHost.dispatch_workflow)."""
+    ap = argparse.ArgumentParser(prog="qa job --start-pipeline")
+    ap.add_argument("name")
+    ap.add_argument("--ref", default="main")
+    ap.add_argument("--input", action="append")
+    ap.add_argument("--if-agent0-enabled", action="store_true",
+                    help="only when agents.agent0_impact.enabled (else say so, start nothing)")
+    args = ap.parse_args(argv)
+    if args.if_agent0_enabled:
+        from core.impact_settings import impact_settings
+        if not impact_settings()["enabled"]:
+            print("Agent 0 is off (agents.agent0_impact.enabled): the report is kept, "
+                  "not analysed.")
+            return 0
+    from integrations.repo_host import get_repo_host
+    from integrations.tracker import capability
+    host = get_repo_host()
+    dispatch = capability(host, "dispatch_workflow")
+    if dispatch is None:
+        print(f"the repository host cannot start {args.name}: nothing started", file=sys.stderr)
+        return 1
+    dispatch(args.name, args.ref, _pairs(args.input, "--input"))
+    print(f"{args.name} started on {args.ref}.")
+    return 0
 
 
 # ── the command ───────────────────────────────────────────────────
@@ -406,6 +522,9 @@ def _assumed(items: list) -> dict:
 
 
 def main(argv=None) -> int:
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv[:1] == ["--start-pipeline"]:
+        return start_pipeline(argv[1:])
     ap = argparse.ArgumentParser(prog="qa job", description=__doc__.split("\n")[0])
     ap.add_argument("name", nargs="?", help="the job (--list: the jobs)")
     ap.add_argument("--phase", help="run one phase of a job in phases")
