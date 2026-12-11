@@ -795,7 +795,13 @@ def test_every_tool_a_synced_workflow_calls_is_in_the_image():
                              if re.search(rf"(^|[\s|;&(`$]){re.escape(t)}(\s|$)", line.strip())}
     used.discard("docker")              # only named in an error message's advice
     assert used <= in_image, sorted(used - in_image)
-    assert {"gh", "unzip", "git"} <= used           # what the pipeline calls today
+    # what the pipeline calls today: gh (GitHub Pages' check); the jobs' own
+    # steps call git from Python (scripts/reports_store.py), bash (the
+    # browser install) and pytest (the unit gate)
+    assert {"gh"} <= used
+    jobs = (REPO / "scripts" / "qa_job.py").read_text(encoding="utf-8")
+    assert set(re.findall(r'\["(bash|pytest|git)"', jobs)) == {"bash", "pytest"}
+    assert "git" in apt
 
 
 def test_every_flow_a_synced_workflow_runs_is_a_qa_command():

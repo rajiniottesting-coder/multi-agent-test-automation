@@ -323,3 +323,46 @@ def test_a_step_can_log_record_its_code_and_remove_a_file_first(ci, tmp_path, mo
     assert jr.run(job) == 0, "a recorded code is the step's output, not its failure"
     assert (tmp_path / "out" / "check.txt").read_text() == "read\nFalse\n"
     assert "seen=success" in ci.read_text()
+
+
+def test_the_github_hosts_helpers_the_jobs_use(monkeypatch):
+    """git's sign-in and identity for the results store, and a run's artifact
+    fetched without handing the token to the storage it redirects to."""
+    import base64
+    import io
+    import urllib.error
+    import urllib.request
+    from integrations import github_rest as gr
+    key, value = gr.git_http_auth("t0k")
+    assert key == "http.https://github.com/.extraheader"
+    assert base64.b64decode(value.split()[-1]).decode() == "x-access-token:t0k"
+    assert gr.git_identity()[0] == "github-actions[bot]"
+    monkeypatch.setattr(gr, "repository", lambda repo=None: "o/r")
+    monkeypatch.setattr(gr, "_json", lambda path, params=None: {"artifacts": [
+        {"name": "rep-1", "expired": False, "created_at": "2026-01-01",
+         "archive_download_url": "https://api/x/zip"},
+        {"name": "rep-1", "expired": True, "created_at": "2026-02-01",
+         "archive_download_url": "https://api/old/zip"}]})
+    monkeypatch.setenv("GITHUB_TOKEN", "t0k")
+    seen = []
+
+    class Opener:
+        def open(self, req, timeout=None):
+            seen.append((req.full_url, req.get_header("Authorization")))
+            raise urllib.error.HTTPError(req.full_url, 302, "Found",
+                                         {"Location": "https://storage/signed"}, io.BytesIO())
+    monkeypatch.setattr(urllib.request, "build_opener", lambda *h: Opener())
+
+    class Resp(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+    monkeypatch.setattr(urllib.request, "urlopen",
+                        lambda url, timeout=None: seen.append((url, None)) or Resp(b"ZIP"))
+    assert gr.run_artifact_zip(9, "rep-1") == b"ZIP"
+    assert seen == [("https://api/x/zip", "Bearer t0k"), ("https://storage/signed", None)], \
+        "the newest unexpired artifact; the token never goes to the storage"
+    monkeypatch.setattr(gr, "_json", lambda path, params=None: {"artifacts": []})
+    assert gr.run_artifact_zip(9, "rep-1") is None

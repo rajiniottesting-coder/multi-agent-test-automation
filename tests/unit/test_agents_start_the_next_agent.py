@@ -207,19 +207,27 @@ def _start_steps(job):
 
 
 def test_agent0_starts_agent1_after_its_story_analysis():
+    from core import job_runner as jr
+    from scripts.qa_job import JOBS
     job = _wf("agent0_impact.yml")["jobs"]["scan"]
-    names = [s.get("name") or "" for s in job["steps"]]
-    (step,) = _start_steps(job)
-    assert names.index(step["name"]) == names.index("Run Agent 0") + 1
-    assert "--agent agent1_analyst" in step["run"]
-    assert step["if"].startswith("always()") and "dry_run != 'true'" in step["if"]
-    assert step.get("continue-on-error") is True
     assert job["permissions"]["actions"] == "write"
-    assert step["env"]["GITHUB_TOKEN"] == "${{ github.token }}", \
+    run = next(s for s in job["steps"] if "qa job agent0-scan" in str(s.get("run")))
+    assert run["env"]["QA_RUN_TOKEN"] == "${{ github.token }}", \
         "the built-in token: a workflow_dispatch it makes still runs"
-    for name, other in _wf("agent0_impact.yml")["jobs"].items():
-        if name != "scan":
-            assert not _start_steps(other), f"{name}: only the story analysis releases stories"
+    spec = JOBS["agent0-scan"]
+    ids = [s.id for s in spec.steps]
+    assert ids.index("handoff") == ids.index("agent0") + 1
+    start = spec.steps[ids.index("handoff")]
+    assert start.allow_failure and start.creds == ("run",)
+    assert start.run[2:] == ["scripts.start_agent", "--agent", "agent1_analyst"]
+    after_red = [i for i, _ in jr.plan(spec, "schedule", assume={"agent0": {"outcome": "failure"}})]
+    assert "handoff" in after_red, "always()"
+    assert "handoff" not in [i for i, _ in jr.plan(spec, "manual", {"dry_run": "true"})]
+    for name, other in JOBS.items():
+        if name not in ("agent0-scan", "agent1", "agent2"):
+            assert not any(argv and "scripts.start_agent" in argv
+                           for _, argv in jr.plan(other, "manual", {})), \
+                f"{name}: only the story analysis releases stories"
 
 
 # ── restart only after progress (3-4 Nov 2026) ─────────────────────────
@@ -277,8 +285,9 @@ def test_recording_never_fails_the_run(tmp_path, monkeypatch):
 
 
 def test_agent0_starting_agent1_passes_no_record():
-    (step,) = _start_steps(_wf("agent0_impact.yml")["jobs"]["scan"])
-    assert "--waiting-before" not in step["run"], "a story released to Agent 1 is new work"
+    from scripts.qa_job import JOBS
+    start = next(s for s in JOBS["agent0-scan"].steps if s.id == "handoff")
+    assert "--waiting-before" not in start.run, "a story released to Agent 1 is new work"
 
 
 def test_the_script_passes_the_record_to_the_decision(tmp_path, monkeypatch):

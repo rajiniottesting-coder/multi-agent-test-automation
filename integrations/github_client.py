@@ -337,6 +337,37 @@ class GitHubClient:
             logger.warning(f"Could not read {filename} from run {run_id}: {error_text(e)}")
             return None
 
+    def get_latest_artifact_file(self, artifact_name: str, filename: str) -> Optional[bytes]:
+        """Optional capability: one file of the newest unexpired artifact named
+        `artifact_name` that any run of this repository uploaded (the nightly
+        drift report Agent 0's scan reads), or None. Never raises."""
+        import io
+        import zipfile
+
+        import requests
+        headers = {"Authorization": f"Bearer {self.token}",
+                   "Accept": "application/vnd.github+json"}
+        try:
+            listed = requests.get(f"https://api.github.com/repos/{self.repo.full_name}/actions/artifacts",
+                                  params={"name": artifact_name, "per_page": 10},
+                                  headers=headers, timeout=30)
+            listed.raise_for_status()
+            alive = [a for a in listed.json().get("artifacts") or [] if not a.get("expired")]
+            if not alive:
+                logger.info(f"No unexpired artifact named {artifact_name!r}")
+                return None
+            newest = max(alive, key=lambda a: str(a.get("created_at") or ""))
+            resp = requests.get(newest["archive_download_url"], headers=headers, timeout=60)
+            resp.raise_for_status()
+            with zipfile.ZipFile(io.BytesIO(resp.content)) as zf:
+                member = next((n for n in zf.namelist() if n.rsplit("/", 1)[-1] == filename), None)
+                return zf.read(member) if member else None
+        except Exception as e:                                   # noqa: BLE001
+            from core.redaction import error_text
+            logger.warning(f"Could not read {filename} of artifact {artifact_name!r}: "
+                           f"{error_text(e)}")
+            return None
+
     def get_pr_comments(self, pr_number: int) -> list[str]:
         """Comment bodies on a PR."""
         try:

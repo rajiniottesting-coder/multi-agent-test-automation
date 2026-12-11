@@ -105,17 +105,12 @@ jobs:
         uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5
         with:
           python-version: "3.13"
-      - name: Read agents.agent0_impact.enabled
+      - name: Read agents.agent0_impact.enabled (qa job agent0-gate)
         id: read
-        # pyyaml only, so the gate is quick on every run while Agent 0 is off.
-        # tests/unit/test_agent0_workflow_gate.py fails if this snippet ever
-        # imports more than pyyaml and the standard library.
         run: |
           pip install pyyaml --quiet
-          python - <<'PYEOF' >> "$GITHUB_OUTPUT"
-          from core.impact_settings import impact_settings
-          print(f"enabled={str(impact_settings()['enabled']).lower()}")
-          PYEOF
+          python -m scripts.qa job agent0-gate
+
 
   scan:
     name: Analyse, hand over, reconcile
@@ -168,22 +163,6 @@ jobs:
           else  # a checkout of a commit older than the lock (SECURITY.md)
             pip install -r "$QA_FRAMEWORK_ROOT/requirements.txt"
           fi
-      - name: Fetch the latest nightly drift report
-        # Optional input for the uncovered-element hint. Missing, expired or
-        # unreachable just means no hint - the scan never fails on it. Agent 0
-        # itself refuses a report older than uncovered_max_age_hours.
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          mkdir -p reports
-          id=$(gh api "repos/${{ github.repository }}/actions/artifacts?name=inventory-drift-report&per_page=10" \
-                 --jq '[.artifacts[] | select(.expired == false)] | sort_by(.created_at) | last | .id // empty')
-          if [ -n "$id" ]; then
-            gh api "repos/${{ github.repository }}/actions/artifacts/$id/zip" > reports/drift.zip
-            unzip -o -q reports/drift.zip -d reports
-            rm -f reports/drift.zip
-          fi
       - name: The tracker's settings (the ones its adapter declares)
         # Every later step of the job has them; none here runs a pull request's code.
         if: ${{ !cancelled() }}
@@ -192,47 +171,24 @@ jobs:
           secrets: ${{ toJSON(secrets) }}
           vars: ${{ toJSON(vars) }}
 
-      - name: Run Agent 0
+      - name: Agent 0 (qa job agent0-scan)
+        # The nightly drift report (through the repository host), Agent 0 on
+        # a story or a scan, then Agent 1 started when a story waits for it -
+        # the framework's steps (scripts/qa_job.py).
         env:
-          # Inputs reach the script as variables, never as text spliced into it.
-          IN_STORY_KEY: ${{ github.event.inputs.story_key }}
-          IN_FORCE: ${{ github.event.inputs.force }}
-          IN_DRY_RUN: ${{ github.event.inputs.dry_run }}
+          QA_JOB_STATUS: ${{ job.status }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           OPENAI_API_BASE: ${{ vars.OPENAI_API_BASE }}
-          LLM_MODEL: ${{ vars.LLM_MODEL || 'claude-opus-4-6' }}
-          # A provider outage (5xx, timeout) falls back once to this model;
-          # the run says so where it posts (core/llm_client.py).
-          LLM_MODEL_FALLBACK: ${{ vars.LLM_MODEL_FALLBACK || vars.LLM_MODEL_LIGHT }}
+          LLM_MODEL: ${{ vars.LLM_MODEL }}
+          LLM_MODEL_LIGHT: ${{ vars.LLM_MODEL_LIGHT }}
+          LLM_MODEL_FALLBACK: ${{ vars.LLM_MODEL_FALLBACK }}
           LLM_PRICE_INPUT_PER_1M: ${{ vars.LLM_PRICE_INPUT_PER_1M }}
           LLM_PRICE_OUTPUT_PER_1M: ${{ vars.LLM_PRICE_OUTPUT_PER_1M }}
-          GITHUB_TOKEN: ${{ steps.identity.outputs.token }}
+          QA_AGENT_TOKEN: ${{ steps.identity.outputs.token }}
           GITHUB_REPO: ${{ vars.GH_REPO || github.repository }}
-        run: |
-          # Optional flags as arrays: an empty one passes nothing, and a flag
-          # with a value stays one argument each (shellcheck SC2086).
-          DRY=()
-          if [ "$IN_DRY_RUN" = "true" ]; then DRY=(--dry-run); fi
-          SNAP=()
-          if [ -f reports/drift.json ]; then SNAP=(--uncovered-snapshot reports/drift.json); fi
-          FORCE=()
-          if [ "$IN_FORCE" = "true" ]; then FORCE=(--force); fi
-          if [ -n "$IN_STORY_KEY" ]; then
-            python -m agents.agent0_impact --story "$IN_STORY_KEY" "${DRY[@]}" "${FORCE[@]}" "${SNAP[@]}"
-          else
-            python -m agents.agent0_impact --scan "${DRY[@]}" "${SNAP[@]}"
-          fi
-      - name: Start Agent 1 when a story waits for it
-        # GitHub drops most scheduled runs of a quiet repository: a story
-        # released to ai-ready waited hours for Agent 1's schedule. Asks the
-        # tracker with Agent 1's own selection; starts nothing without work.
-        # Also after a failed analysis: a story released before it still waits.
-        if: always() && github.event.inputs.dry_run != 'true'
-        continue-on-error: true
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          GITHUB_REPO: ${{ github.repository }}
-        run: python -m scripts.start_agent --agent agent1_analyst
+          QA_RUN_TOKEN: ${{ github.token }}
+          QA_RUN_REPO: ${{ github.repository }}
+        run: python -m scripts.qa job agent0-scan
 
   reconcile:
     # C7. Not gated on agents.agent0_impact.enabled, and it runs in shadow
@@ -291,18 +247,12 @@ jobs:
           secrets: ${{ toJSON(secrets) }}
           vars: ${{ toJSON(vars) }}
 
-      - name: Settle stories labelled impact-applied
+      - name: Settle stories labelled impact-applied (qa job agent0-reconcile)
         env:
-          GITHUB_TOKEN: ${{ steps.identity.outputs.token }}
+          QA_JOB_STATUS: ${{ job.status }}
+          QA_AGENT_TOKEN: ${{ steps.identity.outputs.token }}
           GITHUB_REPO: ${{ vars.GH_REPO || github.repository }}
-          # Inputs reach the shell as variables, never pasted into the script.
-          STORY_KEY: ${{ github.event.inputs.story_key }}
-          DRY_RUN: ${{ github.event.inputs.dry_run }}
-        run: |
-          set --
-          if [ "$DRY_RUN" = "true" ]; then set -- "$@" --dry-run; fi
-          if [ -n "$STORY_KEY" ]; then set -- "$@" --story "$STORY_KEY"; fi
-          python -m scripts.impact_reconcile "$@"
+        run: python -m scripts.qa job agent0-reconcile
 
   code-change:
     name: Impact of this pull request
@@ -370,14 +320,14 @@ jobs:
           secrets: ${{ toJSON(secrets) }}
           vars: ${{ toJSON(vars) }}
 
-      - name: Analyse and comment
-        working-directory: base
+      - name: Analyse and comment (qa job agent0-code-change)
+        # The job runs from the base branch's framework (PYTHONPATH, the step
+        # above) in base/, never the pull request's code.
         env:
-          GITHUB_TOKEN: ${{ steps.identity.outputs.token }}
+          QA_JOB_STATUS: ${{ job.status }}
+          QA_AGENT_TOKEN: ${{ steps.identity.outputs.token }}
           GITHUB_REPO: ${{ vars.GH_REPO || github.repository }}
-        run: |
-          python -m agents.agent0_impact --code-change --base . --head ../head \
-            --pr ${{ github.event.pull_request.number }}
+        run: python -m scripts.qa job agent0-code-change
 
   drift:
     name: Impact of nightly inventory drift
@@ -403,15 +353,6 @@ jobs:
       pull-requests: write
       actions: read
     steps:
-      # The drift job analyses the inventory, not a story. A story key here
-      # would be silently ignored, so the run stops and says so instead.
-      - name: Refuse a story key in drift mode
-        if: github.event_name == 'workflow_dispatch' && github.event.inputs.story_key != ''
-        env:
-          STORY_KEY: ${{ github.event.inputs.story_key }}
-        run: |
-          echo "::error::story_key '$STORY_KEY' cannot be used with mode = drift: the drift job analyses the inventory, not a story. Run again with story_key blank, or with mode = scan to analyse that story."
-          exit 1
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
         with:
           ref: main
@@ -420,6 +361,12 @@ jobs:
         with:
           repository: ${{ vars.QA_FRAMEWORK_REPO }}
           token: ${{ secrets.QA_FRAMEWORK_TOKEN }}
+      - name: Refuse a story key in drift mode (qa job agent0-drift --phase guard)
+        id: guard
+        env:
+          QA_JOB_STATUS: ${{ job.status }}
+        run: python -m scripts.qa job agent0-drift --phase guard
+
       - name: Agent identity (the GitHub App's token, else GH_PAT)
         id: identity
         uses: ./.github/actions/agent-identity
@@ -450,9 +397,6 @@ jobs:
           path: reports
           run-id: ${{ github.event.inputs.drift_report_run }}
           github-token: ${{ github.token }}
-      - name: Install the browser (a run by hand checks the inventory itself)
-        if: ${{ (github.event.inputs.drift_report_run == '') && env.QA_IN_IMAGE != 'true' }}
-        run: bash "$QA_FRAMEWORK_ROOT/scripts/install_browser.sh" chromium
       - name: The application's login secrets (APP_USER_*, APP_PASSWORD*)
         uses: ./.github/actions/app-secrets
         with:
@@ -466,48 +410,24 @@ jobs:
           secrets: ${{ toJSON(secrets) }}
           vars: ${{ toJSON(vars) }}
 
-      - name: Check the inventory, then analyse the drift
+      - name: Check and analyse the drift (qa job agent0-drift --phase drift)
+        # A run by hand checks the inventory itself (the browser, the logins);
+        # Agent 0 analyses the report; the inventory update is proposed.
+        id: drift
+        if: ${{ !cancelled() && steps.guard.outcome == 'success' }}
         env:
+          QA_JOB_STATUS: ${{ job.status }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           OPENAI_API_BASE: ${{ vars.OPENAI_API_BASE }}
-          GITHUB_TOKEN: ${{ steps.identity.outputs.token }}
+          QA_AGENT_TOKEN: ${{ steps.identity.outputs.token }}
           GITHUB_REPO: ${{ vars.GH_REPO || github.repository }}
-          REPORT_RUN: ${{ github.event.inputs.drift_report_run }}
-        run: |
-          mkdir -p reports
-          # Started by Inventory Health: its report is already here. By hand:
-          # check now. --compare adds the elements no inventory selector
-          # covers. Report only: it never changes drift, and the drift analysis
-          # ignores it. A failed login writes no report, so nothing follows.
-          if [ -z "$REPORT_RUN" ]; then
-            python -m scripts.check_inventory_staleness --compare --json reports/drift.json || true
-          fi
-          DRY=()
-          if [ "${{ github.event.inputs.dry_run }}" = "true" ]; then DRY=(--dry-run); fi
-          if [ -f reports/drift.json ]; then
-            python -m agents.agent0_impact --drift-report reports/drift.json "${DRY[@]}"
-          fi
-      - name: Propose the inventory update as a pull request
-        # One proposal at a time on inventory-update/<date> (core/inventory_update.py):
-        # replaced, added and removed selectors, and what is left for a person.
-        # The agents' identity (the GitHub App, else GH_PAT), so Agents 3 and 4
-        # run on it like any PR. Never merged here. A
-        # failure here does not undo the drift analysis above.
-        if: always()
-        env:
-          GITHUB_TOKEN: ${{ steps.identity.outputs.token }}
-          GITHUB_REPO: ${{ vars.GH_REPO || github.repository }}
-        run: |
-          DRY=()
-          if [ "${{ github.event.inputs.dry_run }}" = "true" ]; then DRY=(--dry-run); fi
-          if [ -f reports/drift.json ]; then
-            python -m scripts.propose_inventory_update --drift-report reports/drift.json "${DRY[@]}"
-          fi
+        run: python -m scripts.qa job agent0-drift --phase drift
+
       - name: Keep the report for the next scan
         # The weekday scan reads the newest of these for the uncovered-element
         # hint. Short retention: Agent 0 refuses a report older than 48h anyway.
         # A report from Inventory Health is kept there already.
-        if: always() && github.event.inputs.drift_report_run == ''
+        if: always() && steps.drift.outputs.keep == 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         with:
           name: inventory-drift-report

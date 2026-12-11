@@ -549,22 +549,34 @@ def test_reporting_settings_have_defaults():
 
 
 def test_reports_workflow_publishes_only_new_results():
+    from core import job_runner as jr
+    from scripts.qa_job import JOBS
     wf = (Path(__file__).resolve().parents[2] / ".github/workflows/reports.yml").read_text()
     assert 'workflows: ["Agent 4 - Runner"]' in wf
-    assert "steps.record.outputs.recorded != '0'" in wf
     assert "actions/deploy-pages" in wf and "cancel-in-progress: false" in wf
-    assert "secrets.GH_APP_PRIVATE_KEY" in wf and "add-mask" in wf
+    assert "secrets.GH_APP_PRIVATE_KEY" in wf
+    job = JOBS["reports"]
+    nothing_new = {"record": {"outputs": {"recorded": "0"}}}
+    assert [i for i, _ in jr.plan(job, "pipeline", assume=nothing_new)] == ["store", "record"]
+    assert [i for i, _ in jr.plan(job, "manual", assume=nothing_new)][-1] == "save"
+    assert "save" in [i for i, _ in jr.plan(job, "pipeline", assume={
+        "record": {"outputs": {"recorded": "2"}}})]
+    import inspect
+    from scripts import reports_store
+    assert "ci_env.mask(" in inspect.getsource(reports_store.open_store), \
+        "the store's git credential is masked"
     # Pages switched off costs the publishing only: recorded, built, kept on the store
     import yaml
     steps = {st.get("name"): st for st in yaml.safe_load(wf)["jobs"]["publish"]["steps"]}
     # ...asked quietly (no error, no warning when Pages is a chosen "off")
     assert "repos/$GITHUB_REPOSITORY/pages" in steps["Is GitHub Pages on?"]["run"]
+    assert steps["Is GitHub Pages on?"]["if"] == "steps.store.outputs.publish == 'true'"
     check = steps["Is GitHub Pages on?"]["run"]
     assert "Pages is not enabled" not in steps and "::warning::" not in check
     # only "Not Found" is off; any other failure is asked again, then fails loudly
     assert '*"HTTP 404"*)' in check and "::error::Could not ask GitHub" in check
-    for name in ("Build the site", "Keep a copy of the pages on the store", "Save the results store"):
-        assert "has_pages" not in steps[name]["if"], name
+    site = next(n for n in steps if "--phase site" in str(steps[n].get("run")))
+    assert "has_pages" not in steps[site]["if"], "built and kept whether Pages is on or not"
     for name in ("Configure Pages", "Upload the site", "Deploy to GitHub Pages"):
         assert steps[name]["if"] == "steps.has_pages.outputs.on == 'true'", name
     assert "steps.has_pages.outputs.on" in steps["Summary"]["run"]
@@ -579,7 +591,8 @@ def test_allure_history_survives_the_cache():
     assert path.index("!reports/allure-report/") < path.index("reports/allure-report/history/")
     from scripts.qa_job import JOBS
     assert any(s.id == "allure_history" for s in JOBS["agent4-test"].steps)
-    assert "store/allure-history" in (root / "reports.yml").read_text()
+    store = (root.parents[1] / "scripts" / "reports_store.py").read_text()
+    assert '"allure-history"' in store
 
 
 def test_latest_run_lists_what_needs_a_look_failed_first(tmp_path):
@@ -702,3 +715,47 @@ def test_a_reworded_row_says_so():
     ac2 = next(r for r in rows if r["criterion"] == "AC2")
     assert (ac2["test_case"], ac2["result"]) == ("TC-2", "passed")
     assert "earlier title" in _test_case_cell(ac2)
+
+
+def test_the_store_opens_through_the_hosts_git_sign_in_and_takes_the_allure_report(
+        tmp_path, monkeypatch, capsys):
+    """scripts/reports_store.py: git signs in as the repository host says
+    (the credential masked), and the latest run's one-file Allure report and
+    its history come from the run's artifact - or a note page when it is gone."""
+    import io
+    import json
+    import subprocess
+    import zipfile
+    from types import SimpleNamespace as NS
+    from scripts import reports_store
+    calls, masked = [], []
+    host = NS(git_http_auth=lambda token: ("http.x.extraheader", f"AUTH basic {token}-b64"),
+              git_identity=lambda: ("bot", "bot@x"))
+    monkeypatch.setattr(reports_store, "_host", lambda: (NS(credentials=lambda: ("TOK", "R")), host))
+    monkeypatch.setattr(reports_store, "_git", lambda *a, cwd=None, check=True: calls.append(a))
+    monkeypatch.setattr(reports_store, "_branch", lambda: "store-branch")
+    monkeypatch.setattr(reports_store.ci_env, "mask", masked.append)
+    monkeypatch.setattr(reports_store.subprocess, "run",
+                        lambda cmd, **k: subprocess.CompletedProcess(cmd, 2))     # no branch yet
+    monkeypatch.setenv("TOK", "t0k")
+    assert reports_store.open_store(tmp_path / "store") == 0
+    assert ("config", "--local", "http.x.extraheader", "AUTH basic t0k-b64") in calls
+    assert masked == ["t0k-b64"]
+    assert calls[-1][:4] == ("worktree", "add", "--orphan", "-b")
+    store, site = tmp_path / "s", tmp_path / "site"
+    store.mkdir()
+    (store / "runs.jsonl").write_text(json.dumps({"run_id": 42}) + "\n")
+    monkeypatch.setattr("core.results_store.read_runs", lambda s: [{"run_id": 42}])
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("allure-single/index.html", "<html>report</html>")
+        zf.writestr("allure-report/history/history.json", "[]")
+    asked = []
+    host.run_artifact_zip = lambda run, name: asked.append((run, name)) or buf.getvalue()
+    assert reports_store.take_allure(store, site) == 0
+    assert asked == [("42", "pytest-report-42")]
+    assert (site / "allure" / "index.html").read_text() == "<html>report</html>"
+    assert (store / "allure-history" / "history.json").is_file()
+    host.run_artifact_zip = lambda run, name: None
+    assert reports_store.take_allure(store, site) == 0
+    assert "no longer available" in (site / "allure" / "index.html").read_text()

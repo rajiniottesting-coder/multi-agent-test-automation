@@ -686,6 +686,157 @@ JOBS = {job.name: job for job in (AGENT1, AGENT2, AGENT3, AGENT2_FIX, STORY_DONE
                                   TRIAGE)}
 
 
+# ── Agent 0: impact analysis ──────────────────────────────────────
+
+def _impact_enabled(c: Ctx) -> str:
+    if c.planning:
+        return c.input("enabled") or "true"
+    from core.impact_settings import impact_settings
+    return str(impact_settings()["enabled"]).lower()
+
+
+AGENT0_GATE = Job("agent0-gate", "Agent 0: is it enabled (agents.agent0_impact.enabled)?", [
+    Step("read", "Read agents.agent0_impact.enabled", None, do=lambda c: 0),
+], exports={"enabled": _impact_enabled})
+
+DRIFT_ARTIFACT = "inventory-drift-report"
+
+
+def _agent0_scan(c: Ctx) -> list:
+    dry = _dry(c)
+    snap = ["--uncovered-snapshot", DRIFT] if c.exists(DRIFT) else []
+    if c.input("story_key"):
+        force = ["--force"] if c.input("force") == "true" else []
+        return [PYTHON, "-m", "agents.agent0_impact", "--story", c.input("story_key"), *dry,
+                *force, *snap]
+    return [PYTHON, "-m", "agents.agent0_impact", "--scan", *dry, *snap]
+
+
+AGENT0_SCAN = Job("agent0-scan", "Agent 0: analyse change stories, hand over, start Agent 1", [
+    # The nightly drift report another run kept, when the host can fetch it:
+    # the scan then knows which elements were found missing.
+    Step("fetch", "Fetch the latest nightly drift report",
+         [PYTHON, "-m", "scripts.qa_job", "--fetch-artifact", DRIFT_ARTIFACT, "drift.json",
+          "--to", DRIFT], allow_failure=True, creds=("run",), dirs=("reports",)),
+    Step("agent0", "Run Agent 0", _agent0_scan, creds=("llm", "agent"), env=AGENT2_MODEL),
+    Step("handoff", "Start Agent 1 when a story waits for it",
+         [PYTHON, "-m", "scripts.start_agent", "--agent", "agent1_analyst"],
+         when=lambda c: ALWAYS(c) and _not_dry(c), allow_failure=True, creds=("run",)),
+])
+
+AGENT0_RECONCILE = Job("agent0-reconcile", "Agent 0: settle stories labelled impact-applied", [
+    Step("reconcile", "Settle stories labelled impact-applied",
+         lambda c: [PYTHON, "-m", "scripts.impact_reconcile", *_dry(c),
+                    *(["--story", c.input("story_key")] if c.input("story_key") else [])],
+         creds=("agent",)),
+])
+
+AGENT0_CODE_CHANGE = Job("agent0-code-change", "Agent 0: the impact of a pull request's code", [
+    # From the base branch's checkout (base/), never the pull request's (head/).
+    Step("analyse", "Analyse and comment",
+         lambda c: [PYTHON, "-m", "agents.agent0_impact", "--code-change", "--base", ".",
+                    "--head", "../head", "--pr", c.pr()],
+         cwd=lambda c: "base", creds=("agent",)),
+])
+
+
+def _refuse_story_in_drift(c: Ctx) -> int:
+    from core import ci_env
+    print(ci_env.annotation("error", f"story_key '{c.input('story_key')}' cannot be used with "
+                            "mode = drift: the drift job analyses the inventory, not a story. "
+                            "Run again with story_key blank, or with mode = scan to analyse "
+                            "that story."))
+    return 1
+
+
+def _from_report_run(c: Ctx) -> bool:
+    """Inventory Health handed its report over (it was fetched before)."""
+    return bool(c.input("drift_report_run"))
+
+
+AGENT0_DRIFT = Job("agent0-drift", "Agent 0: the impact of the inventory's drift", [
+    Step("refuse", "Refuse a story key in drift mode", None, when=lambda c: bool(c.input("story_key")),
+         do=_refuse_story_in_drift, phase="guard"),
+    # Between: the report Inventory Health kept (an artifact), the logins and
+    # the tracker's settings (the pipeline file's).
+    Step("browser", "Install the browser (a run by hand checks the inventory itself)",
+         lambda c: ["bash", f"{c.var('QA_FRAMEWORK_ROOT')}/scripts/install_browser.sh", "chromium"],
+         when=lambda c: (SUCCESS(c) and not _from_report_run(c)
+                         and c.var("QA_IN_IMAGE") != "true"), phase="drift"),
+    Step("check", "Check the inventory",
+         [PYTHON, "-m", "scripts.check_inventory_staleness", "--compare", "--json", DRIFT],
+         when=lambda c: SUCCESS(c) and not _from_report_run(c), allow_failure=True,
+         creds=("app",), dirs=("reports",), phase="drift"),
+    Step("analyse", "Analyse the drift",
+         lambda c: [PYTHON, "-m", "agents.agent0_impact", "--drift-report", DRIFT, *_dry(c)],
+         when=lambda c: SUCCESS(c) and c.exists(DRIFT), creds=("llm", "agent"), phase="drift"),
+    Step("propose", "Propose the inventory update as a pull request",
+         lambda c: [PYTHON, "-m", "scripts.propose_inventory_update", "--drift-report", DRIFT,
+                    *_dry(c)],
+         when=lambda c: ALWAYS(c) and c.exists(DRIFT), creds=("agent",), phase="drift"),
+], exports={"keep": lambda c: "false" if _from_report_run(c) else "true"})
+
+
+# ── Reports: the results store and the site ──────────────────────
+
+def _publish(c: Ctx) -> bool:
+    """Something to publish: a run by hand, or new runs recorded."""
+    return c.event == "manual" or c.out("record", "recorded") != "0"
+
+
+REPORTS = Job("reports", "Reports: record the runs, build and keep the site", [
+    Step("store", "Open the results store", [PYTHON, "-m", "scripts.reports_store", "open",
+                                             "--store", "store"],
+         creds=("agent",), phase="store"),
+    Step("record", "Record new runs", [PYTHON, "-m", "scripts.record_results", "--store", "store"],
+         creds=("agent",), phase="store"),
+    Step("allure", "Take the latest run's Allure report",
+         [PYTHON, "-m", "scripts.reports_store", "take-allure", "--store", "store",
+          "--site", "site"], when=lambda c: SUCCESS(c) and _publish(c), creds=("run",),
+         phase="store"),
+    # Between: whether and where the site is published (the pipeline file's).
+    Step("build", "Build the site",
+         lambda c: [PYTHON, "-m", "scripts.build_site", "--store", "store", "--out", "site",
+                    "--site-url", c.var("SITE_URL"), "--sprint-summary",
+                    "force" if c.input("sprint_summary") == "true" else "auto"],
+         when=lambda c: SUCCESS(c) and _publish(c), phase="site"),
+    Step("keep", "Keep a copy of the pages on the store",
+         [PYTHON, "-m", "scripts.reports_store", "keep-pages", "--store", "store", "--site", "site"],
+         when=lambda c: SUCCESS(c) and _publish(c), phase="site"),
+    Step("save", "Save the results store",
+         [PYTHON, "-m", "scripts.reports_store", "save", "--store", "store"],
+         when=lambda c: SUCCESS(c) and _publish(c), creds=("agent",), phase="site"),
+], exports={"publish": lambda c: "true" if _publish(c) else "false",
+            "recorded": lambda c: c.out("record", "recorded") or "0"})
+
+
+JOBS.update({job.name: job for job in (AGENT0_GATE, AGENT0_SCAN, AGENT0_RECONCILE,
+                                       AGENT0_CODE_CHANGE, AGENT0_DRIFT, REPORTS)})
+
+
+def fetch_artifact(argv: list) -> int:
+    """`--fetch-artifact NAME FILE --to PATH`: FILE of the newest artifact NAME
+    any run kept, through the repository host (get_latest_artifact_file)."""
+    ap = argparse.ArgumentParser(prog="qa job --fetch-artifact")
+    ap.add_argument("name")
+    ap.add_argument("filename")
+    ap.add_argument("--to", required=True)
+    args = ap.parse_args(argv)
+    from integrations.repo_host import get_repo_host
+    from integrations.tracker import capability
+    fetch = capability(get_repo_host(), "get_latest_artifact_file")
+    data = fetch(args.name, args.filename) if fetch else None
+    if data is None:
+        print(f"No {args.filename} from an artifact {args.name!r} "
+              + ("(none kept, or expired)." if fetch else "(the host cannot fetch one)."))
+        return 0
+    target = Path(args.to)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(data)
+    print(f"{args.to}: {len(data)} bytes from the latest {args.name!r}.")
+    return 0
+
+
 # ── starting another pipeline (the repository host's dispatch) ────
 
 def start_pipeline(argv: list) -> int:
@@ -746,6 +897,8 @@ def main(argv=None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     if argv[:1] == ["--start-pipeline"]:
         return start_pipeline(argv[1:])
+    if argv[:1] == ["--fetch-artifact"]:
+        return fetch_artifact(argv[1:])
     ap = argparse.ArgumentParser(prog="qa job", description=__doc__.split("\n")[0])
     ap.add_argument("name", nargs="?", help="the job (--list: the jobs)")
     ap.add_argument("--phase", help="run one phase of a job in phases")
