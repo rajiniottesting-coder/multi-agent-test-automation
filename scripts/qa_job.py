@@ -167,7 +167,44 @@ AGENT2 = Job("agent2", "Agent 2: code from approved test cases, as a pull reques
 ], exports={"explore": lambda c: "true" if _explore_needed(c) else "false"})
 
 
-JOBS = {job.name: job for job in (AGENT1, AGENT2)}
+# ── Agent 3: review a pull request ────────────────────────────────
+
+AGENT3 = Job("agent3", "Agent 3: review a pull request", [
+    Step("agent3", "Run Agent 3 (Reviewer)", [PYTHON, "-m", "agents.agent3_reviewer"],
+         cwd=_project_dir, creds=("llm", "run"),
+         env=lambda c: {**_model(fallback=("LLM_MODEL_FALLBACK", "LLM_MODEL_LIGHT"),
+                                 fallback_default="")(c),
+                        "PR_NUMBER": c.input("pr_number")}),
+])
+
+
+# ── Agent 2: the fix a pull request's reviewer asked for ──────────
+
+def _review_fix(c: Ctx) -> list:
+    asked = c.review()
+    dry = ["--dry-run"] if c.input("dry_run") == "true" else []
+    if not asked["review_id"] and not asked["comment_id"]:
+        return [PYTHON, "-c", "import sys; from core import ci_env; sys.exit(ci_env.annotation("
+                              "'error', 'Give a review id or a /fix comment id.'))"]
+    which = (["--review-id", asked["review_id"]] if asked["review_id"]
+             else ["--comment-id", asked["comment_id"]])
+    return [PYTHON, "-m", "agents.agent2_review_fix", "--pr", asked["pr"], *which, *dry]
+
+
+def _review_fix_env(c: Ctx) -> dict:
+    text = c.review()["text"]
+    return {**_model(fallback=("LLM_MODEL_FALLBACK", "LLM_MODEL_LIGHT"), fallback_default="")(c),
+            # the review's or comment's own text: data, never part of a command
+            "REVIEW_FIX_TEXT": text}
+
+
+AGENT2_FIX = Job("agent2-fix", "Agent 2: the fix a pull request's reviewer asked for", [
+    Step("fix", "Run Agent 2 (review fix)", _review_fix, creds=("llm", "agent"),
+         env=_review_fix_env),
+])
+
+
+JOBS = {job.name: job for job in (AGENT1, AGENT2, AGENT3, AGENT2_FIX)}
 
 
 # ── the command ───────────────────────────────────────────────────

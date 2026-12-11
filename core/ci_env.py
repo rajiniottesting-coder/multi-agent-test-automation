@@ -14,6 +14,7 @@ own variables: the build fails when something does
     workspace(), event()  (event: GitHub's event payload; {} elsewhere)
     event_name()          what started the run, the same word on every system
     inputs(), payload()   a run's inputs (by hand) and payload (a tracker rule's)
+    review_request()      a review asking for changes, or a /fix comment
     set_outputs({name: value})   a step's outputs for later steps
     export_env({name: value})    environment variables for later steps
     add_summary(markdown)        the job summary
@@ -252,6 +253,25 @@ def payload() -> dict:
         except ValueError:
             data = {}
     return data if isinstance(data, dict) else {}
+
+
+def review_request() -> dict:
+    """A person's request on a pull request - a review asking for changes or
+    a `/fix` comment: {"pr", "review_id", "comment_id", "text"}, each a
+    string ("" when absent). GitHub: the pull_request_review / issue_comment
+    event, else the inputs of a run by hand (pr_number, review_id,
+    comment_id, text); elsewhere those inputs (QA_IN_<NAME>)."""
+    ev = event() if system() == "github" else {}
+    given = inputs()
+
+    def first(*values) -> str:
+        return next((str(v) for v in values if v not in (None, "", 0, False)), "")
+    review, comment = ev.get("review") or {}, ev.get("comment") or {}
+    return {"pr": first((ev.get("pull_request") or {}).get("number"),
+                        (ev.get("issue") or {}).get("number"), given.get("pr_number")),
+            "review_id": first(review.get("id"), given.get("review_id")),
+            "comment_id": first(comment.get("id"), given.get("comment_id")),
+            "text": first(review.get("body"), comment.get("body"), given.get("text"))}
 
 
 def pr_head_branch() -> str:
