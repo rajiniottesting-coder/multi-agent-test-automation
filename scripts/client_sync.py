@@ -36,6 +36,10 @@ nothing: the files are the framework's.
 
     python -m scripts.client_sync --root /path/to/client           # copy
     python -m scripts.client_sync --root /path/to/client --check   # exit 1 on a difference
+    python -m scripts.client_sync --root /path/to/new --new        # start a project: the template, then the copy
+
+From the container image, with no framework repository at hand:
+    docker run --rm -v "<folder>:/project" <image> sync --new
 """
 from __future__ import annotations
 
@@ -133,6 +137,24 @@ def sync(project: Path, framework: Path, version: str,
     return copied
 
 
+def start_project(project: Path, framework: Path) -> list[str]:
+    """templates/client/ into `project`: every template file not there yet (a
+    file the project has is never overwritten). Returns the files written."""
+    template = framework / "templates" / "client"
+    written = []
+    for path in sorted(template.rglob("*")):
+        if not path.is_file() or "__pycache__" in path.parts:
+            continue
+        rel = path.relative_to(template)
+        target = project / rel
+        if target.exists():
+            continue
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(path.read_bytes())
+        written.append(rel.as_posix())
+    return written
+
+
 def main(argv=None) -> int:
     from config.paths import FRAMEWORK_ROOT, PROJECT_ROOT
     from core.version import __version__
@@ -146,7 +168,19 @@ def main(argv=None) -> int:
                          "repository's root")
     ap.add_argument("--no-pipeline", dest="pipeline", action="store_false",
                     help="the runtime files only")
+    ap.add_argument("--new", action="store_true",
+                    help="start a project: copy the client template first (files the folder "
+                         "has are kept), then the runtime files and the pipeline")
     args = ap.parse_args(argv)
+    if args.new:
+        if args.root.resolve() == FRAMEWORK_ROOT.resolve():
+            print("--new starts a project in a folder of its own, not in the framework", file=sys.stderr)
+            return 1
+        args.root.mkdir(parents=True, exist_ok=True)
+        written = start_project(args.root, FRAMEWORK_ROOT)
+        print(f"client template: {len(written)} file(s) written")
+        if args.pipeline is None:
+            args.pipeline = True
     missing = missing_in_framework(args.root, FRAMEWORK_ROOT, args.pipeline)
     if missing and args.root.resolve() != FRAMEWORK_ROOT.resolve():
         print(f"the framework at {FRAMEWORK_ROOT} has no {', '.join(missing)} - "

@@ -34,6 +34,15 @@ concurrency:
 jobs:
   cleanup:
     runs-on: ubuntu-latest
+    # The framework's container image, when the project runs from it (the
+    # variable QA_IMAGE, e.g. <registry>/qa-agents-framework:<version>): every
+    # step runs inside it and .github/actions/qa-framework finds the framework
+    # there. Unset (empty), the job runs on the runner as before. bash -e is
+    # the runner's own default shell; a container's would be sh.
+    container: ${{ vars.QA_IMAGE }}
+    defaults:
+      run:
+        shell: bash -e {0}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
@@ -42,7 +51,8 @@ jobs:
         with:
           repository: ${{ vars.QA_FRAMEWORK_REPO }}
           token: ${{ secrets.QA_FRAMEWORK_TOKEN }}
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5
+      - if: env.QA_IN_IMAGE != 'true'
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5
         with:
           python-version: "3.13"
       - run: pip install "requests>=2.32" --quiet

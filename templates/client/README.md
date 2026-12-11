@@ -3,8 +3,9 @@
 This repository holds one application's test project for the multi-agent QA
 framework: its configuration, page inventory, notes, features, page objects
 and step definitions. The framework itself (the agents, validators, prompt
-templates and the config schema) is not copied here; it runs from a release
-checkout, pinned by `.framework-version`.
+templates and the config schema) is not copied here; it runs from the
+framework's container image (no access to the framework's repository needed),
+or from a release checkout - pinned by `.framework-version` either way.
 
 ```
 config/config.yaml            the application's settings (checked against the framework's schema)
@@ -17,7 +18,42 @@ tests/step_defs/              step definitions; conftest.py is the framework's (
 .framework-version            the framework release and the hash of each synced file
 ```
 
-## Set up
+## Set up from the container image (recommended)
+
+The image holds the framework, its Python packages, the browsers, git, Java
+and the Allure report tool. You need Docker, and the image as a registry
+name or as a file (`qa-agents-framework-<version>-image.tar.gz`).
+
+1. Load it, if you have the file, and put it where your CI can pull it -
+   your own registry:
+
+   ```bash
+   docker load -i qa-agents-framework-<version>-image.tar.gz     # -> qa-agents-framework:<version>
+   docker tag qa-agents-framework:<version> <your-registry>/qa-agents-framework:<version>
+   docker push <your-registry>/qa-agents-framework:<version>
+   ```
+2. Start the project in an empty folder (the new repository's root):
+
+   ```bash
+   docker run --rm -v "$PWD:/project" qa-agents-framework:<version> sync --new
+   ```
+   This writes this template, the framework's runtime files and its pipeline
+   (`.github/`), and `.framework-version`. On Windows use `-v "%cd%:/project"`.
+3. Fill `config/config.yaml`, `prompts/app_context/core.md` and `.env`, as
+   below (steps 4 to 7); every framework command runs the same way:
+   `docker run --rm -v "$PWD:/project" --env-file .env qa-agents-framework:<version> <command>`
+   - `onboard`, `inventory`, `agent1`, `agent4-step run`... (`--help` lists them).
+4. On GitHub, set the repository variable `QA_IMAGE` to the image's name in
+   your registry (`<your-registry>/qa-agents-framework:<version>`). Every job
+   of the pipeline then runs in the image; `QA_FRAMEWORK_REPO` is not needed.
+   The registry must let the runner pull without a login (public, or a
+   runner that is already logged in). On another CI system, use the image as
+   the job's image (the framework's `templates/ci/`).
+5. Upgrade: load the new version, run `sync` again with it (the image's
+   version must be the one `.framework-version` names - a job refuses
+   another), and set `QA_IMAGE` to it.
+
+## Set up from a release checkout
 
 1. Get the framework release named in the framework's CHANGELOG (a tag
    `v<version>`), as a checkout or its release archive, at `.qa-framework/`
@@ -80,8 +116,9 @@ setting below that is missing, and what each one is for.
 
 | Setting | Tab | Read by |
 |---|---|---|
-| `QA_FRAMEWORK_REPO` | variable | every job: the framework repository (`owner/name`) |
-| `QA_FRAMEWORK_TOKEN` | secret | every job: reads it (a private framework repository) |
+| `QA_IMAGE` | variable | every job runs in the framework's image (`<registry>/qa-agents-framework:<version>`); the image route |
+| `QA_FRAMEWORK_REPO` | variable | every job: the framework repository (`owner/name`); the release-checkout route only |
+| `QA_FRAMEWORK_TOKEN` | secret | every job: reads it (a private framework repository); the release-checkout route only |
 | `QA_ENV` | variable, optional | Agent 4: the `environments` profile to test |
 | `APP_USER_<ROLE>`, `APP_PASSWORD[_<ROLE>]` | secret | the browser runs, the inventory checks, Agent 2: one per login role the features name (`_W<n>` per worker with `per_worker`); handed on by their names, no workflow lists them |
 | `GH_APP_CLIENT_ID` (variable), `GH_APP_PRIVATE_KEY` (secret) | both | the agents' identity on the repository (the framework's GUIDE, "The agents' GitHub App") |
@@ -94,9 +131,10 @@ secrets"); the Setup check reads it from the workflows themselves.
 ## Another CI system
 
 The pipeline files here are GitHub Actions. On another CI system, run the
-framework's container image (`ghcr.io/<owner>/qa-agents-framework:<version>`)
+framework's container image (`<your-registry>/qa-agents-framework:<version>`)
 with the project mounted at `/project`: `python -m scripts.qa <command>`
-(examples in the framework's `templates/ci/`).
+(examples in the framework's `templates/ci/`, also in the image at
+`/opt/qa-framework/templates/ci/`).
 
 ## Upgrade the framework
 

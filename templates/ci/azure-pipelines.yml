@@ -1,5 +1,6 @@
 # EXAMPLE (not run in this repository): the agents in Azure Pipelines from the
-# framework's container image (P1-9). Keep the secrets in a variable group
+# framework's container image (P1-9), from your own registry
+# (templates/client/README.md: load the release's image file, push it). Keep the secrets in a variable group
 # (JIRA_*, OPENAI_*, the repository host's token). Outputs, summaries and
 # warnings use Azure's logging commands (core/ci_env.py).
 # Agent 4 on a pull request: the same commands as the GitLab example's
@@ -16,8 +17,8 @@ parameters:
 resources:
   containers:
     - container: qa
-      image: ghcr.io/<owner>/qa-agents-framework:<version>
-      endpoint: ghcr-connection
+      image: <your-registry>/qa-agents-framework:<version>
+      endpoint: <your-registry-connection>
 jobs:
   - job: agent
     container: qa
