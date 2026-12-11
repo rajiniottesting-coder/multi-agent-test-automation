@@ -1,0 +1,338 @@
+"""The engine behind `qa job`: a pipeline job's steps, their order and their
+conditions, run the same way on every CI system (scripts/qa_job.py has the jobs).
+
+A CI system's pipeline file keeps only what is its own - the triggers, the
+secrets, the checkout, its caches and artifacts - and runs `qa job <name>`
+for the rest. The order of the steps, which run, and what each passes to the
+next are decided here, once, so a fix to a job reaches every CI system with
+the framework (its release or its container image).
+
+The rules are GitHub Actions' own, which the jobs were written for:
+
+- a step runs when no earlier step failed, unless its condition says
+  otherwise (`always`); a step allowed to fail (`allow_failure`, GitHub's
+  continue-on-error) records its outcome but does not fail the job;
+- a step's outputs (core.ci_env.set_outputs) and environment
+  (core.ci_env.export_env) reach the later steps of the job;
+- a job in phases (a CI system's own step - a cache, an artifact - between
+  two of them) keeps its state between the phases in a file, so the second
+  phase knows what the first did.
+
+`plan()` decides the steps without running any of them: the unit tests pin
+each job's steps for each way it starts (tests/unit/test_qa_jobs.py), and
+`qa job <name> --plan` prints them.
+"""
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Callable, Optional, Union
+
+from core import ci_env
+
+PYTHON = "python"          # argv[0] for the framework's own Python (sys.executable)
+
+
+class Ctx:
+    """What a step's condition and command read: the run (event, inputs,
+    branch), the steps so far, and the environment the job has built."""
+
+    def __init__(self, event: str, inputs: dict, branch: str = "",
+                 steps: Optional[dict] = None, failed: bool = False,
+                 env: Optional[dict] = None, base_env: Optional[dict] = None,
+                 payload: Optional[dict] = None):
+        self.event = event
+        self.inputs = dict(inputs or {})
+        self.payload = dict(payload or {})
+        self.branch = branch
+        self.steps: dict = dict(steps or {})        # id -> {"outcome", "outputs"}
+        self.failed = failed
+        self.env: dict = dict(env or {})            # what steps exported
+        self.base_env = dict(os.environ if base_env is None else base_env)
+
+    # inputs and the environment
+    def input(self, name: str) -> str:
+        return str(self.inputs.get(name) or "")
+
+    def var(self, name: str) -> str:
+        """An environment variable as the job sees it now (exported by an
+        earlier step, else the job's own environment)."""
+        return str(self.env.get(name, self.base_env.get(name, "")) or "")
+
+    # earlier steps
+    def outcome(self, step_id: str) -> str:
+        """success, failure or skipped; "" for a step not reached."""
+        return (self.steps.get(step_id) or {}).get("outcome", "")
+
+    def out(self, step_id: str, name: str) -> str:
+        return str(((self.steps.get(step_id) or {}).get("outputs") or {}).get(name, ""))
+
+    @property
+    def on_main(self) -> bool:
+        return self.branch == "main" and self.event != "pull_request"
+
+    def state(self) -> dict:
+        return {"event": self.event, "inputs": self.inputs, "payload": self.payload,
+                "branch": self.branch,
+                "steps": self.steps, "failed": self.failed, "env": self.env}
+
+
+def SUCCESS(c: Ctx) -> bool:   # noqa: N802 - GitHub's success()
+    return not c.failed
+
+
+def ALWAYS(c: Ctx) -> bool:    # noqa: N802 - GitHub's always() / !cancelled()
+    return True
+
+
+Argv = Union[list, Callable[[Ctx], Optional[list]]]
+
+
+@dataclass
+class Step:
+    """One step. `run`: the argv (argv[0] PYTHON is the framework's Python),
+    or a function of the context returning it (None: nothing to run, the step
+    succeeds). `when`: the step's condition; the default runs it while no
+    earlier step failed. `env`: variables only this step gets."""
+    id: str
+    name: str
+    run: Argv
+    when: Callable[[Ctx], bool] = SUCCESS
+    allow_failure: bool = False
+    cwd: Optional[Callable[[Ctx], str]] = None
+    env: Optional[Callable[[Ctx], dict]] = None
+    phase: str = "main"
+    creds: tuple = ()
+    say: Optional[Callable[[Ctx], str]] = None
+
+
+@dataclass
+class Job:
+    """A job: its steps in order, and the values it hands to the CI system's
+    pipeline file (job outputs, a later CI step's condition) - `exports`:
+    name -> function of the context, set after the phase that can know it."""
+    name: str
+    what: str
+    steps: list
+    exports: dict = field(default_factory=dict)
+    forward_env: tuple = ()
+
+    @property
+    def phases(self) -> list:
+        seen: list = []
+        for s in self.steps:
+            if s.phase not in seen:
+                seen.append(s.phase)
+        return seen
+
+
+# ── credentials, by role ────────────────────────────────────────
+#
+# A step gets a credential only when it names the role that needs it - as
+# each workflow step was given only its own (`creds`):
+#
+#   agent  the agents' identity (QA_AGENT_TOKEN): the repository host's
+#          token variable is set to it
+#   run    the CI run's own token (QA_RUN_TOKEN) and repository (QA_RUN_REPO)
+#   llm    the model's key (OPENAI_API_KEY)
+#   app    the application's logins (APP_USER_*, APP_PASSWORD*) - never a
+#          step before the code it runs was checked
+#
+# The pipeline file hands the job these under the role names; which variable
+# the configured host's adapter reads comes from the adapter
+# (integrations.repo_host.credentials()).
+ROLES = ("agent", "run", "llm", "app")
+AGENT_TOKEN, RUN_TOKEN, RUN_REPO = "QA_AGENT_TOKEN", "QA_RUN_TOKEN", "QA_RUN_REPO"
+LLM_KEYS = ("OPENAI_API_KEY",)
+
+
+def _app_names(env: dict) -> list:
+    import re
+    pattern = re.compile(r"^APP_(USER_[A-Z0-9_]+|PASSWORD(_[A-Z0-9_]+)?)$")
+    return [k for k in env if pattern.match(k)]
+
+
+def _host_vars() -> tuple:
+    try:
+        from integrations import repo_host
+        return repo_host.credentials()
+    except Exception:                                              # noqa: BLE001
+        return ("", "")
+
+
+def step_env(step: Step, c: Ctx, host_vars: Optional[tuple] = None) -> dict:
+    """The environment `step` runs with: the job's, without every credential
+    its roles do not name, plus its own variables."""
+    unknown = set(step.creds) - set(ROLES)
+    if unknown:
+        raise ValueError(f"step {step.id}: unknown credential role(s) {sorted(unknown)}")
+    token_var, repo_var = host_vars if host_vars is not None else _host_vars()
+    env = {**c.base_env, **c.env}
+    held = {AGENT_TOKEN: env.pop(AGENT_TOKEN, ""), RUN_TOKEN: env.pop(RUN_TOKEN, ""),
+            RUN_REPO: env.pop(RUN_REPO, "")}
+    host_token = env.pop(token_var, "") if token_var else ""
+    llm = {k: env.pop(k) for k in LLM_KEYS if k in env}
+    app = {k: env.pop(k) for k in _app_names(env)}
+    if "llm" in step.creds:
+        env.update(llm)
+    if "app" in step.creds:
+        env.update(app)
+    if token_var:
+        if "agent" in step.creds:
+            env[token_var] = held[AGENT_TOKEN] or host_token
+        elif "run" in step.creds:
+            env[token_var] = held[RUN_TOKEN] or host_token
+            if repo_var and held[RUN_REPO]:
+                env[repo_var] = held[RUN_REPO]
+    env.update((step.env(c) if step.env else {}) or {})
+    return {k: str(v) for k, v in env.items() if v is not None}
+
+
+def argv_of(step: Step, c: Ctx) -> Optional[list]:
+    argv = step.run(c) if callable(step.run) else list(step.run)
+    return [str(a) for a in argv] if argv is not None else None
+
+
+def show(argv: list) -> str:
+    """argv as one line for a person (the plan, the log)."""
+    import shlex
+    return " ".join(shlex.quote(a) for a in argv)
+
+
+# ── deciding ────────────────────────────────────────────────────
+
+def plan(job: Job, event: str, inputs: Optional[dict] = None, branch: str = "",
+         assume: Optional[dict] = None, phase: Optional[str] = None,
+         env: Optional[dict] = None, payload: Optional[dict] = None) -> list:
+    """The steps the job runs - [(step id, argv or None)] in order - when it
+    starts on `event` with `inputs`. `assume`: {step id: {"outcome": ...,
+    "outputs": {...}}} for the steps whose result a later condition reads
+    (a step not named succeeds with no outputs)."""
+    assume = assume or {}
+    c = Ctx(event, inputs or {}, branch, base_env=env or {}, payload=payload)
+    ran = []
+    for step in job.steps:
+        if phase and step.phase != phase:
+            continue
+        if not step.when(c):
+            c.steps[step.id] = {"outcome": "skipped", "outputs": {}}
+            continue
+        ran.append((step.id, argv_of(step, c)))
+        got = assume.get(step.id) or {}
+        outcome = got.get("outcome", "success")
+        c.steps[step.id] = {"outcome": outcome, "outputs": dict(got.get("outputs") or {})}
+        c.env.update(got.get("env") or {})
+        if outcome == "failure" and not step.allow_failure:
+            c.failed = True
+    return ran
+
+
+# ── running ─────────────────────────────────────────────────────
+
+def _state_path(job: Job) -> Path:
+    run = ci_env.run_id() or "local"
+    return Path(tempfile.gettempdir()) / f"qa-job-{job.name}-{run}.json"
+
+
+def _read_dotenv(path: Path) -> dict:
+    values: dict = {}
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        return values
+    for line in text.splitlines():
+        if "=" in line:
+            k, v = line.split("=", 1)
+            values[k.strip()] = v
+    return values
+
+
+def run(job: Job, phase: Optional[str] = None, base_env: Optional[dict] = None) -> int:
+    """Run the job (or one of its phases). Exit code 1 when a step not
+    allowed to fail failed in this phase, else 0."""
+    phases = job.phases
+    if phase is not None and phase not in phases:
+        print(f"qa job {job.name}: no phase {phase!r} (phases: {', '.join(phases)})",
+              file=sys.stderr)
+        return 2
+    state_file = _state_path(job)
+    first = phase is None or phase == phases[0]
+    saved = {}
+    if not first:
+        try:
+            saved = json.loads(state_file.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            saved = {}
+    c = Ctx(saved.get("event") or ci_env.event_name(),
+            saved.get("inputs") if "inputs" in saved else ci_env.inputs(),
+            saved.get("branch") or ci_env.branch(), saved.get("steps"),
+            bool(saved.get("failed")), saved.get("env"), base_env,
+            saved.get("payload") if "payload" in saved else ci_env.payload())
+    # A step of the pipeline file before the job failed (QA_JOB_STATUS: the CI
+    # system's job status, e.g. GitHub's job.status): the job's steps run as
+    # they would after a failed step - only those that run always.
+    env_now = os.environ if base_env is None else base_env
+    if first and (env_now.get("QA_JOB_STATUS") or "").strip().lower() == "failure":
+        c.failed = True
+    failed_here = False
+    workdir = Path(tempfile.mkdtemp(prefix=f"qa-job-{job.name}-"))
+    for step in job.steps:
+        if phase is not None and step.phase != phase:
+            continue
+        if not step.when(c):
+            c.steps[step.id] = {"outcome": "skipped", "outputs": {}}
+            continue
+        argv = argv_of(step, c)
+        print(ci_env.group_start(step.name), flush=True)
+        if step.say:
+            print(step.say(c), flush=True)
+        outcome, outputs, exported = "success", {}, {}
+        if argv is not None:
+            out_file, env_file = workdir / f"{step.id}.out", workdir / f"{step.id}.env"
+            env = {**step_env(step, c), "QA_STEP_OUTPUT_FILE": str(out_file),
+                   "QA_STEP_ENV_FILE": str(env_file)}
+            real = [sys.executable if argv[0] == PYTHON else argv[0], *argv[1:]]
+            print(f"$ {show(argv)}", flush=True)
+            try:
+                code = subprocess.run(real, env=env, cwd=(step.cwd(c) if step.cwd else None) or None
+                                      ).returncode
+            except OSError as e:
+                print(f"could not start: {e}", flush=True)
+                code = 127
+            outcome = "success" if code == 0 else "failure"
+            outputs, exported = _read_dotenv(out_file), _read_dotenv(env_file)
+        print(ci_env.group_end(), flush=True)
+        c.steps[step.id] = {"outcome": outcome, "outputs": outputs}
+        c.env.update(exported)
+        if outcome == "failure":
+            if step.allow_failure:
+                print(ci_env.annotation("warning", f"{step.name}: failed (allowed to fail)"),
+                      flush=True)
+            else:
+                print(ci_env.annotation("error", f"{step.name}: failed"), flush=True)
+                c.failed = failed_here = True
+    # the values the pipeline file reads, and the environment later CI steps need
+    known = {}
+    for name, fn in job.exports.items():
+        try:
+            known[name] = fn(c)
+        except Exception:   # a value a later phase decides
+            continue
+    ci_env.set_outputs({k: v for k, v in known.items() if v is not None})
+    forwarded = {k: c.env[k] for k in job.forward_env if k in c.env}
+    if forwarded:
+        ci_env.export_env(forwarded)
+    last = phase is None or phase == phases[-1]
+    if last:
+        try:
+            state_file.unlink()
+        except OSError:
+            pass
+    else:
+        state_file.write_text(json.dumps(c.state()), encoding="utf-8")
+    return 1 if failed_here else 0

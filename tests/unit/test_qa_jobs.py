@@ -1,0 +1,231 @@
+"""`qa job`: a pipeline job's steps, order and conditions in the framework, the
+same on every CI system (core/job_runner.py, scripts/qa_job.py).
+
+The rules are the ones the GitHub workflows followed, so a job moved out of a
+workflow runs what the workflow ran: a step runs while no earlier step failed
+unless it runs always; a step allowed to fail does not fail the job; outputs
+and exported variables reach later steps, also across phases; a credential
+reaches only the steps whose role names it. Generic: invented jobs, no tool.
+"""
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from core import job_runner as jr
+from core.job_runner import ALWAYS, PYTHON, SUCCESS, Job, Step
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def _py(code: str) -> list:
+    return [PYTHON, "-c", code]
+
+
+def _job(*steps, **kw) -> Job:
+    return Job("demo", "a demo job", list(steps), **kw)
+
+
+# ── deciding ─────────────────────────────────────────────────────────────────
+
+def test_a_failed_step_skips_the_default_steps_not_the_always_ones():
+    job = _job(Step("a", "A", ["x"]), Step("b", "B", ["x"]),
+               Step("c", "C", ["x"], when=ALWAYS), Step("d", "D", ["x"]))
+    assert [i for i, _ in jr.plan(job, "push")] == ["a", "b", "c", "d"]
+    assert [i for i, _ in jr.plan(job, "push", assume={"a": {"outcome": "failure"}})] == ["a", "c"]
+
+
+def test_a_step_allowed_to_fail_does_not_stop_the_job():
+    job = _job(Step("a", "A", ["x"], allow_failure=True), Step("b", "B", ["x"]))
+    assert [i for i, _ in jr.plan(job, "push", assume={"a": {"outcome": "failure"}})] == ["a", "b"]
+
+
+def test_conditions_read_the_event_inputs_outcomes_and_outputs():
+    job = _job(Step("probe", "P", ["x"]),
+               Step("pr", "PR", ["x"], when=lambda c: SUCCESS(c) and c.event == "pull_request"),
+               Step("e2e", "E", lambda c: ["run", c.input("who")],
+                    when=lambda c: c.out("probe", "e2e") != "false"),
+               Step("after", "A", ["x"], when=lambda c: c.outcome("pr") == "skipped"))
+    assert jr.plan(job, "push", {"who": "w"}) == [("probe", ["x"]), ("e2e", ["run", "w"]),
+                                                  ("after", ["x"])]
+    ran = jr.plan(job, "pull_request", assume={"probe": {"outputs": {"e2e": "false"}}})
+    assert [i for i, _ in ran] == ["probe", "pr"]
+
+
+def test_the_plan_of_one_phase_only():
+    job = _job(Step("a", "A", ["x"], phase="one"), Step("b", "B", ["x"], phase="two"))
+    assert job.phases == ["one", "two"]
+    assert [i for i, _ in jr.plan(job, "push", phase="two")] == ["b"]
+
+
+# ── credentials by role ──────────────────────────────────────────────────────
+
+BASE = {"PATH": "/bin", "QA_AGENT_TOKEN": "agent-t", "QA_RUN_TOKEN": "run-t",
+        "QA_RUN_REPO": "o/run", "HOST_TOKEN": "", "HOST_REPO": "o/conf",
+        "OPENAI_API_KEY": "k", "APP_USER_ADMIN": "u", "APP_PASSWORD": "p",  # pragma: allowlist secret
+        "TRACKER_URL": "https://t"}
+HOST = ("HOST_TOKEN", "HOST_REPO")
+
+
+def _env(*creds, **kw):
+    step = Step("s", "S", ["x"], creds=creds, **kw)
+    return jr.step_env(step, jr.Ctx("push", {}, base_env=BASE), host_vars=HOST)
+
+
+def test_a_step_naming_no_role_gets_no_credential():
+    env = _env()
+    for name in ("QA_AGENT_TOKEN", "QA_RUN_TOKEN", "HOST_TOKEN", "OPENAI_API_KEY",
+                 "APP_USER_ADMIN", "APP_PASSWORD"):
+        assert name not in env, name
+    assert env["TRACKER_URL"] == "https://t" and env["HOST_REPO"] == "o/conf", \
+        "settings that are no credential reach every step"
+
+
+def test_each_role_hands_its_own_credential():
+    assert _env("agent")["HOST_TOKEN"] == "agent-t" and _env("agent")["HOST_REPO"] == "o/conf"
+    run = _env("run")
+    assert run["HOST_TOKEN"] == "run-t" and run["HOST_REPO"] == "o/run", \
+        "the run's own token acts on the run's own repository"
+    assert _env("llm")["OPENAI_API_KEY"] == "k" and "APP_PASSWORD" not in _env("llm")
+    app = _env("app")
+    assert app["APP_USER_ADMIN"] == "u" and app["APP_PASSWORD"] == "p" \
+        and "OPENAI_API_KEY" not in app  # pragma: allowlist secret
+    with pytest.raises(ValueError):
+        _env("everything")
+
+
+def test_a_steps_own_variables_come_last():
+    assert _env("llm", env=lambda c: {"LLM_MODEL": "m"})["LLM_MODEL"] == "m"
+
+
+def test_the_adapter_names_its_token_and_repository():
+    from integrations import repo_host
+    token, repo = repo_host.credentials("github")
+    assert token and repo and token in repo_host.required_env("github")
+    assert repo_host.credentials("no-such-host") == ("", "")
+
+
+# ── running ──────────────────────────────────────────────────────────────────
+
+@pytest.fixture
+def ci(tmp_path, monkeypatch):
+    """A clean, local run: no CI system's variables, a fresh temp dir."""
+    for k in list(os.environ):
+        if k.startswith(("GITHUB_", "GITLAB_", "CI_", "QA_")) or k in ("TF_BUILD", "JENKINS_URL"):
+            monkeypatch.delenv(k, raising=False)
+    monkeypatch.setenv("TMPDIR", str(tmp_path))
+    import tempfile
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    out = tmp_path / "ci_out.env"
+    monkeypatch.setenv("QA_OUTPUT_FILE", str(out))
+    monkeypatch.setenv("PYTHONPATH", str(ROOT))
+    return out
+
+
+SET = ("import sys; sys.path.insert(0, %r); from core import ci_env; " % str(ROOT))
+
+
+def test_outputs_and_exported_variables_reach_later_steps_and_phases(ci, tmp_path):
+    seen = tmp_path / "seen.txt"
+    job = _job(
+        Step("a", "A", _py(SET + "ci_env.set_outputs({'n': '7'}); "
+                           "ci_env.export_env({'FROM_A': 'yes'})"), phase="first"),
+        Step("b", "B", lambda c: _py("import os; open(%r, 'w').write(os.environ['FROM_A'] + %r)"
+                                     % (str(seen), c.out("a", "n"))), phase="second"),
+        exports={"n": lambda c: c.out("a", "n")})
+    assert jr.run(job, "first") == 0
+    assert "n=7" in ci.read_text(), "the CI system gets what the pipeline file reads"
+    assert jr.run(job, "second") == 0
+    assert seen.read_text() == "yes7", "the second phase knows what the first did"
+
+
+def test_a_failed_step_fails_the_phase_and_the_always_steps_still_run(ci, tmp_path):
+    mark = tmp_path / "always.txt"
+    job = _job(Step("bad", "Bad", _py("raise SystemExit(3)")),
+               Step("skipped", "Skipped", _py("raise SystemExit('must not run')")),
+               Step("tidy", "Tidy", _py(f"open({str(mark)!r}, 'w').write('ran')"), when=ALWAYS))
+    assert jr.run(job) == 1
+    assert mark.read_text() == "ran"
+    ok = _job(Step("bad", "Bad", _py("raise SystemExit(3)"), allow_failure=True))
+    assert jr.run(ok) == 0
+
+
+def test_a_failure_before_the_job_counts(ci, monkeypatch, tmp_path):
+    mark = tmp_path / "ran.txt"
+    job = _job(Step("main", "Main", _py(f"open({str(mark)!r}, 'w').write('x')")),
+               Step("tidy", "Tidy", _py("pass"), when=ALWAYS))
+    monkeypatch.setenv("QA_JOB_STATUS", "failure")
+    assert jr.run(job) == 0 and not mark.exists(), "only the always steps run"
+
+
+def test_a_step_runs_without_the_credentials_it_does_not_name(ci, monkeypatch, tmp_path):
+    seen = tmp_path / "env.txt"
+    monkeypatch.setenv("OPENAI_API_KEY", "k")                     # pragma: allowlist secret
+    monkeypatch.setenv("APP_PASSWORD", "p")                       # pragma: allowlist secret
+    job = _job(Step("s", "S", _py("import os; open(%r, 'w').write(','.join(sorted("
+                                  "k for k in ('OPENAI_API_KEY', 'APP_PASSWORD') if k in os.environ)))"
+                                  % str(seen)), creds=("llm",)))
+    assert jr.run(job) == 0
+    assert seen.read_text() == "OPENAI_API_KEY"
+
+
+def test_the_command_lists_plans_and_refuses_an_unknown_job():
+    run = lambda *a: subprocess.run([sys.executable, "-m", "scripts.qa", "job", *a],  # noqa: E731
+                                    cwd=ROOT, capture_output=True, text=True)
+    listed = run("--list")
+    assert listed.returncode == 0 and "agent1:" in listed.stdout
+    planned = run("agent1", "--plan", "--input", "story_key=PRJ-5")
+    assert "agent1: python -m agents.agent1_analyst --story PRJ-5" in planned.stdout
+    assert run("no-such-job").returncode == 2
+
+
+# ── the jobs ─────────────────────────────────────────────────────────────────
+
+def test_every_job_step_names_known_roles_and_unique_ids():
+    from scripts.qa_job import JOBS
+    for job in JOBS.values():
+        ids = [s.id for s in job.steps]
+        assert len(ids) == len(set(ids)), job.name
+        for s in job.steps:
+            assert set(s.creds) <= set(jr.ROLES), (job.name, s.id)
+
+
+def test_every_workflow_running_a_job_names_one_that_exists():
+    import re
+    from scripts.qa_job import JOBS
+    for wf in (ROOT / ".github" / "workflows").glob("*.yml"):
+        for name in re.findall(r"python -m scripts\.qa job ([\w-]+)", wf.read_text()):
+            assert name in JOBS, f"{wf.name}: qa job {name}"
+
+
+AGENT1_CASES = [
+    ("schedule", {}, {}, ["record_waiting", "agent1", "restart"],
+     ["--scan"]),
+    ("manual", {"story_key": "PRJ-5"}, {}, ["record_waiting", "agent1", "restart"],
+     ["--story", "PRJ-5"]),
+    ("manual", {"dry_run": "true", "sprint": "Sprint 7"}, {}, ["agent1"],
+     ["--scan", "--dry-run", "--sprint", "Sprint 7"]),
+    ("dispatch", {}, {"agent1": {"outcome": "failure"}}, ["record_waiting", "agent1", "restart"],
+     ["--scan"]),
+]
+
+
+@pytest.mark.parametrize("event, inputs, assume, steps, args", AGENT1_CASES)
+def test_agent1_runs_what_its_workflow_ran(event, inputs, assume, steps, args):
+    """Agent 1's workflow before `qa job` (1.0.0-rc.4): record the waiting
+    stories unless a dry run; Agent 1 for the story or a scan (--dry-run,
+    --sprint as given); the restart always unless a dry run."""
+    from scripts.qa_job import JOBS
+    ran = jr.plan(JOBS["agent1"], event, inputs, assume=assume)
+    assert [i for i, _ in ran] == steps
+    assert dict(ran)["agent1"] == [PYTHON, "-m", "agents.agent1_analyst", *args]
+    agent = [s for s in JOBS["agent1"].steps if s.id == "agent1"][0]
+    assert agent.creds == ("llm",), "the model's key, nothing else"
+    env = agent.env(jr.Ctx(event, inputs, base_env={"LLM_MODEL": "big"}))
+    assert env == {"LLM_MODEL": "big", "LLM_MODEL_FALLBACK": "big"}
+    env = agent.env(jr.Ctx(event, inputs, base_env={"LLM_MODEL_LIGHT": "small"}))
+    assert env == {"LLM_MODEL": "small", "LLM_MODEL_FALLBACK": "claude-opus-4-6"}

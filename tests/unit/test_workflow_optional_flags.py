@@ -6,6 +6,8 @@ was a real bug: `SPRINT_FLAG="--sprint ${{ inputs.sprint }}"` expanded
 unquoted, so a run by hand for a sprint whose name has spaces passed
 `--sprint`, then each word as its own argument, and the agent refused it.
 The script is executed here, with `python` stubbed to record its arguments.
+A job the framework runs (`qa job`, scripts/qa_job.py) builds its argv as a
+list - no shell splits it - and its plan is read instead.
 """
 from __future__ import annotations
 
@@ -40,15 +42,29 @@ def _argv(script: str, inputs: dict, tmp_path: Path) -> list:
     return out.read_text(encoding="utf-8").splitlines()
 
 
-@pytest.mark.parametrize("workflow", ["agent1_analyst.yml", "agent2_coder.yml"])
-def test_a_sprint_name_with_spaces_stays_one_argument(workflow, tmp_path):
-    argv = _argv(_scan_step(workflow),
-                 {"sprint": "Sprint 7 (release)", "dry_run": "true", "story_key": ""}, tmp_path)
+# (workflow, the step running the agent) - a qa job: its step id
+SCANS = [("agent1", "agent1"), ("agent2_coder.yml", None)]
+
+
+def _scan_argv(workflow: str, step: str | None, inputs: dict, tmp_path: Path) -> list:
+    if step is None:
+        return _argv(_scan_step(workflow), inputs, tmp_path)
+    from core import job_runner
+    from scripts.qa_job import JOBS
+    ran = dict(job_runner.plan(JOBS[workflow], "manual", inputs))
+    return ran[step][3:]                       # after python -m <module>
+
+
+@pytest.mark.parametrize("workflow, step", SCANS)
+def test_a_sprint_name_with_spaces_stays_one_argument(workflow, step, tmp_path):
+    argv = _scan_argv(workflow, step,
+                      {"sprint": "Sprint 7 (release)", "dry_run": "true", "story_key": ""},
+                      tmp_path)
     assert argv[-3:] == ["--dry-run", "--sprint", "Sprint 7 (release)"]
 
 
-@pytest.mark.parametrize("workflow", ["agent1_analyst.yml", "agent2_coder.yml"])
-def test_no_optional_flag_passes_no_empty_argument(workflow, tmp_path):
-    argv = _argv(_scan_step(workflow), {"sprint": "", "dry_run": "false", "story_key": ""},
-                 tmp_path)
+@pytest.mark.parametrize("workflow, step", SCANS)
+def test_no_optional_flag_passes_no_empty_argument(workflow, step, tmp_path):
+    argv = _scan_argv(workflow, step, {"sprint": "", "dry_run": "false", "story_key": ""},
+                      tmp_path)
     assert argv[-1] == "--scan" and "" not in argv

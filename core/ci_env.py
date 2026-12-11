@@ -12,6 +12,8 @@ own variables: the build fails when something does
     run_id(), run_number(), run_url(), workflow(), job()
     commit_sha(), repository(), branch(), pr_head_branch(), pull_request_number()
     workspace(), event()  (event: GitHub's event payload; {} elsewhere)
+    event_name()          what started the run, the same word on every system
+    inputs(), payload()   a run's inputs (by hand) and payload (a tracker rule's)
     set_outputs({name: value})   a step's outputs for later steps
     export_env({name: value})    environment variables for later steps
     add_summary(markdown)        the job summary
@@ -23,6 +25,11 @@ predefined variable; they are unit-tested, not yet run on those systems
 environment (GitLab, Jenkins), the values go to the dotenv file named by
 QA_OUTPUT_FILE / QA_ENV_FILE, which the pipeline then reads (GitLab:
 `artifacts: reports: dotenv`); without one they are printed to the log.
+
+Inside `qa job` (scripts/qa_job.py) each step's outputs and environment go to
+the files the job names (QA_STEP_OUTPUT_FILE / QA_STEP_ENV_FILE) on every
+system: the job reads them for its later steps, and hands on to the CI system
+only what the pipeline itself reads.
 """
 from __future__ import annotations
 
@@ -184,6 +191,69 @@ def before_sha() -> str:
     return "" if not sha or set(sha) == {"0"} else sha
 
 
+# What started the run -> the framework's word for it. The same words on every
+# system, so a job's conditions (scripts/qa_job.py) name no CI system.
+_EVENTS = {
+    "github": {"pull_request": "pull_request", "pull_request_target": "pull_request",
+               "push": "push", "schedule": "schedule", "workflow_dispatch": "manual",
+               "repository_dispatch": "dispatch", "pull_request_review": "review",
+               "issue_comment": "comment", "pull_request_review_comment": "comment",
+               "deployment_status": "deployment", "workflow_run": "pipeline"},
+    "gitlab": {"merge_request_event": "pull_request", "push": "push", "schedule": "schedule",
+               "web": "manual", "api": "dispatch", "trigger": "dispatch",
+               "pipeline": "pipeline"},
+    "azure": {"PullRequest": "pull_request", "IndividualCI": "push", "BatchedCI": "push",
+              "Schedule": "schedule", "Manual": "manual", "ResourceTrigger": "pipeline"},
+}
+_EVENT_VARS = {"github": "GITHUB_EVENT_NAME", "gitlab": "CI_PIPELINE_SOURCE",
+               "azure": "BUILD_REASON"}
+
+
+def event_name() -> str:
+    """What started the run: pull_request, push, schedule, manual, dispatch,
+    review, comment, deployment or pipeline; QA_EVENT when set (a system
+    without its own, or a job started by hand); "" when unknown."""
+    given = (os.environ.get("QA_EVENT") or "").strip()
+    if given:
+        return given
+    sys_ = system()
+    raw = (os.environ.get(_EVENT_VARS.get(sys_, "")) or "").strip() if sys_ in _EVENT_VARS else ""
+    return _EVENTS.get(sys_, {}).get(raw, raw)
+
+
+def _scalar(v) -> str:
+    return "true" if v is True else "false" if v is False else str(v)
+
+
+def inputs() -> dict:
+    """The inputs of a run started by hand, as strings: GitHub's
+    workflow_dispatch inputs; elsewhere each QA_IN_<NAME> variable (the name
+    lower-cased)."""
+    found: dict = {}
+    if system() == "github":
+        given = event().get("inputs")
+        if isinstance(given, dict):
+            found = {str(k): _scalar(v) for k, v in given.items()
+                     if v is not None and not isinstance(v, (dict, list))}
+    for k, v in os.environ.items():
+        if k.startswith("QA_IN_") and len(k) > 6:
+            found[k[6:].lower()] = v
+    return found
+
+
+def payload() -> dict:
+    """What a run started from outside (a tracker rule, a deployment) carries:
+    GitHub's repository_dispatch client_payload; elsewhere the JSON object in
+    QA_PAYLOAD_JSON. {} when none."""
+    data = event().get("client_payload") if system() == "github" else None
+    if data is None:
+        try:
+            data = json.loads(os.environ.get("QA_PAYLOAD_JSON") or "{}")
+        except ValueError:
+            data = {}
+    return data if isinstance(data, dict) else {}
+
+
 def pr_head_branch() -> str:
     """The pull request's source branch, or "" when the run is for none."""
     return _fact("pr_head_branch")
@@ -209,6 +279,8 @@ def set_outputs(values: dict) -> None:
     if not values:
         return
     lines = [f"{k}={_single_line(v)}" for k, v in values.items()]
+    if os.environ.get("QA_STEP_OUTPUT_FILE") and _append(os.environ["QA_STEP_OUTPUT_FILE"], lines):
+        return
     sys_ = system()
     if sys_ == "github" and os.environ.get("GITHUB_OUTPUT"):
         if _append(os.environ["GITHUB_OUTPUT"], lines):
@@ -233,6 +305,8 @@ def export_env(values: dict, secret: bool = False) -> bool:
     if not values:
         return True
     lines = [f"{k}={_single_line(v)}" for k, v in values.items()]
+    if os.environ.get("QA_STEP_ENV_FILE") and _append(os.environ["QA_STEP_ENV_FILE"], lines):
+        return True
     sys_ = system()
     if sys_ == "github" and os.environ.get("GITHUB_ENV"):
         if _append(os.environ["GITHUB_ENV"], lines):

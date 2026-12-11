@@ -222,8 +222,7 @@ def test_agent0_starts_agent1_after_its_story_analysis():
             assert not _start_steps(other), f"{name}: only the story analysis releases stories"
 
 
-@pytest.mark.parametrize("name, agent", [("agent1_analyst.yml", "agent1_analyst"),
-                                         ("agent2_coder.yml", "agent2_coder")])
+@pytest.mark.parametrize("name, agent", [("agent2_coder.yml", "agent2_coder")])
 def test_agents_1_and_2_start_again_while_stories_wait(name, agent):
     wf = _wf(name)
     on = wf[True]
@@ -303,8 +302,7 @@ def test_recording_never_fails_the_run(tmp_path, monkeypatch):
     assert not (tmp_path / "w.json").exists()
 
 
-@pytest.mark.parametrize("name, agent, run_step", [("agent1_analyst.yml", "agent1_analyst", "Run Agent 1"),
-                                                   ("agent2_coder.yml", "agent2_coder", "Run Agent 2")])
+@pytest.mark.parametrize("name, agent, run_step", [("agent2_coder.yml", "agent2_coder", "Run Agent 2")])
 def test_the_workflow_records_before_and_passes_it_to_the_restart(name, agent, run_step):
     (job,) = _wf(name)["jobs"].values()
     names = [s.get("name") or "" for s in job["steps"]]
@@ -339,7 +337,7 @@ def test_the_script_passes_the_record_to_the_decision(tmp_path, monkeypatch):
 
 # ── a red run still hands off; a start never replaces a waiting run ───────────
 
-@pytest.mark.parametrize("name", ["agent1_analyst.yml", "agent2_coder.yml"])
+@pytest.mark.parametrize("name", ["agent2_coder.yml"])
 def test_a_red_run_still_hands_off(name):
     import yaml
     wf = yaml.safe_load((ROOT / ".github" / "workflows" / name).read_text(encoding="utf-8"))
@@ -374,7 +372,7 @@ def test_a_run_waiting_to_start_is_not_replaced():
     assert _start(Tracker({"ready": ["S-1"]}), Broken())["started"], "cannot tell: as before"
 
 
-@pytest.mark.parametrize("name", ["agent1_analyst.yml", "agent2_coder.yml"])
+@pytest.mark.parametrize("name", ["agent2_coder.yml"])
 def test_a_one_story_run_starts_the_scan_without_the_progress_rule(name):
     import yaml
     wf = yaml.safe_load((ROOT / ".github" / "workflows" / name).read_text(encoding="utf-8"))
@@ -382,3 +380,67 @@ def test_a_one_story_run_starts_the_scan_without_the_progress_rule(name):
     step = next(s for s in job["steps"] if "again while stories wait" in s.get("name", ""))
     assert step["env"]["STORY_KEY"] == "${{ github.event.inputs.story_key }}"
     assert 'if [ -n "$STORY_KEY" ]; then WAITED=(); fi' in step["run"]
+
+
+# ── the same rules for an agent whose steps are a qa job (scripts/qa_job.py) ──
+#
+# Agent 1's workflow runs `qa job agent1`: the steps, their order and their
+# conditions are the framework's, the same on every CI system. The workflow
+# keeps the triggers and hands the job the run's token.
+
+@pytest.mark.parametrize("job_name, workflow, agent", [("agent1", "agent1_analyst.yml",
+                                                        "agent1_analyst")])
+def test_a_qa_job_agent_starts_again_while_stories_wait(job_name, workflow, agent):
+    from core import job_runner
+    from scripts.qa_job import JOBS
+    wf = _wf(workflow)
+    on = wf[True]
+    assert "chain" in on["workflow_dispatch"]["inputs"], "the hand-off's input is declared"
+    assert on["repository_dispatch"]["types"] == [agent], "a tracker rule can start it"
+    assert "schedule" in on, "the schedule stays as the safety net"
+    assert wf["permissions"]["actions"] == "write"
+    assert wf["concurrency"]["cancel-in-progress"] is False, \
+        "a start while a run is going waits for it"
+    (job,) = wf["jobs"].values()
+    (deps,) = [s for s in job["steps"] if s.get("id") == "deps"]
+    assert "requirements.lock" in deps["run"]
+    run = job["steps"][-1]
+    assert run["run"] == f"python -m scripts.qa job {job_name}"
+    assert run["if"] == "${{ !cancelled() && steps.deps.outcome == 'success' }}", \
+        "not when the run stopped before its checkout and dependencies"
+    assert run["env"]["QA_JOB_STATUS"] == "${{ job.status }}"
+    assert run["env"]["QA_RUN_TOKEN"] == "${{ github.token }}", \
+        "the built-in token: a workflow_dispatch it makes still runs"
+
+    spec = JOBS[job_name]
+    (restart,) = [s for s in spec.steps if s.id == "restart"]
+    assert spec.steps[-1] is restart and restart.allow_failure and restart.creds == ("run",)
+    # also after a red run (one story needing a person must not strand the
+    # rest); no loop: the restart needs progress (core/handoff.py)
+    ran = [i for i, _ in job_runner.plan(spec, "schedule", {"chain": "2"},
+                                          assume={agent_step: {"outcome": "failure"}
+                                                  for agent_step in (job_name,)})]
+    assert ran[-1] == "restart"
+    argv = dict(job_runner.plan(spec, "schedule", {"chain": "2"}))["restart"]
+    assert argv[3:] == ["--agent", agent, "--previous-chain", "2",
+                        "--waiting-before", "reports/handoff_waiting.json"]
+    # a run before the job failed (QA_JOB_STATUS=failure) still hands off
+    c = job_runner.Ctx("schedule", {}, failed=True)
+    assert restart.when(c) and not [s for s in spec.steps if s.id == "record_waiting"][0].when(c)
+
+
+@pytest.mark.parametrize("job_name, agent", [("agent1", "agent1_analyst")])
+def test_a_qa_job_records_before_and_a_one_story_run_skips_the_progress_rule(job_name, agent):
+    from core import job_runner
+    from scripts.qa_job import JOBS
+    spec = JOBS[job_name]
+    ran = job_runner.plan(spec, "schedule", {})
+    ids = [i for i, _ in ran]
+    assert ids == ["record_waiting", job_name, "restart"]
+    rec = dict(ran)["record_waiting"]
+    assert rec[3:] == ["--agent", agent, "--record-waiting", "reports/handoff_waiting.json"]
+    assert [s for s in spec.steps if s.id == "record_waiting"][0].allow_failure
+    one = dict(job_runner.plan(spec, "manual", {"story_key": "S-1"}))["restart"]
+    assert "--waiting-before" not in one, "a one-story run took only its own story"
+    dry = [i for i, _ in job_runner.plan(spec, "manual", {"dry_run": "true"})]
+    assert dry == [job_name], "a dry run records nothing and starts nothing"

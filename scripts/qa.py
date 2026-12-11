@@ -22,6 +22,9 @@ from __future__ import annotations
 import runpy
 import sys
 
+if __name__ == "__main__":                    # one module, however it is imported
+    sys.modules.setdefault("scripts.qa", sys.modules[__name__])
+
 # command -> (module, what it does). Every module is the one its workflow runs.
 COMMANDS = {
     "agent0": ("agents.agent0_impact", "Agent 0: impact of a change story, PR code-change and drift checks"),
@@ -31,6 +34,7 @@ COMMANDS = {
     "agent2-fix": ("agents.agent2_review_fix", "Agent 2: the fix a pull request's reviewer asked for"),
     "agent3": ("agents.agent3_reviewer", "Agent 3: review a pull request (PR_NUMBER)"),
     "agent5": ("agents.agent5_reporter", "Agent 5: report a test run's results to the story"),
+    "job": ("scripts.qa_job", "A pipeline job's steps, the same on every CI system (--list, --plan)"),
     "handoff": ("scripts.start_agent", "Start an agent's workflow while stories wait for it"),
     "done": ("scripts.close_merged_story", "Move a merged story to Done"),
     "setup": ("scripts.setup", "Set up a project, or check it is: settings, identity, labels, tracker, inventory"),
