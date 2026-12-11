@@ -275,8 +275,60 @@ DEPLOYMENT = Job("deployment-signal", "Tell the tracker which stories were deplo
 ])
 
 
+# ── housekeeping and health ───────────────────────────────────────
+
+DELETE_ISSUES = Job("delete-issues", "Delete closed throw-away issues (test-data only)", [
+    Step("delete", "Delete",
+         lambda c: [PYTHON, "-m", "scripts.delete_issues", "--keys", c.input("keys"),
+                    "--confirm", c.input("confirm")], summary=True),
+])
+
+REVERT_WRITES = Job("revert-writes", "Undo the agents' writes on an issue", [
+    Step("revert", "Revert",
+         lambda c: [PYTHON, "-m", "scripts.revert_issue_writes", "--issue", c.input("issue"),
+                    "--comments", c.input("comments"),
+                    "--delete-properties", c.input("delete_properties"),
+                    "--set-properties", c.input("set_properties"),
+                    "--confirm", c.input("confirm")], summary=True),
+])
+
+SWEEPER = Job("sweep", "Re-run a stalled pull request's review or test run", [
+    Step("sweep", "Run sweeper",
+         lambda c: [PYTHON, "-m", "scripts.sweep_stalled_prs", *_dry(c)], creds=("agent",)),
+])
+
+
+def _models_to_check(c: Ctx) -> str:
+    """The models the health check calls: the light one, the fallback, the
+    main one (as its workflow listed them, empty entries included)."""
+    return ",".join((c.var("LLM_MODEL_LIGHT"), c.var("LLM_MODEL_FALLBACK"),
+                     c.var("LLM_MODEL") or DEFAULT_MODEL))
+
+
+PIPELINE_HEALTH = Job("health", "The pipeline health check and the tracker watch", [
+    Step("health", "Run the health check",
+         lambda c: [PYTHON, "-m", "scripts.pipeline_health_check", *_dry(c)],
+         creds=("agent", "llm"),
+         # it calls each model itself: no fallback (its workflow set none)
+         env=lambda c: {"LLM_MODEL": _first(c, ("LLM_MODEL_LIGHT", "LLM_MODEL"), DEFAULT_MODEL),
+                        "LLM_MODEL_FALLBACK": "",
+                        "LLM_MODELS_TO_CHECK": _models_to_check(c)}),
+    Step("watch", "Watch stories, test cases and agent PRs",
+         lambda c: [PYTHON, "-m", "scripts.watch_tracker", *_dry(c)],
+         when=ALWAYS, creds=("agent",)),
+])
+
+ARTIFACT_CLEANUP = Job("cleanup-artifacts", "Delete old CI run artifacts", [
+    Step("cleanup", "Delete old artifacts",
+         lambda c: [PYTHON, "-m", "scripts.cleanup_artifacts", "--older-than-days",
+                    c.input("older_than_days") or "2",
+                    *([] if c.input("dry_run") == "true" else ["--yes"])], creds=("run",)),
+])
+
+
 JOBS = {job.name: job for job in (AGENT1, AGENT2, AGENT3, AGENT2_FIX, STORY_DONE, COVERAGE,
-                                  RAISE_DEFECTS, DEPLOYMENT)}
+                                  RAISE_DEFECTS, DEPLOYMENT, DELETE_ISSUES, REVERT_WRITES,
+                                  SWEEPER, PIPELINE_HEALTH, ARTIFACT_CLEANUP)}
 
 
 # ── the command ───────────────────────────────────────────────────
