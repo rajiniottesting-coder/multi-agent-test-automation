@@ -19,6 +19,12 @@ project must do, or "Nothing to change".
   `/fix` does not take it once the author is given write access - the
   summary had already said someone with write access must repeat it. A
   `/fix` with nothing to act on but such comments now says so too.
+  A run stopped by the model budget records them too.
+- The container image renders Agent 4's Allure report: it holds a Java
+  runtime and the pinned Allure command line (installed at build time, checked
+  against its SHA-256, found through `QA_ALLURE_HOME`), so
+  `qa agent4-step allure` needs no download and no Java of the project's CI -
+  the slim base image had no Java, so the step failed there.
 
 ## [1.0.0-rc.3] - 2026-12-11
 

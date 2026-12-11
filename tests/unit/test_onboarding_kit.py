@@ -813,6 +813,11 @@ def test_the_image_leaves_out_what_the_release_archive_leaves_out():
     default = _re.search(r'^ARG BROWSERS="([^"]+)"', dockerfile, _re.M)
     assert default and set(default.group(1).split()) == set(BROWSERS)
     assert "playwright install --with-deps ${BROWSERS}" in dockerfile
+    # Agent 4's report step runs in the image: a Java runtime and the pinned
+    # Allure CLI installed at build time where the step looks (QA_ALLURE_HOME) -
+    # the slim base has no Java, and a project's CI may not reach the download.
+    assert "openjdk-17-jre-headless" in dockerfile and "QA_ALLURE_HOME=/opt/allure" in dockerfile
+    assert "from scripts.agent4_steps import _allure_cli" in dockerfile
     assert (REPO / "LICENSE").read_text(encoding="utf-8").startswith("MIT License\n\nCopyright (c) ")
 
 

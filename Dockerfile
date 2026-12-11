@@ -32,7 +32,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
     PLAYWRIGHT_BROWSERS_PATH=/ms-playwright \
     PYTHONPATH=/opt/qa-framework \
-    QA_PROJECT_ROOT=/project
+    QA_PROJECT_ROOT=/project \
+    QA_ALLURE_HOME=/opt/allure
 
 # git: the agents read a project's history; the browser and its OS packages:
 # the project's tests and the inventory tools. The runtime lock is
@@ -40,14 +41,20 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 # tools - ShellCheck's binary is GPL-3.0): scripts/runtime_lock.py, hashes kept.
 COPY requirements.txt requirements.lock scripts/runtime_lock.py /tmp/deps/
 RUN apt-get update \
- && apt-get install -y --no-install-recommends git \
+ && mkdir -p /usr/share/man/man1 \
+ && apt-get install -y --no-install-recommends git openjdk-17-jre-headless \
  && python /tmp/deps/runtime_lock.py /tmp/deps/requirements.txt /tmp/deps/requirements.lock > /tmp/deps/runtime.lock \
  && pip install --require-hashes -r /tmp/deps/runtime.lock \
  && playwright install --with-deps ${BROWSERS} \
  && rm -rf /var/lib/apt/lists/* /tmp/deps
 
 COPY . /opt/qa-framework
+# Agent 4's report step renders the Allure report: the pinned Allure command
+# line (checked against its SHA-256, scripts/agent4_steps.py) is installed
+# here with the Java runtime above, so a run needs neither a download nor Java
+# of its own.
 RUN python -c "import sys; sys.path.insert(0, '/opt/qa-framework'); from core.version import __version__; print('framework', __version__)" \
+ && python -c "import sys; sys.path.insert(0, '/opt/qa-framework'); from scripts.agent4_steps import _allure_cli; print('allure', _allure_cli())" \
  && useradd --create-home --uid 1001 qa \
  && mkdir -p /project && chown qa /project
 USER qa

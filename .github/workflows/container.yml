@@ -100,6 +100,15 @@ jobs:
           [print(f"::error::the image cannot run {b}") for b in bad]
           print(f"{len(COMMANDS) - len(bad)} of {len(COMMANDS)} commands import in the image")
           sys.exit(1 if bad else 0)'
+          # Agent 4's report step renders the Allure report with what the image
+          # holds - no network, so neither the Allure CLI nor Java is fetched.
+          ALLURE_PROJECT="$RUNNER_TEMP/allure-project"
+          mkdir -p "$ALLURE_PROJECT/reports/allure-results"
+          printf '%s' '{"uuid":"0f0e0d0c-0000-4000-8000-000000000001","name":"sample","fullName":"sample","status":"passed","start":1,"stop":2}' \
+            > "$ALLURE_PROJECT/reports/allure-results/0f0e0d0c-0000-4000-8000-000000000001-result.json"
+          docker run --rm --network none -v "$ALLURE_PROJECT:/project" qa-agents-framework:check agent4-step allure
+          test -s "$ALLURE_PROJECT/reports/allure-single/index.html"
+          echo "the Allure report renders in the image, offline"
 
       - name: A project made from the template runs on the image
         run: |
