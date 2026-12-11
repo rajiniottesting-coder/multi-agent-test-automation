@@ -45,8 +45,10 @@ class Ctx:
     def __init__(self, event: str, inputs: dict, branch: str = "",
                  steps: Optional[dict] = None, failed: bool = False,
                  env: Optional[dict] = None, base_env: Optional[dict] = None,
-                 payload: Optional[dict] = None):
+                 payload: Optional[dict] = None, files: Optional[dict] = None):
         self.event = event
+        # plan(): which files exist is assumed, never read (None: read them)
+        self.files = files
         self.inputs = dict(inputs or {})
         self.payload = dict(payload or {})
         self.branch = branch
@@ -71,6 +73,12 @@ class Ctx:
 
     def out(self, step_id: str, name: str) -> str:
         return str(((self.steps.get(step_id) or {}).get("outputs") or {}).get(name, ""))
+
+    def exists(self, path: str) -> bool:
+        """A file a step left (relative to the checkout)."""
+        if self.files is not None:
+            return bool(self.files.get(path))
+        return Path(path).is_file()
 
     @property
     def on_main(self) -> bool:
@@ -208,13 +216,16 @@ def show(argv: list) -> str:
 
 def plan(job: Job, event: str, inputs: Optional[dict] = None, branch: str = "",
          assume: Optional[dict] = None, phase: Optional[str] = None,
-         env: Optional[dict] = None, payload: Optional[dict] = None) -> list:
+         env: Optional[dict] = None, payload: Optional[dict] = None,
+         files: Optional[dict] = None) -> list:
     """The steps the job runs - [(step id, argv or None)] in order - when it
     starts on `event` with `inputs`. `assume`: {step id: {"outcome": ...,
     "outputs": {...}}} for the steps whose result a later condition reads
-    (a step not named succeeds with no outputs)."""
+    (a step not named succeeds with no outputs); `files`: {path: True} for
+    the files steps left (none is read from the disk)."""
     assume = assume or {}
-    c = Ctx(event, inputs or {}, branch, base_env=env or {}, payload=payload)
+    c = Ctx(event, inputs or {}, branch, base_env=env or {}, payload=payload,
+            files=dict(files or {}))
     ran = []
     for step in job.steps:
         if phase and step.phase != phase:
@@ -273,11 +284,11 @@ def run(job: Job, phase: Optional[str] = None, base_env: Optional[dict] = None) 
             saved.get("branch") or ci_env.branch(), saved.get("steps"),
             bool(saved.get("failed")), saved.get("env"), base_env,
             saved.get("payload") if "payload" in saved else ci_env.payload())
-    # A step of the pipeline file before the job failed (QA_JOB_STATUS: the CI
-    # system's job status, e.g. GitHub's job.status): the job's steps run as
-    # they would after a failed step - only those that run always.
+    # A step of the pipeline file before this phase failed (QA_JOB_STATUS: the
+    # CI system's job status, e.g. GitHub's job.status): the phase's steps run
+    # as they would after a failed step - only those that run always.
     env_now = os.environ if base_env is None else base_env
-    if first and (env_now.get("QA_JOB_STATUS") or "").strip().lower() == "failure":
+    if (env_now.get("QA_JOB_STATUS") or "").strip().lower() == "failure":
         c.failed = True
     failed_here = False
     workdir = Path(tempfile.mkdtemp(prefix=f"qa-job-{job.name}-"))

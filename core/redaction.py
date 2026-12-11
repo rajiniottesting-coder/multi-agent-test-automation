@@ -40,6 +40,9 @@ SECRET_ENV = (
     "GITHUB_TOKEN",
     "GH_PAT",
     "GH_APP_PRIVATE_KEY",
+    # the credential roles a pipeline file hands `qa job` (core/job_runner.py)
+    "QA_AGENT_TOKEN",
+    "QA_RUN_TOKEN",
 )
 # The application's logins, whatever its roles: APP_USER_<ROLE>... and
 # APP_PASSWORD... (core/test_run.py names them; scripts/app_secrets.py).

@@ -80,7 +80,11 @@ def test_each_agent_job_gets_its_token_from_the_identity_step(wf, name, job):
     users = [i for i, s in enumerate(steps) if TOKEN in str(s.get("env") or {})]
     assert users and all(i > ids[0] for i in users), f"{wf}/{name}: token used before it exists"
     for i in users:
-        assert steps[i]["env"]["GITHUB_TOKEN"] == TOKEN
+        # a step running the agents directly, or `qa job`, which hands the
+        # identity's token to the steps whose role is "agent" (core/job_runner.py)
+        env = steps[i]["env"]
+        assert env.get("GITHUB_TOKEN") == TOKEN or env.get("QA_AGENT_TOKEN") == TOKEN, \
+            f"{wf}/{name}: the token reaches the step under another name"
 
 
 @pytest.mark.parametrize("wf,name,job", _agent_jobs(), ids=lambda x: str(x)[:30])

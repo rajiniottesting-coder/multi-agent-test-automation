@@ -43,7 +43,7 @@ def _argv(script: str, inputs: dict, tmp_path: Path) -> list:
 
 
 # (workflow, the step running the agent) - a qa job: its step id
-SCANS = [("agent1", "agent1"), ("agent2_coder.yml", None)]
+SCANS = [("agent1", "agent1"), ("agent2", "agent2")]
 
 
 def _scan_argv(workflow: str, step: str | None, inputs: dict, tmp_path: Path) -> list:

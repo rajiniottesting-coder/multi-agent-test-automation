@@ -222,32 +222,6 @@ def test_agent0_starts_agent1_after_its_story_analysis():
             assert not _start_steps(other), f"{name}: only the story analysis releases stories"
 
 
-@pytest.mark.parametrize("name, agent", [("agent2_coder.yml", "agent2_coder")])
-def test_agents_1_and_2_start_again_while_stories_wait(name, agent):
-    wf = _wf(name)
-    on = wf[True]
-    assert "chain" in on["workflow_dispatch"]["inputs"], "the hand-off's input is declared"
-    assert on["repository_dispatch"]["types"] == [agent], "a tracker rule can start it"
-    assert "schedule" in on, "the schedule stays as the safety net"
-    assert wf["permissions"]["actions"] == "write"
-    (job,) = wf["jobs"].values()
-    (step,) = _start_steps(job)
-    assert job["steps"][-1] is step, "after the agent ran"
-    assert step["if"].startswith("${{ !cancelled()"), \
-        "also after a red run (one story needing a person must not strand the rest); " \
-        "no loop: the restart needs progress (core/handoff.py)"
-    assert "steps.deps.outcome == 'success'" in step["if"], \
-        "not when the run stopped before its checkout and dependencies"
-    (deps,) = [s for s in job["steps"] if s.get("id") == "deps"]
-    assert "requirements.lock" in deps["run"]
-    assert step.get("continue-on-error") is True
-    assert f"--agent {agent}" in step["run"] and '--previous-chain "$CHAIN"' in step["run"]
-    assert step["env"]["CHAIN"] == "${{ github.event.inputs.chain }}", \
-        "the input reaches the script as data, never pasted into it"
-    assert wf["concurrency"]["cancel-in-progress"] is False, \
-        "a start while a run is going waits for it"
-
-
 # ── restart only after progress (3-4 Nov 2026) ─────────────────────────
 #
 # PRJ-284 carried human-approved but was blocked (its earlier refusal): Agent
@@ -302,18 +276,6 @@ def test_recording_never_fails_the_run(tmp_path, monkeypatch):
     assert not (tmp_path / "w.json").exists()
 
 
-@pytest.mark.parametrize("name, agent, run_step", [("agent2_coder.yml", "agent2_coder", "Run Agent 2")])
-def test_the_workflow_records_before_and_passes_it_to_the_restart(name, agent, run_step):
-    (job,) = _wf(name)["jobs"].values()
-    names = [s.get("name") or "" for s in job["steps"]]
-    rec = job["steps"][names.index("Record the stories waiting before the run")]
-    assert names.index("Record the stories waiting before the run") == names.index(run_step) - 1
-    assert f"--agent {agent} --record-waiting reports/handoff_waiting.json" in rec["run"]
-    assert rec.get("continue-on-error") is True
-    (restart,) = _start_steps(job)[-1:]
-    assert "--waiting-before reports/handoff_waiting.json" in restart["run"]
-
-
 def test_agent0_starting_agent1_passes_no_record():
     (step,) = _start_steps(_wf("agent0_impact.yml")["jobs"]["scan"])
     assert "--waiting-before" not in step["run"], "a story released to Agent 1 is new work"
@@ -336,18 +298,6 @@ def test_the_script_passes_the_record_to_the_decision(tmp_path, monkeypatch):
 
 
 # ── a red run still hands off; a start never replaces a waiting run ───────────
-
-@pytest.mark.parametrize("name", ["agent2_coder.yml"])
-def test_a_red_run_still_hands_off(name):
-    import yaml
-    wf = yaml.safe_load((ROOT / ".github" / "workflows" / name).read_text(encoding="utf-8"))
-    (job,) = wf["jobs"].values()
-    step = next(s for s in job["steps"] if "again while stories wait" in s.get("name", ""))
-    assert step["if"].startswith("${{ !cancelled()")
-    src = (ROOT / "core" / "handoff.py").read_text(encoding="utf-8")
-    assert "the run took none of the stories that waited when it began" in src, \
-        "the progress rule is what keeps a red run from looping"
-
 
 def test_a_run_waiting_to_start_is_not_replaced():
     from tests.unit.test_agents_start_the_next_agent import Host, Tracker, _start
@@ -372,24 +322,15 @@ def test_a_run_waiting_to_start_is_not_replaced():
     assert _start(Tracker({"ready": ["S-1"]}), Broken())["started"], "cannot tell: as before"
 
 
-@pytest.mark.parametrize("name", ["agent2_coder.yml"])
-def test_a_one_story_run_starts_the_scan_without_the_progress_rule(name):
-    import yaml
-    wf = yaml.safe_load((ROOT / ".github" / "workflows" / name).read_text(encoding="utf-8"))
-    (job,) = wf["jobs"].values()
-    step = next(s for s in job["steps"] if "again while stories wait" in s.get("name", ""))
-    assert step["env"]["STORY_KEY"] == "${{ github.event.inputs.story_key }}"
-    assert 'if [ -n "$STORY_KEY" ]; then WAITED=(); fi' in step["run"]
-
-
 # ── the same rules for an agent whose steps are a qa job (scripts/qa_job.py) ──
 #
 # Agent 1's workflow runs `qa job agent1`: the steps, their order and their
 # conditions are the framework's, the same on every CI system. The workflow
 # keeps the triggers and hands the job the run's token.
 
-@pytest.mark.parametrize("job_name, workflow, agent", [("agent1", "agent1_analyst.yml",
-                                                        "agent1_analyst")])
+@pytest.mark.parametrize("job_name, workflow, agent", [
+    ("agent1", "agent1_analyst.yml", "agent1_analyst"),
+    ("agent2", "agent2_coder.yml", "agent2_coder")])
 def test_a_qa_job_agent_starts_again_while_stories_wait(job_name, workflow, agent):
     from core import job_runner
     from scripts.qa_job import JOBS
@@ -404,13 +345,20 @@ def test_a_qa_job_agent_starts_again_while_stories_wait(job_name, workflow, agen
     (job,) = wf["jobs"].values()
     (deps,) = [s for s in job["steps"] if s.get("id") == "deps"]
     assert "requirements.lock" in deps["run"]
-    run = job["steps"][-1]
-    assert run["run"] == f"python -m scripts.qa job {job_name}"
-    assert run["if"] == "${{ !cancelled() && steps.deps.outcome == 'success' }}", \
+    runs = [s for s in job["steps"] if str(s.get("run", "")).startswith(
+        f"python -m scripts.qa job {job_name}")]
+    assert runs and job["steps"][-1] is runs[-1], "the job's last phase ends the workflow"
+    assert runs[0]["if"] == "${{ !cancelled() && steps.deps.outcome == 'success' }}", \
         "not when the run stopped before its checkout and dependencies"
-    assert run["env"]["QA_JOB_STATUS"] == "${{ job.status }}"
-    assert run["env"]["QA_RUN_TOKEN"] == "${{ github.token }}", \
-        "the built-in token: a workflow_dispatch it makes still runs"
+    for later in runs[1:]:                 # a later phase: whenever the first one ran
+        assert later["if"] == f"${{{{ !cancelled() && steps.{runs[0]['id']}.outcome != 'skipped' }}}}"
+    for run in runs:
+        assert run["env"]["QA_JOB_STATUS"] == "${{ job.status }}"
+        assert run["env"]["QA_RUN_TOKEN"] == "${{ github.token }}", \
+            "the built-in token: a workflow_dispatch it makes still runs"
+    src = (ROOT / "core" / "handoff.py").read_text(encoding="utf-8")
+    assert "the run took none of the stories that waited when it began" in src, \
+        "the progress rule is what keeps a red run from looping"
 
     spec = JOBS[job_name]
     (restart,) = [s for s in spec.steps if s.id == "restart"]
@@ -429,7 +377,8 @@ def test_a_qa_job_agent_starts_again_while_stories_wait(job_name, workflow, agen
     assert restart.when(c) and not [s for s in spec.steps if s.id == "record_waiting"][0].when(c)
 
 
-@pytest.mark.parametrize("job_name, agent", [("agent1", "agent1_analyst")])
+@pytest.mark.parametrize("job_name, agent", [("agent1", "agent1_analyst"),
+                                             ("agent2", "agent2_coder")])
 def test_a_qa_job_records_before_and_a_one_story_run_skips_the_progress_rule(job_name, agent):
     from core import job_runner
     from scripts.qa_job import JOBS

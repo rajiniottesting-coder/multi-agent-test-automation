@@ -35,13 +35,24 @@ from core import job_runner                                          # noqa: E40
 DEFAULT_MODEL = "claude-opus-4-6"
 
 
-def _model(c: Ctx, *routes: str) -> dict:
-    """LLM_MODEL / LLM_MODEL_FALLBACK for an agent: the first of `routes`
-    (variables, e.g. LLM_MODEL_LIGHT) that is set, else LLM_MODEL, else the
-    default; the fallback model likewise."""
-    first = next((c.var(r) for r in (*routes, "LLM_MODEL") if c.var(r)), DEFAULT_MODEL)
-    fallback = c.var("LLM_MODEL_FALLBACK") or c.var("LLM_MODEL") or DEFAULT_MODEL
-    return {"LLM_MODEL": first, "LLM_MODEL_FALLBACK": fallback}
+def _first(c: Ctx, names: tuple, default: str) -> str:
+    return next((c.var(n) for n in names if c.var(n)), default)
+
+
+def _model(first=("LLM_MODEL",), fallback=("LLM_MODEL_FALLBACK", "LLM_MODEL"),
+           fallback_default: str = DEFAULT_MODEL):
+    """An agent's model routing, as its workflow step had it: LLM_MODEL is the
+    first of `first` that is set, else the default; LLM_MODEL_FALLBACK the
+    first of `fallback`, else `fallback_default`."""
+    def env(c: Ctx) -> dict:
+        return {"LLM_MODEL": _first(c, first, DEFAULT_MODEL),
+                "LLM_MODEL_FALLBACK": _first(c, fallback, fallback_default)}
+    return env
+
+
+# Agent 1, Agent 2's exploration, the coverage map, heal and the triage: the
+# lighter model; Agents 0, 2, 3 and the review fix: LLM_MODEL.
+LIGHT = _model(first=("LLM_MODEL_LIGHT", "LLM_MODEL"))
 
 
 def _project_dir(c: Ctx) -> str:
@@ -91,7 +102,7 @@ AGENT1 = Job("agent1", "Agent 1: test cases from a story, or a scan", [
           "--record-waiting", "reports/handoff_waiting.json"],
          when=lambda c: SUCCESS(c) and _not_dry(c), allow_failure=True),
     Step("agent1", "Run Agent 1", _agent1, cwd=_project_dir, creds=("llm",),
-         env=lambda c: _model(c, "LLM_MODEL_LIGHT"), say=_agent1_mode),
+         env=LIGHT, say=_agent1_mode),
     # More stories waited than max_stories_per_run, or the run was red because
     # one story needs a person: the next run starts now (core/handoff.py);
     # handoff.max_chain bounds it.
@@ -100,7 +111,63 @@ AGENT1 = Job("agent1", "Agent 1: test cases from a story, or a scan", [
 ])
 
 
-JOBS = {job.name: job for job in (AGENT1,)}
+# ── Agent 2: code from approved test cases ────────────────────────
+
+def _agent2(c: Ctx) -> list:
+    dry = ["--dry-run"] if c.input("dry_run") == "true" else []
+    if c.input("story_key"):
+        return [PYTHON, "-m", "agents.agent2_coder", "--story", c.input("story_key"), *dry]
+    sprint = ["--sprint", c.input("sprint")] if c.input("sprint") else []
+    return [PYTHON, "-m", "agents.agent2_coder", "--scan", *dry, *sprint]
+
+
+def _agent2_mode(c: Ctx) -> str:
+    if c.input("story_key"):
+        return f"Mode: single story ({c.input('story_key')})"
+    return "Mode: scan (process all stories matching config.yaml selection)"
+
+
+def _explore_requests(c: Ctx) -> str:
+    return f"{_project_dir(c)}/reports/explore_requests.json"
+
+
+def _explore_needed(c: Ctx) -> bool:
+    """Agent 2 refused a story for pages the inventory lacks and asked for
+    them to be explored (reports/explore_requests.json) - also after a red run."""
+    return c.exists(_explore_requests(c))
+
+
+AGENT2 = Job("agent2", "Agent 2: code from approved test cases, as a pull request", [
+    Step("record_waiting", "Record the stories waiting before the run",
+         [PYTHON, "-m", "scripts.start_agent", "--agent", "agent2_coder",
+          "--record-waiting", "reports/handoff_waiting.json"],
+         when=lambda c: SUCCESS(c) and _not_dry(c), allow_failure=True, phase="code"),
+    Step("agent2", "Run Agent 2", _agent2, cwd=_project_dir, creds=("llm", "agent"),
+         env=lambda c: {**_model(fallback=("LLM_MODEL_FALLBACK", "LLM_MODEL_LIGHT"),
+                                 fallback_default="")(c),
+                        "EXPLORE_REQUESTS_FILE": "reports/explore_requests.json"},
+         say=_agent2_mode, phase="code"),
+    # Between the phases the pipeline file restores the browser cache and
+    # hands on the application's logins - when `explore` says so.
+    Step("browser", "Install Playwright browsers",
+         lambda c: ["bash", f"{c.var('QA_FRAMEWORK_ROOT')}/scripts/install_browser.sh", "chromium"],
+         when=lambda c: ALWAYS(c) and _explore_needed(c) and c.var("QA_IN_IMAGE") != "true",
+         phase="explore"),
+    Step("explore", "Explore the pages refused stories need",
+         lambda c: [PYTHON, "-m", "scripts.explore_missing_pages", "--requests",
+                    "reports/explore_requests.json",
+                    *(["--dry-run"] if c.input("dry_run") == "true" else [])],
+         when=lambda c: ALWAYS(c) and _explore_needed(c), cwd=_project_dir,
+         creds=("llm", "agent", "app"),
+         env=lambda c: {**LIGHT(c), "DRY_RUN": c.input("dry_run"), "CI": "true"},
+         phase="explore"),
+    Step("restart", "Start Agent 2 again while stories wait", _restart("agent2_coder"),
+         when=lambda c: ALWAYS(c) and _not_dry(c), allow_failure=True, creds=("run",),
+         phase="explore"),
+], exports={"explore": lambda c: "true" if _explore_needed(c) else "false"})
+
+
+JOBS = {job.name: job for job in (AGENT1, AGENT2)}
 
 
 # ── the command ───────────────────────────────────────────────────

@@ -229,3 +229,37 @@ def test_agent1_runs_what_its_workflow_ran(event, inputs, assume, steps, args):
     assert env == {"LLM_MODEL": "big", "LLM_MODEL_FALLBACK": "big"}
     env = agent.env(jr.Ctx(event, inputs, base_env={"LLM_MODEL_LIGHT": "small"}))
     assert env == {"LLM_MODEL": "small", "LLM_MODEL_FALLBACK": "claude-opus-4-6"}
+
+
+EXPLORE = "./reports/explore_requests.json"
+
+
+@pytest.mark.parametrize("event, inputs, assume, files, steps", [
+    ("schedule", {}, {}, {}, ["record_waiting", "agent2", "restart"]),
+    ("schedule", {}, {}, {EXPLORE: True}, ["record_waiting", "agent2", "browser", "explore",
+                                           "restart"]),
+    ("schedule", {}, {"agent2": {"outcome": "failure"}}, {EXPLORE: True},
+     ["record_waiting", "agent2", "browser", "explore", "restart"]),
+    ("manual", {"dry_run": "true"}, {}, {EXPLORE: True}, ["agent2", "browser", "explore"]),
+])
+def test_agent2_runs_what_its_workflow_ran(event, inputs, assume, files, steps):
+    """Agent 2's workflow before `qa job` (1.0.0-rc.4): record unless a dry
+    run; Agent 2; when it asked for pages to be explored - also after a red
+    run - the browser and the exploration; the restart unless a dry run."""
+    from scripts.qa_job import JOBS
+    job = JOBS["agent2"]
+    assert job.phases == ["code", "explore"]
+    ran = jr.plan(job, event, inputs, assume=assume, files=files)
+    assert [i for i, _ in ran] == steps
+    if "explore" in steps:
+        assert dict(ran)["explore"][3:] == ["--requests", "reports/explore_requests.json",
+                                            *(["--dry-run"] if inputs.get("dry_run") else [])]
+    in_image = jr.plan(job, event, inputs, assume=assume, files=files,
+                       env={"QA_IN_IMAGE": "true"})
+    assert "browser" not in [i for i, _ in in_image], "the image has the browser"
+    creds = {s.id: s.creds for s in job.steps}
+    assert creds == {"record_waiting": (), "agent2": ("llm", "agent"), "browser": (),
+                     "explore": ("llm", "agent", "app"), "restart": ("run",)}, \
+        "the application's logins reach the exploration only"
+    c = jr.Ctx(event, inputs, files={EXPLORE: True})
+    assert job.exports["explore"](c) == "true"
