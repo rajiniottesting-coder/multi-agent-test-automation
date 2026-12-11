@@ -454,12 +454,15 @@ def summary_comment(key: str, outcomes: list[Outcome], pushed: list, problem: st
     same review, or a later `/fix`, takes every comment again.
 
     `ignored_ids`: line comments not taken (no write access) are recorded
-    with the handled ones, so no later run takes them."""
+    with the handled ones, so no later run takes them - also when the run is
+    stopped by the budget, on a line of their own."""
     ids = ",".join([str(o.item.comment_id) for o in outcomes if o.item.comment_id is not None]
                    + [str(i) for i in ignored_ids])
     first = (f"{NOT_DONE_MARKER} {key}" if not_done
              else f"{MARKER} {key} comments: {ids or '-'}")
     lines = [first]
+    if not_done and ignored_ids:            # still settled: never taken by a later run
+        lines.append(f"{MARKER} not taken comments: {','.join(str(i) for i in ignored_ids)}")
     if also and not not_done:
         lines.append(f"{MARKER} also handled: {', '.join(also)}")
     lines += ["", "## 🤖 Agent 2 - review fix", ""]
