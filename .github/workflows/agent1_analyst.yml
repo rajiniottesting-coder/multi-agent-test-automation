@@ -144,10 +144,12 @@ jobs:
           python-version: "3.13"
           cache: "pip"
 
-      - if: env.QA_IN_IMAGE != 'true'
-        name: Install Python dependencies
+      - name: Install Python dependencies
         id: deps
         run: |
+          # Image mode: the step succeeds (a later step reads its outcome); the
+          # framework's image has them already.
+          if [ "${QA_IN_IMAGE:-}" = "true" ]; then echo "The framework's image has them already."; exit 0; fi
           python -m pip install --upgrade pip
           pip install --require-hashes -r "$QA_FRAMEWORK_ROOT/requirements.lock"
 
