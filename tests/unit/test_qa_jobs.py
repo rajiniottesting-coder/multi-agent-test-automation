@@ -366,3 +366,46 @@ def test_the_github_hosts_helpers_the_jobs_use(monkeypatch):
         "the newest unexpired artifact; the token never goes to the storage"
     monkeypatch.setattr(gr, "_json", lambda path, params=None: {"artifacts": []})
     assert gr.run_artifact_zip(9, "rep-1") is None
+
+
+# ── the coupling guard: a CI system's pipeline file holds no step logic ──────
+
+# Steps of the synced workflows that are GitHub's own and stay in the
+# workflow: whether GitHub Pages is on, and the Reports summary of what Pages
+# published (another CI system publishes its site its own way).
+GITHUB_OWN = {("reports.yml", "Is GitHub Pages on?"), ("reports.yml", "Summary")}
+ALLOWED_LINES = [
+    r"python3? -m scripts\.qa job [\w-]+( --phase [\w-]+)?",           # the framework's job
+    r"python -m pip install --upgrade pip",                             # the Python set-up
+    r'pip install --require-hashes -r "\$QA_FRAMEWORK_ROOT/requirements\.lock"',
+    r'pip install -r "\$QA_FRAMEWORK_ROOT/requirements\.txt"',
+    r'if \[ -f "\$QA_FRAMEWORK_ROOT/requirements\.lock" \]; then', r"else", r"fi",
+    r'if \[ "\$\{QA_IN_IMAGE:-\}" = "true" \]; then echo "The framework\'s image has them already\."; exit 0; fi',
+    r"pip install pyyaml --quiet",                                      # Agent 0's gate
+    r'pip install "requests>=2\.32" --quiet',                           # artifact clean-up
+]
+
+
+def test_a_synced_workflow_runs_only_the_frameworks_jobs_and_githubs_own_steps():
+    """Every command a client's pipeline runs is the Python set-up or `qa job`:
+    the order, the conditions and the arguments are the framework's, so
+    another CI system writes the triggers and runs the same jobs."""
+    import re
+    import yaml
+    from scripts import client_sync as cs
+    offenders = []
+    for rel in cs.pipeline_files():
+        if not rel.startswith(".github/workflows/"):
+            continue
+        name = rel.rsplit("/", 1)[-1]
+        for job in (yaml.safe_load((ROOT / rel).read_text()).get("jobs") or {}).values():
+            for step in job.get("steps") or []:
+                if "run" not in step or (name, step.get("name")) in GITHUB_OWN:
+                    continue
+                for line in str(step["run"]).splitlines():
+                    line = line.split(" #", 1)[0].strip()
+                    if line and not line.startswith("#") and not any(
+                            re.fullmatch(p, line) for p in ALLOWED_LINES):
+                        offenders.append(f"{name} / {step.get('name')}: {line}")
+    assert not offenders, "step logic in a workflow (move it into scripts/qa_job.py):\n" + \
+        "\n".join(offenders)

@@ -42,7 +42,8 @@ name or as a file (`qa-agents-framework-<version>-image.tar.gz`).
 3. Fill `config/config.yaml`, `prompts/app_context/core.md` and `.env`, as
    below (steps 4 to 7); every framework command runs the same way:
    `docker run --rm -v "$PWD:/project" --env-file .env qa-agents-framework:<version> <command>`
-   - `onboard`, `inventory`, `agent1`, `agent4-step run`... (`--help` lists them).
+   - `onboard`, `inventory`, `agent1`, `job agent4-test`... (`--help` lists them;
+     `job --list` the pipeline's jobs, which run the same on every CI system).
 4. On GitHub, set the repository variable `QA_IMAGE` to the image's name in
    your registry (`<your-registry>/qa-agents-framework:<version>`). Every job
    of the pipeline then runs in the image; `QA_FRAMEWORK_REPO` is not needed.

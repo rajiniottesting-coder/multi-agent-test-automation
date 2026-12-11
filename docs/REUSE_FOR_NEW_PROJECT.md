@@ -582,16 +582,42 @@ pipeline's runs - Agent 3's and Agent 4's pipeline files, the health check's
 own, Agent 4's report artifact and file - are `pipelines` in config.yaml
 (`files`, `agent4_report`).
 
-The pipeline files are the CI system's own: `.github/workflows/*.yml` are
-GitHub Actions. `templates/ci/` shows the agents' commands on GitLab CI, Azure
-Pipelines and Jenkins (`python -m scripts.qa <command>` in the image), and
-Agent 4's whole merge-request run step by step (`gitlab-ci.yml`,
-`agent4-merge-request`): its decisions - does the change need the browser
-tests, the safety check, the selection, the turn on the live application, the
-run, the retry, the Allure report - are `python -m scripts.qa agent4-step
-<step>` commands (`scripts/agent4_steps.py`), the same ones the GitHub
-workflow runs, one line per step. Only GitHub Actions has run so far
-(KNOWN_LIMITATIONS L73).
+Every job's steps - which run, in which order, with which arguments and
+credentials - are the framework's: `python -m scripts.qa job <name>`
+(`scripts/qa_job.py`, run by `core/job_runner.py`; `qa job --list` names them,
+`qa job <name> --plan --event pull_request --input pr_number=7` prints what a
+run would do). A pipeline file keeps only what is its CI system's own: the
+triggers, the secrets, the checkout, its caches and artifacts. The
+`.github/workflows/*.yml` files are GitHub Actions'; a job with something of
+GitHub's in the middle (a cache, the application's logins, an artifact) runs
+in phases (`--phase`), and the pipeline file decides that step on the job's
+outputs (`browser_due`, `logins`, `upload`, ...). A port writes the triggers
+and runs the same jobs - `templates/ci/` shows GitLab CI, Azure Pipelines and
+Jenkins.
+
+What a job reads of its run, the same on every system (`core/ci_env.py`):
+what started it (`event_name()`: pull_request, push, schedule, manual,
+dispatch, review, comment, deployment), its inputs (`inputs()`: GitHub's
+workflow inputs, elsewhere `QA_IN_<NAME>` variables), a tracker rule's payload
+(`payload()`, elsewhere `QA_PAYLOAD_JSON`), a review or `/fix` comment
+(`review_request()`), whether a closed pull request merged (`pr_merged()`).
+`QA_EVENT` names the event where a system has no variable for it.
+
+Credentials reach a step by role, never by a tool's name. The pipeline file
+hands the job `QA_AGENT_TOKEN` (the agents' identity), `QA_RUN_TOKEN` and
+`QA_RUN_REPO` (the run's own token and repository), `OPENAI_API_KEY` and the
+application's logins (`APP_USER_*`, `APP_PASSWORD*`); each step gets only the
+roles it names (`agent`, `run`, `llm`, `app`), set as the variables the
+configured repository host's adapter reads (`repo_host.credentials()`). The
+unit gate and the probe hold none; only the browser runs get the logins, and
+only after the code-safety check passed.
+
+The steps GitHub alone could run are repository-host capabilities: starting
+another pipeline (`dispatch_workflow`), the newest artifact of a name
+(`get_latest_artifact_file`), and for the Reports' results store, how git
+signs in (`git_http_auth`), who commits (`git_identity`) and a run's artifact
+(`run_artifact_zip`) - so a GitLab or Azure host adapter brings its own. Only
+GitHub Actions has run so far (KNOWN_LIMITATIONS L73).
 
 ### Delivering the framework as its container image
 
@@ -621,28 +647,22 @@ is the project's own guide to all of this.
 
 #### The pipeline map: what each workflow does, for another CI
 
-Every workflow's logic is a Python command; what a port rebuilds is the
-trigger, the order of the commands, and the parts that are GitHub's own (last
-column). Changed files and labels come from `python -m scripts.pr_files`;
-outputs, summaries and annotations from `core/ci_env.py`.
-
-| Workflow | Starts on | Runs | GitHub's own, to map |
+| Workflow | Starts on | Runs (`qa job ...`) | GitHub's own, to map |
 |---|---|---|---|
-| `agent0_impact` | by hand, schedule, pull request | `agents.agent0_impact`, `scripts.impact_reconcile`, `scripts.propose_inventory_update`, `scripts.start_agent` | the nightly drift report taken from another run's artifact (`gh api .../artifacts`) |
-| `agent1_analyst`, `agent2_coder` | by hand, schedule, a tracker rule (`repository_dispatch`) | `agents.agent1_analyst` / `agents.agent2_coder`, `scripts.start_agent`; `scripts.explore_missing_pages` | the tracker rule's webhook; `.github/actions/qa-project` and `agent-identity` |
-| `agent1_coverage_map`, `inventory_draft`, `setup`, `delete_issues`, `revert_issue_writes` | by hand | `agents.agent1_coverage`, `scripts.generate_inventory`, `scripts.setup`, `scripts.delete_issues`, `scripts.revert_issue_writes` | the `setup` check reads `.github/workflows/` for the settings they need |
-| `agent2_review_fix` | a review asking for changes, a `/fix` comment | `agents.agent2_review_fix` | the review and comment events (other hosts: a webhook, see the identity table above) |
-| `agent3-reviewer` | pull request | `agents.agent3_reviewer` | - |
-| `agent4_runner` | pull request, push, schedule, by hand | `core.test_run`, `scripts.pr_files`, `scripts.check_code_safety`, `scripts.select_tests`, `scripts.app_probe`, pytest, `scripts.finalise_junit`, `scripts.collapse_junit_reruns`, `scripts.heal_selectors`, `scripts.triage_failures`, `scripts.run_summary`, `agents.agent5_reporter` | the turn-taking between pull requests (`scripts/e2e_turn.py` over the Actions runs list; GitLab: `resource_group`, Azure: an exclusive lock); the Allure history cache; the report artifact Agent 5 and Agent 3 read |
-| `raise_pr_defects` | a pull request label | `scripts.raise_pr_defects` | the label event |
-| `story_done_on_merge` | pull request merged | `scripts.close_merged_story`, `scripts.propose_context_addition`, `scripts.resume_explored_story` | the merge event |
-| `deployment_signal` | a deployment (`repository_dispatch`), by hand | `scripts.deployment_signal` | the deployment's webhook |
-| `inventory_health` | schedule | `scripts.app_probe`, `scripts.verify_locators`, `scripts.inventory_health_report`, `scripts.check_inventory_staleness` | - |
-| `pipeline_health`, `sweeper` | schedule | `scripts.pipeline_health_check`, `scripts.watch_tracker`; `scripts.sweep_stalled_prs` | - |
-| `reports` | after Agent 4, by hand | `scripts.record_results`, `scripts.build_site` | GitHub Pages (any static host serves the site), the results store branch |
-| `prompt_regression` | pull request changing prompts | `scripts.pr_files`, `scripts.prompt_regression` | the pull request comment it updates (`gh api`) |
-| `artifact_cleanup` | schedule | `scripts.cleanup_artifacts` | Actions artifacts (GitLab expires them itself: `expire_in`) |
-| `security`, `release`, `container` | pull request, push, tag | `scripts.check_secrets`, `scripts.release`, `docker build` | GitHub releases, GHCR |
+| `agent0_impact` | by hand, schedule, pull request | `agent0-gate`, `agent0-scan`, `agent0-reconcile`, `agent0-code-change`, `agent0-drift` | the drift report Inventory Health kept (an artifact of that run) |
+| `agent1_analyst`, `agent2_coder` | by hand, schedule, a tracker rule (`repository_dispatch`) | `agent1`, `agent2` (`code`, `explore`) | the tracker rule's webhook; the browser cache; `.github/actions/qa-project` and `agent-identity` |
+| `agent1_coverage_map`, `inventory_draft`, `setup`, `delete_issues`, `revert_issue_writes` | by hand | `agent1-coverage`, `inventory-draft`, `setup`, `delete-issues`, `revert-writes` | `setup` reads `.github/workflows/` for the settings they need (`SET_<NAME>`) |
+| `agent2_review_fix` | a review asking for changes, a `/fix` comment | `agent2-fix` | the review and comment events (other hosts: a webhook, see the identity table above) |
+| `agent3-reviewer` | pull request | `agent3` | - |
+| `agent4_runner` | pull request, push, schedule, by hand | `agent4-test` (`detect`, `prepare`, `run`, `report`, `summary`, `verdict`), `agent5`, `agent4-triage` (`plan`, `triage`) | the browser and Allure history caches; the report artifact Agent 5 and Agent 3 read; the turn-taking reads the Actions runs list (GitLab: `resource_group`, Azure: an exclusive lock) |
+| `raise_pr_defects` | a pull request label | `raise-defects` | the label event |
+| `story_done_on_merge` | pull request merged | `story-done` | the merge event |
+| `deployment_signal` | a deployment (`repository_dispatch`), by hand | `deployment-signal` | the deployment's webhook |
+| `inventory_health` | schedule | `inventory-health` (`check`, `handoff`, `report`) | the drift report kept as an artifact for Agent 0 |
+| `pipeline_health`, `sweeper` | schedule | `health`, `sweep` | - |
+| `reports` | after Agent 4, by hand | `reports` (`store`, `site`) | GitHub Pages (any static host serves the site) |
+| `artifact_cleanup` | schedule | `cleanup-artifacts` | Actions artifacts (GitLab expires them itself: `expire_in`) |
+| `prompt_regression`, `security`, `release`, `container` | the framework's own repository | `scripts.pr_files`, `scripts.prompt_regression`, `scripts.check_secrets`, `scripts.release`, `docker build` | GitHub releases, GHCR - not part of a project's pipeline |
 
 ---
 

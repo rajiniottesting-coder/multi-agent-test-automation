@@ -3,8 +3,11 @@
 # (templates/client/README.md: load the release's image file, push it). Keep the secrets in a variable group
 # (JIRA_*, OPENAI_*, the repository host's token). Outputs, summaries and
 # warnings use Azure's logging commands (core/ci_env.py).
-# Agent 4 on a pull request: the same commands as the GitLab example's
-# agent4-merge-request job (python -m scripts.qa agent4-step ...).
+# Every job's steps are the framework's (`python -m scripts.qa job <name>`,
+# `qa job --list`): this file writes the triggers and the secrets. Agent 4 on a
+# pull request: `qa job agent4-test`, its phases in turn, as the GitLab
+# example's agent4-merge-request job. Credentials by role (core/job_runner.py):
+# QA_AGENT_TOKEN, QA_RUN_TOKEN (e.g. $(System.AccessToken)).
 trigger: none
 schedules:
   - cron: "37 4 * * 1-5"
@@ -27,7 +30,7 @@ jobs:
       - name: QA_PROJECT_ROOT
         value: $(Build.SourcesDirectory)
     steps:
-      - script: python -m scripts.qa ${{ parameters.agent }} --scan
+      - script: python -m scripts.qa job ${{ parameters.agent }}
         workingDirectory: $(Build.SourcesDirectory)
         env:
           JIRA_API_TOKEN: $(JIRA_API_TOKEN)
