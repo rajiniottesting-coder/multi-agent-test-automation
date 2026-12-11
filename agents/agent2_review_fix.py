@@ -281,7 +281,8 @@ def strip_command(text: str, command: str) -> str:
 
 
 def collect_items(host, pr_number: int, review_id: int | None, text: str,
-                  already: set, ignored: list | None = None) -> list[Item]:
+                  already: set, ignored: list | None = None,
+                  ignored_ids: list | None = None) -> list[Item]:
     """A review: its inline comments, then every earlier inline comment not
     handled before, then its own text. A `/fix` comment: every inline comment
     not handled before, then the comment's own text, if any.
@@ -294,8 +295,12 @@ def collect_items(host, pr_number: int, review_id: int | None, text: str,
     were never seen.
 
     A comment by someone without write access is not taken (WRITE_ACCESS);
-    its author is added to `ignored`. A host that cannot say (no
-    `association`) is trusted, as before.
+    its author is added to `ignored` and its id to `ignored_ids`, which the
+    summary records as settled: the host reports who someone is NOW, so the
+    same comment would be taken by a later run once its author is given write
+    access - after the summary told the reviewers it was not taken and that
+    someone with write access must repeat it (PR #700, 11 Dec 2026). A host
+    that cannot say (no `association`) is trusted, as before.
     """
     inline = host.get_review_comments(pr_number, review_id)
     if review_id is not None:
@@ -311,6 +316,8 @@ def collect_items(host, pr_number: int, review_id: int | None, text: str,
         if c.get("association") is not None and c.get("association") not in WRITE_ACCESS:
             if ignored is not None:
                 ignored.append(c.get("author") or "?")
+            if ignored_ids is not None and c.get("id") is not None:
+                ignored_ids.append(c.get("id"))
             continue
         items.append(Item(len(items) + 1, c["body"].strip(), c.get("id"),
                           _norm(c.get("path") or "") or None, c.get("line"),
@@ -440,11 +447,16 @@ def _reply(host, pr_number: int, outcome: Outcome, pushed: bool) -> None:
 
 
 def summary_comment(key: str, outcomes: list[Outcome], pushed: list, problem: str = "",
-                    not_done: bool = False, also: list = (), ignored: list = ()) -> str:
+                    not_done: bool = False, also: list = (), ignored: list = (),
+                    ignored_ids: list = ()) -> str:
     """`not_done`: the run was stopped before deciding or changing anything
     (the model budget) - nothing is recorded as handled, so a re-run of the
-    same review, or a later `/fix`, takes every comment again."""
-    ids = ",".join(str(o.item.comment_id) for o in outcomes if o.item.comment_id is not None)
+    same review, or a later `/fix`, takes every comment again.
+
+    `ignored_ids`: line comments not taken (no write access) are recorded
+    with the handled ones, so no later run takes them."""
+    ids = ",".join([str(o.item.comment_id) for o in outcomes if o.item.comment_id is not None]
+                   + [str(i) for i in ignored_ids])
     first = (f"{NOT_DONE_MARKER} {key}" if not_done
              else f"{MARKER} {key} comments: {ids or '-'}")
     lines = [first]
@@ -518,13 +530,17 @@ def run(pr_number: int, review_id: int | None = None, comment_id: int | None = N
         return {**result, "status": "skipped", "reason": f"{key} was handled before"}
 
     ignored: list = []
+    ignored_ids: list = []
     items = collect_items(host, pr_number, review_id, strip_command(text, cfg["command"]),
-                          handled_comment_ids(earlier), ignored)
+                          handled_comment_ids(earlier), ignored, ignored_ids)
     also = unhandled_requests(host, pr_number, key, earlier, cfg["command"])
     for k, t in also:
         if t:
             items.append(Item(len(items) + 1, t, source=k))
     if not items:
+        if ignored_ids:                     # say so, and record them as settled
+            host.post_pr_comment(pr_number, summary_comment(key, [], [], ignored=ignored,
+                                                            ignored_ids=ignored_ids))
         return {**result, "status": "skipped", "reason": "nothing to act on"}
 
     if ctx is None:
@@ -594,7 +610,7 @@ def run(pr_number: int, review_id: int | None = None, comment_id: int | None = N
     from core.llm_client import fallback_note
     note = fallback_note()                  # which model made the fix, if not the main one
     host.post_pr_comment(pr_number, summary_comment(key, outcomes, pushed, problem, not_done,
-                                                    [k for k, _t in also], ignored)
+                                                    [k for k, _t in also], ignored, ignored_ids)
                          + (f"\n\n{note}" if note else ""))
 
     usage = log_usage_summary(f"PR #{pr_number} review fix")

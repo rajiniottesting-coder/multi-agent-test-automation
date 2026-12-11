@@ -12,6 +12,14 @@ project must do, or "Nothing to change".
 
 ## [Unreleased]
 
+### Fixed
+
+- A line comment a review fix did not take (its author had no write access)
+  stays not taken: its id is recorded with the handled ones, so a later
+  `/fix` does not take it once the author is given write access - the
+  summary had already said someone with write access must repeat it. A
+  `/fix` with nothing to act on but such comments now says so too.
+
 ## [1.0.0-rc.3] - 2026-12-11
 
 Tool neutrality, the client pipeline and the container image for any project:
