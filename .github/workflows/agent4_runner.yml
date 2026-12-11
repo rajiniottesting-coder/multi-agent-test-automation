@@ -392,9 +392,13 @@ jobs:
         # OS-level apt packages are NOT cached and need to be reinstalled fresh.
         # Skipped on push — saves ~2-3 min on every framework commit.
         id: browser
-        if: ${{ ((github.event_name != 'push' || steps.changes.outputs.inventory != 'false') && steps.pr_changes.outputs.e2e != 'false') && env.QA_IN_IMAGE != 'true' }}
+        if: (github.event_name != 'push' || steps.changes.outputs.inventory != 'false') && steps.pr_changes.outputs.e2e != 'false'
         # Every browser test_run.browsers lists (chromium unless set).
-        run: bash "$QA_FRAMEWORK_ROOT/scripts/install_browser.sh" ${{ steps.test_run.outputs.browsers || 'chromium' }}
+        run: |
+          # Image mode: the step succeeds (a later step reads its outcome); the
+          # framework's image has them already.
+          if [ "${QA_IN_IMAGE:-}" = "true" ]; then echo "The framework's image has them already."; exit 0; fi
+          bash "$QA_FRAMEWORK_ROOT/scripts/install_browser.sh" ${{ steps.test_run.outputs.browsers || 'chromium' }}
 
       - name: Framework self-test (unit tests)
         # Runs the framework's own unit tests FIRST as a gate. If the

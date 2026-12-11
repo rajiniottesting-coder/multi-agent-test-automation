@@ -730,8 +730,17 @@ def test_every_synced_job_finds_the_framework_before_it_uses_it():
                             or "pip install --require-hashes" in str(s.get("run", ""))
                             or "install_browser.sh" in str(s.get("run", ""))
                             or "ms-playwright" in str(s.get("with", "")))
-                assert not installs or "env.QA_IN_IMAGE != 'true'" in str(s.get("if")), (
-                    name, job_name, s.get("name"))
+                # ...skipped, or - when a later step reads its outcome - run
+                # and succeeding at once (Agent 3 on #720: the hand-off and
+                # the browser run read steps.deps / steps.browser).
+                read_later = s.get("id") and f"steps.{s['id']}." in (REPO / f).read_text()
+                if installs and read_later:
+                    assert "QA_IN_IMAGE" not in str(s.get("if")), (name, job_name, s.get("name"))
+                    assert 'if [ "${QA_IN_IMAGE:-}" = "true" ]; then' in str(s.get("run")).splitlines()[2], (
+                        name, job_name, s.get("name"))
+                else:
+                    assert not installs or "env.QA_IN_IMAGE != 'true'" in str(s.get("if")), (
+                        name, job_name, s.get("name"))
             for i in python:                  # a client's lock files are the release's
                 dep = str((steps[i].get("with") or {}).get("cache-dependency-path") or "")
                 assert not dep or ".qa-framework/" in dep, (name, job_name, dep)
