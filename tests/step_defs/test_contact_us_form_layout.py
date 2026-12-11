@@ -53,7 +53,7 @@ def assert_contact_heading(contact_us_page: ContactUsPage, expected_heading: str
 
 @then("the contact form should be shown")
 def assert_form_shown(contact_us_page: ContactUsPage) -> None:
-    assert contact_us_page.is_contact_form_shown(), "Expected the contact form to be shown"
+    assert contact_us_page.is_contact_form_shown(), "Expected the contact form to be visible"
 
 
 @then("the contact form should show the Name field")
