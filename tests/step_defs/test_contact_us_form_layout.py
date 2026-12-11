@@ -63,7 +63,9 @@ def assert_name_field(contact_us_page: ContactUsPage) -> None:
 
 @then("the contact form should show the Email field")
 def assert_email_field(contact_us_page: ContactUsPage) -> None:
-    assert contact_us_page.is_email_field_shown(), "Expected the Email field in the contact form"
+    assert contact_us_page.is_email_field_shown(), (
+        "Expected the Email field to be visible in the contact form"
+    )
 
 
 @then("the contact form should show the Subject field")
@@ -73,4 +75,6 @@ def assert_subject_field(contact_us_page: ContactUsPage) -> None:
 
 @then("the contact form should show the Message field")
 def assert_message_field(contact_us_page: ContactUsPage) -> None:
-    assert contact_us_page.is_message_field_shown(), "Expected the Message field in the contact form"
+    assert contact_us_page.is_message_field_shown(), (
+        "Expected the Message field to be visible in the contact form"
+    )
