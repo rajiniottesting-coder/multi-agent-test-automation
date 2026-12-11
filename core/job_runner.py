@@ -146,7 +146,13 @@ class Step:
     phase: str = "main"
     creds: tuple = ()
     say: Optional[Callable[[Ctx], str]] = None
-    summary: bool = False          # its output also goes to the run's summary page
+    # Its output also goes to the run's summary page: True as it is, or a
+    # function of the context giving a heading (the output then in a block).
+    summary: Union[bool, Callable[[Ctx], str]] = False
+    # A step done by the framework itself, in the job's process (a file shown
+    # on the summary page, say): returns the exit code; `run` is then unused.
+    do: Optional[Callable[[Ctx], int]] = None
+    dirs: tuple = ()               # folders made (in its working directory) before it runs
 
 
 @dataclass
@@ -263,7 +269,7 @@ def plan(job: Job, event: str, inputs: Optional[dict] = None, branch: str = "",
         if not step.when(c):
             c.steps[step.id] = {"outcome": "skipped", "outputs": {}}
             continue
-        ran.append((step.id, argv_of(step, c)))
+        ran.append((step.id, None if step.do else argv_of(step, c)))
         got = assume.get(step.id) or {}
         outcome = got.get("outcome", "success")
         c.steps[step.id] = {"outcome": outcome, "outputs": dict(got.get("outputs") or {})}
@@ -339,21 +345,32 @@ def run(job: Job, phase: Optional[str] = None, base_env: Optional[dict] = None) 
         if not step.when(c):
             c.steps[step.id] = {"outcome": "skipped", "outputs": {}}
             continue
-        argv = argv_of(step, c)
+        argv = None if step.do else argv_of(step, c)
         print(ci_env.group_start(step.name), flush=True)
         if step.say:
             print(step.say(c), flush=True)
         outcome, outputs, exported = "success", {}, {}
-        if argv is not None:
+        if step.do:
+            try:
+                outcome = "success" if step.do(c) == 0 else "failure"
+            except Exception as e:                                 # noqa: BLE001
+                print(f"{step.name}: {e}", flush=True)
+                outcome = "failure"
+        elif argv is not None:
             out_file, env_file = workdir / f"{step.id}.out", workdir / f"{step.id}.env"
             env = {**step_env(step, c), "QA_STEP_OUTPUT_FILE": str(out_file),
                    "QA_STEP_ENV_FILE": str(env_file)}
             real = [sys.executable if argv[0] == PYTHON else argv[0], *argv[1:]]
             print(f"$ {show(argv)}", flush=True)
             cwd = (step.cwd(c) if step.cwd else None) or None
+            for folder in step.dirs:
+                Path(cwd or ".", folder).mkdir(parents=True, exist_ok=True)
             try:
                 if step.summary:
                     code, text = _tee(real, env, cwd)
+                    if callable(step.summary):
+                        text = (f"## {step.summary(c)}\n\n```\n{text}"
+                                f"{'' if text.endswith(chr(10)) or not text else chr(10)}```")
                     ci_env.add_summary(text)
                 else:
                     code = subprocess.run(real, env=env, cwd=cwd).returncode

@@ -79,39 +79,19 @@ jobs:
           python -m pip install --upgrade pip
           pip install --require-hashes -r "$QA_FRAMEWORK_ROOT/requirements.lock"
 
-      - if: env.QA_IN_IMAGE != 'true'
-        name: Install Playwright browsers
-        run: bash "$QA_FRAMEWORK_ROOT/scripts/install_browser.sh" chromium
-
       - name: The application's login secrets (APP_USER_*, APP_PASSWORD*)
         uses: ./.github/actions/app-secrets
         with:
           secrets: ${{ toJSON(secrets) }}
 
-      - name: Crawl the application
-        working-directory: ${{ env.QA_DIR || '.' }}
+      - name: Crawl the application (qa job inventory-draft)
+        # The browser (unless the image has it), the crawl with the
+        # application's logins, the draft on the summary page - the
+        # framework's steps (scripts/qa_job.py).
+        id: draft
         env:
-          URLS: ${{ inputs.urls }}
-          MAX_PAGES: ${{ inputs.max_pages }}
-          NO_LOGIN: ${{ inputs.no_login }}
-          CI: "true"
-        run: |
-          ARGS=(--output reports/inventory.draft.json)
-          if [ -n "$URLS" ]; then ARGS+=(--urls "$URLS"); else ARGS+=(--crawl --max-pages "${MAX_PAGES:-20}"); fi
-          if [ "$NO_LOGIN" = "true" ]; then ARGS+=(--no-login); fi
-          mkdir -p reports
-          python -m scripts.generate_inventory "${ARGS[@]}"
-
-      - name: Show the draft in the run's summary
-        # Readable where the artifact cannot be downloaded (a proxy, a phone).
-        if: always()
-        working-directory: ${{ env.QA_DIR || '.' }}
-        run: |
-          if [ -f reports/inventory.draft.json ]; then
-            { echo "## Inventory draft (${QA_PROJECT_PATH:-root project})"; echo ""
-              echo '````json'; cat reports/inventory.draft.json; echo ""; echo '````'; } >> "$GITHUB_STEP_SUMMARY"
-            cat reports/inventory.draft.json
-          fi
+          QA_JOB_STATUS: ${{ job.status }}
+        run: python -m scripts.qa job inventory-draft
 
       - name: Keep the draft
         if: always()

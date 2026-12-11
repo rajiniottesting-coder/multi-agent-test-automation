@@ -281,3 +281,32 @@ def test_agent3_and_the_review_fix_run_what_their_workflows_ran():
     both = jr.plan(JOBS["agent2-fix"], "manual", {"pr_number": "3", "review_id": "1",
                                                   "comment_id": "2", "dry_run": "true"})
     assert both[0][1][3:] == ["--pr", "3", "--review-id", "1", "--dry-run"]
+
+
+def test_a_steps_output_reaches_the_summary_under_its_heading(ci, monkeypatch, tmp_path):
+    summary = tmp_path / "summary.md"
+    monkeypatch.setenv("QA_EVENT", "manual")
+    monkeypatch.setattr("core.ci_env.add_summary",
+                        lambda text: summary.write_text(text) or True)
+    job = _job(Step("s", "S", _py("print('line one'); raise SystemExit(4)"),
+                    summary=lambda c: "Check (root)"),
+               Step("d", "D", None, when=ALWAYS, do=lambda c: 0, dirs=("made",)))
+    assert jr.run(job) == 1, "the step's own exit code"
+    assert summary.read_text() == "## Check (root)\n\n```\nline one\n```"
+
+
+def test_the_inventory_draft_and_setup_jobs():
+    from scripts.qa_job import JOBS
+    job = JOBS["inventory-draft"]
+    ran = jr.plan(job, "manual", {"max_pages": "", "no_login": "true"})
+    assert [i for i, _ in ran] == ["browser", "crawl", "show"]
+    assert dict(ran)["crawl"][3:] == ["--output", "reports/inventory.draft.json", "--crawl",
+                                      "--max-pages", "20", "--no-login"]
+    urls = dict(jr.plan(job, "manual", {"urls": "https://a/x y"}))["crawl"]
+    assert urls[3:] == ["--output", "reports/inventory.draft.json", "--urls", "https://a/x y"]
+    assert [i for i, _ in jr.plan(job, "manual", {}, env={"QA_IN_IMAGE": "true"})] == \
+        ["crawl", "show"]
+    assert [i for i, _ in jr.plan(job, "manual", {}, assume={"crawl": {"outcome": "failure"}})] \
+        == ["browser", "crawl", "show"], "the draft is shown whatever the crawl did"
+    assert {s.id: s.creds for s in job.steps} == {"browser": (), "crawl": ("app",), "show": ()}
+    assert JOBS["setup"].steps[0].creds == ("run",)
