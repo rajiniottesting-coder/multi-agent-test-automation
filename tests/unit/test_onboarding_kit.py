@@ -1202,7 +1202,13 @@ def test_the_setup_workflow_passes_every_setting_the_workflows_read():
         sample, {"SET_LLM_MODEL": "true", "SET_OPENAI_API_KEY": "false", "OPENAI_API_KEY": "x"})  # pragma: allowlist secret
     assert present == {"secrets": [], "variables": ["LLM_MODEL"]}
     assert "uses: ./.github/actions/tracker-settings" in text
-    assert "--from-environment" in text and '--apply' in text
+    assert "python -m scripts.qa job setup" in text
+    from core import job_runner
+    from scripts.qa_job import JOBS
+    planned = dict(job_runner.plan(JOBS["setup"], "manual", {"apply": "true"}))["check"]
+    assert planned[3:] == ["--from-environment", "--apply"]
+    assert dict(job_runner.plan(JOBS["setup"], "manual", {}))["check"][3:] == \
+        ["--from-environment"]
 
 
 def test_crawl_drafts_an_inventory_only_when_there_is_none(tmp_path):

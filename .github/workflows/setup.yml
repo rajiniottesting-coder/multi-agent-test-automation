@@ -90,17 +90,14 @@ jobs:
           secrets: ${{ toJSON(secrets) }}
           names-only: "true"
 
-      - name: Check the setup (scripts/setup.py)
-        working-directory: ${{ env.QA_DIR || '.' }}
+      - name: Check the setup (qa job setup)
+        # Whether each secret and variable the workflows read is set: "true"
+        # or "false", never its value (scripts/setup.py --from-environment).
+        # The check and its summary are the framework's (scripts/qa_job.py).
         env:
-          # The agents' own names for what they read (config.REQUIRED_*_ENV_VARS).
-          GITHUB_TOKEN: ${{ github.token }}
-          GITHUB_REPO: ${{ github.repository }}
-          IN_APPLY: ${{ inputs.apply }}
-          # The tracker check signs in as the agents do, with the settings the
-          # tracker step above handed on.
-          # Whether each secret and variable the workflows read is set:
-          # "true" or "false", never its value (scripts/setup.py --from-environment).
+          QA_JOB_STATUS: ${{ job.status }}
+          QA_RUN_TOKEN: ${{ github.token }}
+          QA_RUN_REPO: ${{ github.repository }}
           SET_GH_APP_PRIVATE_KEY: ${{ secrets.GH_APP_PRIVATE_KEY != '' }}
           SET_GH_PAT: ${{ secrets.GH_PAT != '' }}
           SET_OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY != '' }}
@@ -116,12 +113,4 @@ jobs:
           SET_QA_FRAMEWORK_REPO: ${{ vars.QA_FRAMEWORK_REPO != '' }}
           SET_QA_FRAMEWORK_TOKEN: ${{ secrets.QA_FRAMEWORK_TOKEN != '' }}
           SET_QA_IMAGE: ${{ vars.QA_IMAGE != '' }}
-        run: |
-          ARGS=(--from-environment)
-          if [ "$IN_APPLY" = "true" ]; then ARGS+=(--apply); fi
-          set +e -o pipefail
-          python -m scripts.setup "${ARGS[@]}" | tee setup.txt
-          code=$?
-          { echo "## Setup check (${QA_PROJECT_PATH:-root project})"; echo ""
-            echo '```'; cat setup.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-          exit $code
+        run: python -m scripts.qa job setup

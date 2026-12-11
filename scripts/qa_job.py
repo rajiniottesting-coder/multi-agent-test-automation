@@ -326,9 +326,58 @@ ARTIFACT_CLEANUP = Job("cleanup-artifacts", "Delete old CI run artifacts", [
 ])
 
 
+# ── the setup check, the inventory draft ──────────────────────────
+
+def _where(c: Ctx) -> str:
+    return c.var("QA_PROJECT_PATH") or "root project"
+
+
+SETUP = Job("setup", "Set up a project, or check it is", [
+    # Which settings are set reaches the check as SET_<NAME> (true/false, never
+    # a value) and the logins as APP_SECRET_NAMES - the pipeline file's own.
+    Step("check", "Check the setup (scripts/setup.py)",
+         lambda c: [PYTHON, "-m", "scripts.setup", "--from-environment",
+                    *(["--apply"] if c.input("apply") == "true" else [])],
+         cwd=_project_dir, creds=("run",), summary=lambda c: f"Setup check ({_where(c)})"),
+])
+
+
+def _show_draft(c: Ctx) -> int:
+    """The draft on the run's summary page and in the log, when there is one."""
+    from core import ci_env
+    draft = Path(_project_dir(c)) / "reports" / "inventory.draft.json"
+    if draft.is_file():
+        text = draft.read_text(encoding="utf-8")
+        ci_env.add_summary(f"## Inventory draft ({_where(c)})\n\n````json\n{text}\n````")
+        print(text)
+    return 0
+
+
+def _crawl(c: Ctx) -> list:
+    args = ["--output", "reports/inventory.draft.json"]
+    if c.input("urls"):
+        args += ["--urls", c.input("urls")]
+    else:
+        args += ["--crawl", "--max-pages", c.input("max_pages") or "20"]
+    if c.input("no_login") == "true":
+        args.append("--no-login")
+    return [PYTHON, "-m", "scripts.generate_inventory", *args]
+
+
+INVENTORY_DRAFT = Job("inventory-draft", "Draft an inventory from the live application", [
+    Step("browser", "Install Playwright browsers",
+         lambda c: ["bash", f"{c.var('QA_FRAMEWORK_ROOT')}/scripts/install_browser.sh", "chromium"],
+         when=lambda c: SUCCESS(c) and c.var("QA_IN_IMAGE") != "true"),
+    Step("crawl", "Crawl the application", _crawl, cwd=_project_dir, creds=("app",),
+         env=lambda c: {"CI": "true"}, dirs=("reports",)),
+    Step("show", "Show the draft in the run's summary", None, when=ALWAYS, do=_show_draft),
+])
+
+
 JOBS = {job.name: job for job in (AGENT1, AGENT2, AGENT3, AGENT2_FIX, STORY_DONE, COVERAGE,
                                   RAISE_DEFECTS, DEPLOYMENT, DELETE_ISSUES, REVERT_WRITES,
-                                  SWEEPER, PIPELINE_HEALTH, ARTIFACT_CLEANUP)}
+                                  SWEEPER, PIPELINE_HEALTH, ARTIFACT_CLEANUP, SETUP,
+                                  INVENTORY_DRAFT)}
 
 
 # ── the command ───────────────────────────────────────────────────
