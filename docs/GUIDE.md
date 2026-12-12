@@ -396,11 +396,11 @@ Pydantic's `max_length=10` translates to JSON Schema `maxItems`, which some prov
 
 ### Agent 4: Runner
 
-**Implementation:** `.github/workflows/agent4_runner.yml` (no Python module).
+**Implementation:** `qa job agent4-test` (`scripts/qa_job.py`, phases `detect`, `prepare`, `selftest`, `wait`, `run`, `report`, `summary`, `verdict`; each step's command is `scripts/agent4_steps.py` or a script it names), started phase by phase from `.github/workflows/agent4_runner.yml`, which holds only GitHub's own steps (triggers, checkout, Python, the caches, the logins, the artifact).
 
-**Why no `.py` file?** Agent 4's job is "run pytest, parse junit.xml, upload artifacts." Zero LLM calls, zero API decisions. Wrapping shell commands in Python would be needless indirection. The workflow file is Agent 4 — full stop.
+**No model calls, no agent module.** Agent 4's job is "run pytest, parse junit.xml, keep the reports" - zero LLM calls, zero tracker decisions. Its steps, order and conditions are the framework's, the same on any CI system.
 
-**What the workflow does:**
+**What the job does:**
 1. Checks out the pull request **merged with main** (the commit of `refs/pull/<n>/merge` the event was raised for, checked out by SHA - the same commit GitHub takes the workflow from), so the run tests what main will hold after the merge, and a pull request merged while it runs still gets its report; a pull request that conflicts with main gets no run until it is updated (GitHub's rule)
 2. Installs Python deps and Playwright (with browser caching for speed) - every browser `test_run.browsers` lists; *Read how the tests run* (`core/test_run.py`) turns `test_run` and the `QA_ENV` profile into the run's settings, and stops the run on a `QA_ENV` with no profile
 2b. On a pull request, **refuses unsafe test code before the browser run** (S1): the changed page objects and step definitions are checked with Agent 2's code-safety rules (`scripts/check_code_safety.py`); a finding fails the job and the browser run, which has the application's login, does not start
@@ -1034,13 +1034,13 @@ Rows worth explaining:
   `synchronize`.
 - **Row 5** — Agent 5 posts only here, because only a pull request belongs to a
   story.
-- **Row 7 — the E2E FAILS OPEN.** The browser steps test
-  `steps.changes.outputs.inventory != 'false'`, not `== 'true'`, so **only an
-  explicit "no" skips them.** A crashed, skipped or empty output runs them. With
+- **Row 7 — the E2E FAILS OPEN.** The browser steps test the detector's output
+  `inventory != "false"`, not `== "true"` (`_gate()` in `scripts/qa_job.py`), so
+  **only an explicit "no" skips them.** A crashed, skipped or empty output runs them. With
   the earlier `== 'true'`, a detector that died left the output empty, the
   browser silently skipped, and the job went green reporting "all unit tests
   passed" — an inventory change no browser had exercised, merged on a passing
-  check. The detector also carries `continue-on-error: true`, so it can only
+  check. The detector is also allowed to fail (`allow_failure`), so it can only
   ever downgrade the run, never fail it.
 
 **The summary always says why.** A push that legitimately skips the browser
