@@ -76,6 +76,10 @@ project must do, or "Nothing to change".
   `QA_IMAGE` projects take the new image.
 - The Reports' results store lists a run started by hand as `manual` from
   now on; runs recorded before keep `workflow_dispatch` (shown only).
+- One default model: with `LLM_MODEL` unset, every run - local ones too -
+  uses `model_provider.default_model` (`claude-opus-4-6`, what the CI jobs
+  already defaulted to). A local run used to fall back to `claude-opus-4-8`;
+  set `LLM_MODEL` or `default_model` to keep another.
 
 ## [1.0.0-rc.4] - 2026-12-12
 
