@@ -232,9 +232,15 @@ flaky_tests:
 # inventory and the changed files) stays under max_prompt_tokens; a larger
 # change is reviewed in parts - one model call each - at most max_parts; files
 # beyond them are named on the review as not reviewed.
+# max_output_tokens: room for one part's answer, the model's reasoning
+# included (default 16384). 32768 since 12 Dec 2026: on a part of ~100,000
+# prompt tokens the reasoning alone took 8,191 of the old fixed 8,192 and
+# nothing was reviewed (Agent 3 run 48932182846, PR #721). Room costs nothing
+# until a review uses it; a model with a lower output limit needs a lower value.
 review:
   max_prompt_tokens: 100000
   max_parts: 3
+  max_output_tokens: 32768
 
 reporting:
   enabled: true

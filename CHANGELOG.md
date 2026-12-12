@@ -12,6 +12,18 @@ project must do, or "Nothing to change".
 
 ## [Unreleased]
 
+### Fixed
+
+- Agent 3's room for its answer is a setting, `review.max_output_tokens`
+  (default 16,384; this repository 32,768), named by the truncation message.
+  It was a fixed 8,192: on a part of about 100,000 prompt tokens a reasoning
+  model spent all of it reasoning and nothing was reviewed.
+
+### Upgrade notes
+
+- Nothing to change: without the key the default applies. A model whose
+  output limit is below 16,384 tokens sets `review.max_output_tokens` lower.
+
 ## [1.0.0-rc.4] - 2026-12-12
 
 The framework delivered as its container image alone: a project runs every
