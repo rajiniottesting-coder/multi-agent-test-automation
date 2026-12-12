@@ -654,7 +654,7 @@ is the project's own guide to all of this.
 | `agent1_coverage_map`, `inventory_draft`, `setup`, `delete_issues`, `revert_issue_writes` | by hand | `agent1-coverage`, `inventory-draft`, `setup`, `delete-issues`, `revert-writes` | `setup` reads `.github/workflows/` for the settings they need (`SET_<NAME>`) |
 | `agent2_review_fix` | a review asking for changes, a `/fix` comment | `agent2-fix` | the review and comment events (other hosts: a webhook, see the identity table above) |
 | `agent3-reviewer` | pull request | `agent3` | - |
-| `agent4_runner` | pull request, push, schedule, by hand | `agent4-test` (`detect`, `prepare`, `run`, `report`, `summary`, `verdict`), `agent5`, `agent4-triage` (`plan`, `triage`) | the browser and Allure history caches; the report artifact Agent 5 and Agent 3 read; the turn-taking reads the Actions runs list (GitLab: `resource_group`, Azure: an exclusive lock) |
+| `agent4_runner` | pull request, push, schedule, by hand | `agent4-test` (`detect`, `prepare`, `selftest`, `wait`, `run`, `report`, `summary`, `verdict` - `selftest` and `run` start the pull request's code, in steps handed no token), `agent5`, `agent4-triage` (`plan`, `triage`) | the browser and Allure history caches; the report artifact Agent 5 and Agent 3 read; the turn-taking reads the Actions runs list (GitLab: `resource_group`, Azure: an exclusive lock) |
 | `raise_pr_defects` | a pull request label | `raise-defects` | the label event |
 | `story_done_on_merge` | pull request merged | `story-done` | the merge event |
 | `deployment_signal` | a deployment (`repository_dispatch`), by hand | `deployment-signal` | the deployment's webhook |

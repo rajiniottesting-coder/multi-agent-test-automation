@@ -27,7 +27,12 @@ project must do, or "Nothing to change".
   logins; each step gets only the roles it names, as the variables the
   repository host's adapter reads. The unit gate and the application probes
   hold none, and a step cannot hand on a credential of a role it does not
-  hold: the value is dropped and its name logged.
+  hold: the value is dropped and its name logged. A step that runs the pull
+  request's own code (the unit gate, the browser run) is refused while the
+  job's process holds a credential its role does not name - a process can
+  read its parent's environment - so Agent 4's unit gate runs in a step of
+  its own before the logins, with no token, and the browser run's step holds
+  the logins only.
 - What a job reads of its run is the same on every CI system
   (`core/ci_env.py`: `event_name()`, `inputs()`, `payload()`,
   `review_request()`, `pr_merged()`, `mask()`), and the steps only GitHub ran

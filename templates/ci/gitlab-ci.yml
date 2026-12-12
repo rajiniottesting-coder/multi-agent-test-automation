@@ -44,8 +44,16 @@ agent4-merge-request:
   resource_group: live-application        # one browser run at a time
   script:
     - cd "$CI_PROJECT_DIR" && touch agent4.env
-    - for phase in detect prepare run report summary verdict; do
-        python -m scripts.qa job agent4-test --phase "$phase" || status=$?;
+    # selftest and run start the pull request's code: they get no token (the
+    # runner refuses them otherwise). The job's shell still holds the tokens
+    # GitLab gave it - rc.5 moves these phases to a job whose `variables:`
+    # blank QA_RUN_TOKEN / QA_AGENT_TOKEN (KNOWN_LIMITATIONS L74).
+    - for phase in detect prepare selftest wait run report summary verdict; do
+        case "$phase" in
+          selftest|run) env -u QA_RUN_TOKEN -u QA_AGENT_TOKEN
+                          python -m scripts.qa job agent4-test --phase "$phase" || status=$? ;;
+          *) python -m scripts.qa job agent4-test --phase "$phase" || status=$? ;;
+        esac;
       done; exit ${status:-0}
   cache:
     key: allure-history

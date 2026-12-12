@@ -381,6 +381,48 @@ def test_outside_github_a_runs_inputs_are_qa_input_variables(monkeypatch):
     assert ci_env.inputs() == {"story_key": "AB-1"}, "the image's own flag is no input"
 
 
+def test_a_step_running_the_pull_requests_code_never_starts_beside_a_foreign_credential(
+        ci, monkeypatch, tmp_path):
+    """A same-user process can read its parent's environment: the runner
+    refuses such a step while its own process holds a credential of a role
+    the step does not name - and runs it when it does not."""
+    for name in list(os.environ):                 # only what this test sets
+        if jr.credential_roles(name, jr._host_vars()[0]):
+            monkeypatch.delenv(name)
+    mark = tmp_path / "ran.txt"
+    job = _job(Step("tests", "Tests", _py(f"open({str(mark)!r}, 'w').write('x')"),
+                    untrusted=True, creds=("app",)),
+               Step("after", "After", _py("pass"), when=ALWAYS))
+    monkeypatch.setenv("APP_PASSWORD", "p")                       # pragma: allowlist secret
+    monkeypatch.setenv("QA_RUN_TOKEN", "t")                       # pragma: allowlist secret
+    assert jr.run(job) == 1 and not mark.exists(), "refused: the run's token is in reach"
+    monkeypatch.delenv("QA_RUN_TOKEN")
+    assert jr.run(job) == 0 and mark.exists(), "its own role's login is fine"
+
+
+def test_in_every_workflow_the_pull_requests_code_runs_in_a_step_with_no_token():
+    import yaml
+    from scripts.qa_job import JOBS
+    tokens = {"QA_RUN_TOKEN", "QA_AGENT_TOKEN", "GH_TOKEN", "GITHUB_TOKEN"}
+    checked = []
+    for path in sorted((ROOT / ".github" / "workflows").glob("*.yml")):
+        for name, job in (yaml.safe_load(path.read_text(encoding="utf-8")).get("jobs") or {}).items():
+            steps = job.get("steps") or []
+            secrets_at = next((i for i, s in enumerate(steps)
+                               if str(s.get("uses", "")).endswith("/actions/app-secrets")), None)
+            for i, step in enumerate(steps):
+                m = re.search(r"qa job ([a-z0-9-]+)(?: --phase ([a-z0-9-]+))?", step.get("run") or "")
+                if not m:
+                    continue
+                for s in JOBS[m.group(1)].steps:
+                    if s.untrusted and m.group(2) in (None, s.phase):
+                        checked.append(s.id)
+                        assert not tokens & set(step.get("env") or {}), f"{path.name}: {step.get('name')}"
+                        if "app" not in s.creds and secrets_at is not None:
+                            assert i < secrets_at, f"{path.name}: {s.id} runs after the logins"
+    assert {"unit", "e2e", "retry"} <= set(checked)
+
+
 def _pipeline_files():
     return [*sorted((ROOT / ".github" / "workflows").glob("*.yml")),
             *sorted((ROOT / "templates" / "ci").iterdir())]
