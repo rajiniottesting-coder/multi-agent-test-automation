@@ -456,8 +456,12 @@ read the environment or opened a connection passed every gate. Now:
   (`subprocess`, `socket`, `requests`, `urllib.request`, `importlib`, `pickle`,
   `io`, `sys` ...); `os.environ` / `os.getenv` / `os.system` and the other
   environment, process and file calls (`os.path` stays allowed); `eval`,
-  `exec`, `compile`, `__import__`, `open`, `globals`, `vars`; `getattr` with a
-  computed name or a denied one; the dunders and frames that lead back to
+  `exec`, `compile`, `__import__`, `open`, `globals`, `vars`, also taken as a
+  value or hidden behind a name of the code's own (`g = getattr`, `run = eval`,
+  `def open(...)` outside a class); `getattr` with a computed name or a denied
+  one; a format string that reads past the code (`.format()` /
+  `.format_map()` on anything but a string literal, a literal whose fields
+  reach a denied name such as `'{0.__init__}'`, `Formatter.vformat`); the dunders and frames that lead back to
   builtins (`__subclasses__`, `__globals__`, `f_globals` ...); reading or
   writing files (`read_text`, `write_text`, a path's `.open()`, `save_as`);
   and the browser past the page objects - JavaScript (`evaluate`,

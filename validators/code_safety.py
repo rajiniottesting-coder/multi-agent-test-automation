@@ -24,6 +24,12 @@ WHAT
       builtins  no eval / exec / compile / __import__ / open / globals / vars
                 / breakpoint / input, and no getattr / setattr / delattr with a
                 name that is not a literal (a computed name can reach anything);
+                none of them taken as a value either (`g = getattr`, `run =
+                eval`, `map(getattr, ...)`): an alias would be called unseen;
+      formats   `.format()` / `.format_map()` only on a string literal, and no
+                literal whose fields reach a denied name (`'{0.__init__}'`):
+                a format string reads attributes at run time, past every
+                attribute check (`string.Formatter.vformat` likewise refused);
       dunders   no `__builtins__`, `__globals__`, `__subclasses__`, `__code__`
                 and the like - the classic ways out of a restriction;
       browser   no Playwright escape hatch: running JavaScript (`evaluate`,
@@ -128,6 +134,8 @@ DENY_ATTRS = frozenset({
     "gi_frame", "cr_frame", "ag_frame", "co_code",
     # a call by a computed name
     "attrgetter", "methodcaller",
+    # string.Formatter: a format string resolved by a computed template
+    "vformat", "get_field",
 })
 
 # `os.<name>` with a name no other object has: refused on ANY base, so
@@ -169,9 +177,37 @@ def _denied_module(name: str, allow: set) -> str | None:
     return None
 
 
+# Methods that resolve a template's fields (attributes, items) at run time.
+_FORMAT_CALLS = frozenset({"format", "format_map"})
+
+
+def _format_reach(text: str, allow: set) -> str | None:
+    """The first denied name a format template's fields reach, else None:
+    `'{0.__init__.__globals__}'` reads `__init__` and `__globals__` when it is
+    formatted, though no attribute appears in the code."""
+    import re
+    import string
+    try:
+        fields = [f for _, f, spec, _ in string.Formatter().parse(text) if f is not None]
+    except (ValueError, TypeError):
+        return None
+    for field in fields:
+        for name in re.findall(r"\.([^.\[]+)", field):
+            if name.startswith("__") or _denied_attr_name(name, allow):
+                return name
+    return None
+
+
+# Builtins refused as values and as names: an alias or a shadowing name
+# would let a call to them pass unseen.
+_GUARDED_BUILTINS = DENY_BUILTINS | _DYNAMIC_ATTR
+
+
 class _Finder(ast.NodeVisitor):
     def __init__(self, allow: set):
         self.allow = allow
+        self._called: set = set()      # id() of Names that are a call's function
+        self._members: set = set()     # id() of a class body's own methods / names
         self.found: list = []          # (line, what)
         self.os_names: set = {"os"}    # names bound to the os module
         self.path_names: set = set()   # names bound to pathlib / its classes
@@ -226,7 +262,27 @@ class _Finder(ast.NodeVisitor):
         self._bind(node.target, node.iter)
         self.generic_visit(node)
 
+    def visit_FunctionDef(self, node):
+        if id(node) not in self._members:
+            self._shadows(node, node.name)
+        self.generic_visit(node)
+
+    visit_AsyncFunctionDef = visit_FunctionDef
+
+    def visit_ClassDef(self, node):
+        # A class's own methods and attributes (`def open(self)`, `input =
+        # ...` in the class body) are reached through the object, never as
+        # the bare name: they hide no builtin.
+        for item in node.body:
+            if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                self._members.add(id(item))
+            for target in getattr(item, "targets", None) or [getattr(item, "target", None)]:
+                if isinstance(target, ast.Name):
+                    self._members.add(id(target))
+        self.visit_FunctionDef(node)
+
     def visit_arg(self, node):
+        self._shadows(node, node.arg)
         if node.annotation is not None and self._pathish(node.annotation):
             self.path_vars.add(node.arg)
         self.generic_visit(node)
@@ -236,6 +292,7 @@ class _Finder(ast.NodeVisitor):
 
     def visit_Import(self, node):
         for alias in node.names:
+            self._shadows(node, alias.asname or "")
             hit = _denied_module(alias.name, self.allow)
             if hit:
                 self._add(node, f"imports `{alias.name}`")
@@ -249,6 +306,8 @@ class _Finder(ast.NodeVisitor):
 
     def visit_ImportFrom(self, node):
         module = node.module or ""
+        for alias in node.names:
+            self._shadows(node, alias.asname or alias.name)
         hit = _denied_module(module, self.allow) if not node.level else None
         if hit:
             self._add(node, f"imports from `{module}`")
@@ -292,10 +351,34 @@ class _Finder(ast.NodeVisitor):
     def visit_Name(self, node):
         if node.id in DENY_DUNDERS and node.id not in self.allow:
             self._add(node, f"reaches `{node.id}`")
+        elif node.id in _GUARDED_BUILTINS and node.id not in self.allow:
+            if not isinstance(node.ctx, ast.Load):
+                if id(node) not in self._members:
+                    self._shadows(node, node.id)
+            elif id(node) not in self._called:
+                self._add(node, f"takes `{node.id}` as a value (an alias would be called unseen)")
+        self.generic_visit(node)
+
+    def _shadows(self, node, name: str) -> None:
+        if name in _GUARDED_BUILTINS and name not in self.allow:
+            self._add(node, f"names something `{name}`, hiding the builtin (rename it)")
+
+    def visit_Constant(self, node):
+        if isinstance(node.value, str) and "{" in node.value:
+            name = _format_reach(node.value, self.allow)
+            if name:
+                self._add(node, f"has a format string whose fields reach `{name}`")
         self.generic_visit(node)
 
     def visit_Call(self, node):
+        if isinstance(node.func, ast.Attribute) and node.func.attr in _FORMAT_CALLS \
+                and node.func.attr not in self.allow and not (
+                    isinstance(node.func.value, ast.Constant)
+                    and isinstance(node.func.value.value, str)):
+            self._add(node, f"calls `.{node.func.attr}()` on a template that is not a "
+                            "string literal (its fields can read any attribute)")
         if isinstance(node.func, ast.Name):
+            self._called.add(id(node.func))
             name = node.func.id
             if name in DENY_BUILTINS and name not in self.allow:
                 self._add(node, f"calls `{name}()`")
