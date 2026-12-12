@@ -10,6 +10,7 @@ The guard: every module a workflow starts with `python -m` that some other
 module of the framework imports must alias itself under its own name when it
 is __main__. Generic: it reads the workflows and the imports, no names.
 """
+import os
 import re
 import subprocess
 import sys
@@ -68,7 +69,6 @@ def test_started_as_main_the_named_import_is_the_same_module():
             "print('SAME' if named.SpliceNeedsPageMethods is sys.modules['agents.agent2_coder']"
             ".SpliceNeedsPageMethods and named.__name__ == '__main__' else 'COPY')\n")
     env = {"PYTHONPATH": str(ROOT), "PATH": "/usr/bin:/bin"}
-    import os
     env.update({k: os.environ[k] for k in os.environ if k.endswith("_API_KEY") or k.startswith(("JIRA", "GITHUB", "HOME"))})
     for v in ("OPENAI_API_KEY", "JIRA_URL", "JIRA_EMAIL", "JIRA_API_TOKEN", "JIRA_PROJECT_KEY",
               "GITHUB_TOKEN", "GITHUB_REPO"):
