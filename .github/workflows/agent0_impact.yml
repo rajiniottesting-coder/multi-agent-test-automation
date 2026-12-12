@@ -175,6 +175,15 @@ jobs:
           secrets: ${{ toJSON(secrets) }}
           vars: ${{ toJSON(vars) }}
 
+      - name: The model provider's settings (the ones its adapter declares)
+        # Every later step of the job has them; the job runner (core/job_runner.py)
+        # gives the provider's key to the agents' own steps only.
+        if: ${{ !cancelled() }}
+        uses: ./.github/actions/model-settings
+        with:
+          secrets: ${{ toJSON(secrets) }}
+          vars: ${{ toJSON(vars) }}
+
       - name: Agent 0 (qa job agent0-scan)
         # The nightly drift report (through the repository host), Agent 0 on
         # a story or a scan, then Agent 1 started when a story waits for it -
@@ -185,8 +194,6 @@ jobs:
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         env:
           QA_JOB_STATUS: ${{ job.status }}
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-          OPENAI_API_BASE: ${{ vars.OPENAI_API_BASE }}
           LLM_MODEL: ${{ vars.LLM_MODEL }}
           LLM_MODEL_LIGHT: ${{ vars.LLM_MODEL_LIGHT }}
           LLM_MODEL_FALLBACK: ${{ vars.LLM_MODEL_FALLBACK }}
@@ -418,6 +425,15 @@ jobs:
           secrets: ${{ toJSON(secrets) }}
           vars: ${{ toJSON(vars) }}
 
+      - name: The model provider's settings (the ones its adapter declares)
+        # Every later step of the job has them; the job runner (core/job_runner.py)
+        # gives the provider's key to the agents' own steps only.
+        if: ${{ !cancelled() }}
+        uses: ./.github/actions/model-settings
+        with:
+          secrets: ${{ toJSON(secrets) }}
+          vars: ${{ toJSON(vars) }}
+
       - name: Check and analyse the drift (qa job agent0-drift --phase drift)
         # A run by hand checks the inventory itself (the browser, the logins);
         # Agent 0 analyses the report; the inventory update is proposed.
@@ -425,8 +441,6 @@ jobs:
         if: ${{ !cancelled() && steps.guard.outcome == 'success' }}
         env:
           QA_JOB_STATUS: ${{ job.status }}
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-          OPENAI_API_BASE: ${{ vars.OPENAI_API_BASE }}
           QA_AGENT_TOKEN: ${{ steps.identity.outputs.token }}
           GITHUB_REPO: ${{ vars.GH_REPO || github.repository }}
         run: python -m scripts.qa job agent0-drift --phase drift

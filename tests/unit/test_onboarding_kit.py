@@ -1143,11 +1143,12 @@ def test_the_framework_action_finds_this_repository_or_a_clients_release(tmp_pat
 def test_the_required_settings_are_the_agents_own_as_the_workflows_fill_them():
     refs, env = setup_script.workflow_references(_ROOT / ".github" / "workflows")
     required = setup_script.required_settings(env)
-    assert {("vars", "GH_REPO"), ("secrets", "OPENAI_API_KEY")} <= required
+    assert {("vars", "GH_REPO")} <= required
     assert ("secrets", "GITHUB_TOKEN") not in refs
-    # No workflow names the tracker's settings: the tracker-settings step hands
-    # on the adapter's own names, and the setup check asks the adapter.
-    assert not [r for r in refs if r[1].startswith("JIRA_")]
+    # No workflow names the tracker's or the model provider's settings: the
+    # tracker-settings and model-settings steps hand on the adapters' own
+    # names, and the setup check asks the adapters.
+    assert not [r for r in refs if r[1].startswith(("JIRA_", "OPENAI_"))]
 
 
 def test_the_setup_check_asks_the_tracker_adapter_for_its_settings(monkeypatch):

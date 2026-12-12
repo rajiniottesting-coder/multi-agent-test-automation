@@ -5,7 +5,8 @@ agents' notices on a story (integrations.tracker.add_markdown_comment - a
 refused story's reasons, say) carry an error's message, and an error can quote
 what it was given. Before any of them is posted, `redact()` removes:
 
-  - the value of every credential the workflows pass (SECRET_ENV - a unit test
+  - the value of every credential the workflows pass (SECRET_ENV, the adapters'
+    declared credentials and the naming rule - a unit test
     fails when a workflow passes a secret this list does not name);
   - anything shaped like a token, whatever the value: model keys (`sk-`),
     every GitHub token kind (`ghp_` personal, `gho_` OAuth, `ghu_` user,
@@ -33,14 +34,11 @@ from __future__ import annotations
 import os
 import re
 
-# Environment variables holding credentials in any workflow step - the
-# agents' and the application under test's.
+# Credentials named by the framework itself: the roles a pipeline file hands
+# `qa job` (core/job_runner.py). A tool's own credentials are its adapter's -
+# the model provider's, the repository host's token (adapter_credentials()) -
+# or follow the naming rule below; no tool's name is listed here.
 SECRET_ENV = (
-    "OPENAI_API_KEY",
-    "GITHUB_TOKEN",
-    "GH_PAT",
-    "GH_APP_PRIVATE_KEY",
-    # the credential roles a pipeline file hands `qa job` (core/job_runner.py)
     "QA_AGENT_TOKEN",
     "QA_RUN_TOKEN",
 )
@@ -55,15 +53,38 @@ _APP_LOGIN = re.compile(r"^APP_(USER_[A-Z0-9_]+|PASSWORD(_[A-Z0-9_]+)?)$")
 _SECRET_NAME = re.compile(r"(TOKEN|SECRET|PASSWORD|PRIVATE_KEY|API_KEY|(^|_)PAT|_EMAIL)$")
 
 
+def adapter_credentials() -> set:
+    """The secret variables the configured adapters declare - the model
+    provider's credentials, the repository host's token - whatever they are
+    named. Empty when an adapter cannot be read (the naming rule still holds)."""
+    names: set = set()
+    try:
+        from integrations import model_provider
+        names |= set(model_provider.credentials())
+    except Exception:                                              # noqa: BLE001
+        pass
+    try:
+        from integrations import repo_host
+        token = repo_host.credentials()[0]
+        if token:
+            names.add(token)
+    except Exception:                                              # noqa: BLE001
+        pass
+    return names
+
+
 def is_credential_name(name: str) -> bool:
-    """A variable named like a credential - one the pipeline passes
-    (SECRET_ENV), an application login, or any name ending like a token,
-    secret, password, key, PAT or account e-mail - whatever tool it is for."""
-    return name in SECRET_ENV or bool(_SECRET_NAME.search(name) or _APP_LOGIN.match(name))
+    """A variable named like a credential - a role the pipeline hands qa job
+    (SECRET_ENV), an adapter's declared credential, an application login, or
+    any name ending like a token, secret, password, key, PAT or account
+    e-mail - whatever tool it is for."""
+    return (name in SECRET_ENV or bool(_SECRET_NAME.search(name) or _APP_LOGIN.match(name))
+            or name in adapter_credentials())
 
 
 def _secret_values(env) -> list:
-    names = set(SECRET_ENV) | {n for n in env if _SECRET_NAME.search(n) or _APP_LOGIN.match(n)}
+    names = (set(SECRET_ENV) | adapter_credentials()
+             | {n for n in env if _SECRET_NAME.search(n) or _APP_LOGIN.match(n)})
     return sorted({(env.get(name) or "").strip() for name in names}, key=len, reverse=True)
 
 _TOKEN = re.compile(r"\b(?:sk|gh[pousr]|github_pat)[-_][A-Za-z0-9_.\-]{8,}")

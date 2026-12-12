@@ -204,16 +204,20 @@ class GitHubClient:
 
         Returns [{"id", "status", "conclusion", "head_sha", "event",
         "created_at", "url"}, ...], newest first. "Workflow" is GitHub's word;
-        a GitLab adapter would map this onto pipelines.
+        a GitLab adapter would map this onto pipelines. "event" is the
+        framework's word for what started the run (core.ci_env.neutral_event:
+        manual, not workflow_dispatch), so no caller names a CI system's.
         """
         from itertools import islice
+        from core.ci_env import neutral_event
         try:
             wf = self.repo.get_workflow(workflow_file)
             # islice, not [:limit]: slicing a paginated list with no items
             # raises IndexError, which read a workflow that has not run yet
             # as "could not read its runs".
             return [{"id": r.id, "status": r.status, "conclusion": r.conclusion,
-                     "head_sha": r.head_sha, "event": getattr(r, "event", None),
+                     "head_sha": r.head_sha,
+                     "event": neutral_event(getattr(r, "event", None), "github") or None,
                      "created_at": (r.created_at.isoformat()
                                     if getattr(r, "created_at", None) else None),
                      "url": getattr(r, "html_url", None)}

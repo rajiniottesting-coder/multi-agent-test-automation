@@ -1,7 +1,9 @@
 # EXAMPLE (not run in this repository): the agents in Azure Pipelines from the
 # framework's container image (P1-9), from your own registry
 # (templates/client/README.md: load the release's image file, push it). Keep the secrets in a variable group
-# (JIRA_*, OPENAI_*, the repository host's token). Outputs, summaries and
+# (the tracker's and the model provider's variables - JIRA_* and OPENAI_* for
+# the default Jira and openai_compatible adapters; another adapter declares
+# its own - and the repository host's token). Outputs, summaries and
 # warnings use Azure's logging commands (core/ci_env.py).
 # Every job's steps are the framework's (`python -m scripts.qa job <name>`,
 # `qa job --list`): this file writes the triggers and the secrets. Agent 4 on a
@@ -37,5 +39,8 @@ jobs:
         workingDirectory: $(Build.SourcesDirectory)
         env:
           QA_JOB: ${{ parameters.agent }}
+          # The adapters' credentials (here the default Jira tracker's and
+          # openai_compatible model provider's; python -m scripts.setup lists
+          # the configured adapters' names).
           JIRA_API_TOKEN: $(JIRA_API_TOKEN)
           OPENAI_API_KEY: $(OPENAI_API_KEY)
