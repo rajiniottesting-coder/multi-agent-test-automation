@@ -247,17 +247,30 @@ def credential_roles(name: str, token_var: str = "") -> tuple:
     return ()
 
 
-def _tracker_vars() -> set:
+def _tracker_vars() -> Optional[set]:
     """Every variable the configured tracker's adapter declares (its URL and
     account as well as its token): no step holds them by role, so none may be
-    in reach of the pull request's code. Said in the log when unknown."""
+    in reach of the pull request's code. None (and said in the log) when the
+    adapter cannot be read - the guards then fail closed."""
     try:
         from integrations import tracker
         return set(tracker.required_env()) | set(tracker.optional_env())
     except Exception as e:                                         # noqa: BLE001
         print(f"qa job: the tracker's variables could not be read ({type(e).__name__}: {e})",
               file=sys.stderr, flush=True)
-        return set()
+        return None
+
+
+def _foreign(name: str, step: "Step", token_var: str) -> bool:
+    """`name` is a credential `step` does not hold: one of a runner role it
+    does not name, or any variable named like a credential (core.redaction)
+    that no role of the step covers - so a tool's token is caught even when
+    its adapter cannot say its name."""
+    from core.redaction import is_credential_name
+    roles = credential_roles(name, token_var)
+    if roles:
+        return not set(roles) & set(step.creds)
+    return is_credential_name(name)
 
 
 def untrusted_exposure(step: "Step", env: dict) -> list:
@@ -266,11 +279,12 @@ def untrusted_exposure(step: "Step", env: dict) -> list:
     it, holds, when the step runs the pull request's code ([] otherwise)."""
     if not step.untrusted:
         return []
-    token_var = _host_vars()[0]
-    tracker = _tracker_vars()
-    return sorted(k for k, v in env.items() if v and (
-        k in tracker or ((roles := credential_roles(k, token_var))
-                         and not set(roles) & set(step.creds))))
+    host, tracker = _host_vars(), _tracker_vars()
+    unread = [f"(the {what}'s variables could not be read)"
+              for what, got in (("repository host", host), ("tracker", tracker)) if got is None]
+    token_var = host[0] if host else ""
+    return unread + sorted(k for k, v in env.items() if v and (
+        k in (tracker or ()) or _foreign(k, step, token_var)))
 
 
 def _refuse_foreign_credentials(step: "Step", exported: dict) -> dict:
@@ -278,28 +292,28 @@ def _refuse_foreign_credentials(step: "Step", exported: dict) -> dict:
     hold: a step without the role never had them, so a value it sets is not
     the job's (12 Dec 2026, PR #721: the unit gate's test values for
     APP_PASSWORD reached the browser run and replaced the real logins)."""
-    token_var = _host_vars()[0]
-    refused = sorted(k for k in exported
-                     if (roles := credential_roles(k, token_var)) and not set(roles) & set(step.creds))
+    host = _host_vars()
+    token_var = host[0] if host else ""
+    refused = sorted(k for k in exported if _foreign(k, step, token_var))
     if refused:
         print(f"{step.name}: not handed on - {', '.join(refused)}: a credential of a role "
               f"this step does not hold", flush=True)
     return {k: v for k, v in exported.items() if k not in refused}
 
 
-def _host_vars() -> tuple:
+def _host_vars() -> Optional[tuple]:
     """(token variable, repository variable) of the configured repository
-    host's adapter. When it cannot be told, no step gets a host token - and
-    the log says why, so a step failing without one is explained (no tool's
-    names are guessed here: they are the adapter's)."""
+    host's adapter. None when it cannot be told - said in the log - and the
+    guards then fail closed: no step gets a variable named like a credential
+    that its roles do not cover (no tool's names are guessed here)."""
     try:
         from integrations import repo_host
         return repo_host.credentials()
     except Exception as e:                                         # noqa: BLE001
         print(f"qa job: the repository host's credential variables could not be read "
-              f"({type(e).__name__}: {e}) - no step gets a host token", file=sys.stderr,
-              flush=True)
-        return ("", "")
+              f"({type(e).__name__}: {e}) - no step gets a credential its roles do not "
+              f"cover", file=sys.stderr, flush=True)
+        return None
 
 
 def step_env(step: Step, c: Ctx, host_vars: Optional[tuple] = None) -> dict:
@@ -308,7 +322,8 @@ def step_env(step: Step, c: Ctx, host_vars: Optional[tuple] = None) -> dict:
     unknown = set(step.creds) - set(ROLES)
     if unknown:
         raise ValueError(f"step {step.id}: unknown credential role(s) {sorted(unknown)}")
-    token_var, repo_var = host_vars if host_vars is not None else _host_vars()
+    host = host_vars if host_vars is not None else _host_vars()
+    token_var, repo_var = host if host else ("", "")
     env = {**c.base_env, **c.env}
     held = {AGENT_TOKEN: env.pop(AGENT_TOKEN, ""), RUN_TOKEN: env.pop(RUN_TOKEN, ""),
             RUN_REPO: env.pop(RUN_REPO, "")}
@@ -326,6 +341,13 @@ def step_env(step: Step, c: Ctx, host_vars: Optional[tuple] = None) -> dict:
             env[token_var] = held[RUN_TOKEN] or host_token
             if repo_var and held[RUN_REPO]:
                 env[repo_var] = held[RUN_REPO]
+    if host is None:
+        # Fail closed: the host's token cannot be told from the rest, so every
+        # variable named like a credential that the step's roles do not cover
+        # goes - the tracker's settings stay when its adapter names them.
+        tracker = _tracker_vars() or set()
+        env = {k: v for k, v in env.items()
+               if k in tracker or k in llm or k in app or not _foreign(k, step, "")}
     env.update((step.env(c) if step.env else {}) or {})
     return {k: str(v) for k, v in env.items() if v is not None}
 
