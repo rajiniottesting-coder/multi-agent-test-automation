@@ -358,6 +358,19 @@ def test_a_run_missing_what_it_needs_is_refused_with_an_annotation(ci, capsys, m
         assert why in out, "the refusal is on stdout, where the CI system reads annotations"
 
 
+def test_when_the_host_s_variables_cannot_be_read_the_log_says_so(monkeypatch, capsys):
+    import builtins
+    real = builtins.__import__
+
+    def no_host(name, *a, **k):
+        if name == "integrations" or name.startswith("integrations."):
+            raise ImportError("no adapter")
+        return real(name, *a, **k)
+    monkeypatch.setattr(builtins, "__import__", no_host)
+    assert jr._host_vars() == ("", "")
+    assert "could not be read (ImportError: no adapter)" in capsys.readouterr().err
+
+
 def _pipeline_files():
     return [*sorted((ROOT / ".github" / "workflows").glob("*.yml")),
             *sorted((ROOT / "templates" / "ci").iterdir())]

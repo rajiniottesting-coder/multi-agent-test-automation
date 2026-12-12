@@ -256,10 +256,17 @@ def _refuse_foreign_credentials(step: "Step", exported: dict) -> dict:
 
 
 def _host_vars() -> tuple:
+    """(token variable, repository variable) of the configured repository
+    host's adapter. When it cannot be told, no step gets a host token - and
+    the log says why, so a step failing without one is explained (no tool's
+    names are guessed here: they are the adapter's)."""
     try:
         from integrations import repo_host
         return repo_host.credentials()
-    except Exception:                                              # noqa: BLE001
+    except Exception as e:                                         # noqa: BLE001
+        print(f"qa job: the repository host's credential variables could not be read "
+              f"({type(e).__name__}: {e}) - no step gets a host token", file=sys.stderr,
+              flush=True)
         return ("", "")
 
 
