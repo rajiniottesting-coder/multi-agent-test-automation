@@ -85,8 +85,8 @@ pytest-xdist==3.8.0
 langchain-core>=1.0,<2.0
 
 # ChatOpenAI — the HTTP client. Accepts base_url, so it works with ANY endpoint
-# following the OpenAI /v1/chat/completions spec (the adesso LiteLLM gateway,
-# Azure, self-hosted models). Switching provider is config, never code.
+# following the OpenAI /v1/chat/completions spec (a LiteLLM gateway, Azure,
+# self-hosted models). Switching provider is config, never code.
 langchain-openai>=0.3.0
 
 # Pydantic — data validation library used everywhere in our agents.
