@@ -73,7 +73,7 @@ def test_a_drift_run_reads_the_inventory_health_report_and_crawls_only_by_hand()
     assert fetch["with"]["name"] == "inventory-drift-report"
     assert fetch["with"]["run-id"] == "${{ github.event.inputs.drift_report_run }}"
     assert steps["Install the browser (a run by hand checks the inventory itself)"]["if"] \
-        == "github.event.inputs.drift_report_run == ''"
+        == "${{ (github.event.inputs.drift_report_run == '') && env.QA_IN_IMAGE != 'true' }}"
     check = steps["Check the inventory, then analyse the drift"]
     assert check["env"]["REPORT_RUN"] == "${{ github.event.inputs.drift_report_run }}"
     assert 'if [ -z "$REPORT_RUN" ]; then' in check["run"]

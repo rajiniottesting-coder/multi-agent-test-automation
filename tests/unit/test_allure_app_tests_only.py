@@ -178,3 +178,17 @@ def test_the_allure_download_is_checked_against_its_pinned_digest(monkeypatch, t
     assert not (tmp_path / f"allure-{a4.ALLURE_VERSION}.tgz").exists()
     assert not (tmp_path / f"allure-{a4.ALLURE_VERSION}").exists()
     assert len(a4.ALLURE_SHA256[a4.ALLURE_VERSION]) == 64
+
+
+def test_an_installed_allure_is_used_with_no_download(monkeypatch, tmp_path):
+    """The image installs the CLI under QA_ALLURE_HOME at build time: a run
+    there finds it and fetches nothing."""
+    import urllib.request
+    from scripts import agent4_steps as a4
+    cli = tmp_path / f"allure-{a4.ALLURE_VERSION}" / "bin" / "allure"
+    cli.parent.mkdir(parents=True)
+    cli.write_text("#!/bin/sh\n")
+    monkeypatch.setenv("QA_ALLURE_HOME", str(tmp_path))
+    monkeypatch.setattr(urllib.request, "urlretrieve",
+                        lambda *a: (_ for _ in ()).throw(AssertionError("downloaded")))
+    assert a4._allure_cli() == cli

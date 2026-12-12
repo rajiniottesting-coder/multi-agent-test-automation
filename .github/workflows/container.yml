@@ -12,7 +12,12 @@
 # The checks: the image reports its version; a project made from
 # templates/client/ syncs its runtime files, passes the onboarding check (the
 # inventory a new project has not built is its one failure) and collects its
-# suite - all with the image's framework only.
+# suite - all with the image's framework only. Then the image, pushed as a CI
+# tag, runs a client project's GitHub job as its container (image mode: the
+# project's QA_IMAGE variable) - started with `sync --new` in the image, with
+# nothing of the framework's repository. A release tag also ships the image as
+# one file (docker save) on the release, for a project that loads it with no
+# registry at all.
 name: Container image
 
 on:
@@ -22,6 +27,8 @@ on:
       - ".dockerignore"
       - "requirements.lock"
       - "scripts/qa.py"
+      - "scripts/client_sync.py"
+      - ".github/actions/qa-framework/**"
       - ".github/workflows/container.yml"
   push:
     tags: ["v*"]
@@ -42,7 +49,7 @@ on:
 
 permissions:
   contents: read
-  packages: write        # push the image to GHCR - used only for a tag
+  packages: write        # push the image to GHCR: a tag's release, and the CI tag image mode runs
 
 concurrency:
   group: container-${{ github.ref }}
@@ -53,6 +60,8 @@ jobs:
     name: Build, check and publish the image
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    outputs:
+      ci_image: ${{ steps.ci.outputs.image }}
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
@@ -100,6 +109,15 @@ jobs:
           [print(f"::error::the image cannot run {b}") for b in bad]
           print(f"{len(COMMANDS) - len(bad)} of {len(COMMANDS)} commands import in the image")
           sys.exit(1 if bad else 0)'
+          # Agent 4's report step renders the Allure report with what the image
+          # holds - no network, so neither the Allure CLI nor Java is fetched.
+          ALLURE_PROJECT="$RUNNER_TEMP/allure-project"
+          mkdir -p "$ALLURE_PROJECT/reports/allure-results"
+          printf '%s' '{"uuid":"0f0e0d0c-0000-4000-8000-000000000001","name":"sample","fullName":"sample","status":"passed","start":1,"stop":2}' \
+            > "$ALLURE_PROJECT/reports/allure-results/0f0e0d0c-0000-4000-8000-000000000001-result.json"
+          docker run --rm --network none -v "$ALLURE_PROJECT:/project" qa-agents-framework:check agent4-step allure
+          test -s "$ALLURE_PROJECT/reports/allure-single/index.html"
+          echo "the Allure report renders in the image, offline"
 
       - name: A project made from the template runs on the image
         run: |
@@ -249,6 +267,23 @@ jobs:
             -e LLM_PRICE_OUTPUT_PER_1M "${TRACKER_ENV[@]}" -e CI=true \
             qa-agents-framework:check agent1 --story "$IN_STORY_KEY" --dry-run
 
+      - name: Push the CI tag the image-mode job runs
+        # Not for a pull request from a fork (its token cannot push). One tag
+        # per branch or pull request, replaced on each run.
+        id: ci
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OWNER: ${{ github.repository_owner }}
+          REF: ${{ github.ref_name }}
+        run: |
+          SLUG=$(echo "$REF" | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9\n' '-')
+          IMAGE="ghcr.io/$(echo "$OWNER" | tr '[:upper:]' '[:lower:]')/qa-agents-framework:ci-$SLUG"
+          echo "$GH_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker tag qa-agents-framework:check "$IMAGE"
+          docker push "$IMAGE"
+          echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
+
       - name: Publish the image (a release tag)
         if: startsWith(github.ref, 'refs/tags/v')
         env:
@@ -262,3 +297,135 @@ jobs:
           docker tag qa-agents-framework:check "$IMAGE"
           docker push "$IMAGE"
           echo "## Published $IMAGE" >> "$GITHUB_STEP_SUMMARY"
+
+  client-in-image:
+    # A client project's job as GitHub runs it in image mode (the project's
+    # QA_IMAGE variable is the job's `container`): the project is started in
+    # the image (`sync --new`: the template, the runtime files, the pipeline),
+    # its own copy of .github/actions/qa-framework finds the image's framework
+    # and checks nothing out, and the agents' commands run - as the image's
+    # user, in the runner's workspace.
+    name: A client project's job runs in the image (image mode)
+    needs: image
+    if: needs.image.outputs.ci_image != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    container:
+      image: ${{ needs.image.outputs.ci_image }}
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
+    defaults:
+      run:
+        shell: bash -e {0}
+    steps:
+      - name: The project's repository (as a client job starts)
+        # A client job starts with its checkout; the runner fetches the
+        # actions a job names before the container starts. A job that named
+        # none would have the actions folder created by Docker for the
+        # container (as root), and the project's own qa-framework action could
+        # not be fetched into it (run 48799793668: "Access to the path
+        # '.../_actions/_temp_...' is denied").
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+        with:
+          sparse-checkout: README.md
+          path: repository-checkout
+
+      - name: A new project, from the image alone
+        run: |
+          python -m scripts.client_sync --root "$GITHUB_WORKSPACE" --new
+          python -m scripts.client_sync --root "$GITHUB_WORKSPACE" --check
+          test -f "$GITHUB_WORKSPACE/.github/actions/qa-framework/action.yml"
+
+      - name: Find the framework (the project's own copy of the action)
+        id: fw
+        uses: ./.github/actions/qa-framework
+
+      - name: Which project
+        uses: ./.github/actions/qa-project
+
+      - name: The job runs the image's framework, nothing checked out
+        env:
+          MODE: ${{ steps.fw.outputs.mode }}
+        run: |
+          echo "mode=$MODE root=$QA_FRAMEWORK_ROOT project=$QA_PROJECT_ROOT in_image=$QA_IN_IMAGE uid=$(id -u)"
+          test "$MODE" = image && test "$QA_IN_IMAGE" = true
+          test "$QA_FRAMEWORK_ROOT" = /opt/qa-framework && test "$QA_PROJECT_ROOT" = "$GITHUB_WORKSPACE"
+          test ! -e "$GITHUB_WORKSPACE/.qa-framework"
+          # The tools the synced pipeline calls besides Python (Dockerfile).
+          for tool in gh unzip git java; do command -v "$tool" >/dev/null || { echo "::error::the image has no $tool"; exit 1; }; done
+          gh --version | head -1
+          python -m scripts.onboarding_check --root "$QA_PROJECT_ROOT" | tee "$RUNNER_TEMP/onboard.txt"
+          grep -q "\[OK  \] config: schema" "$RUNNER_TEMP/onboard.txt"
+          if grep "\[FAIL\]" "$RUNNER_TEMP/onboard.txt" | grep -v "\[FAIL\] inventory:"; then
+            echo "::error::the new project fails a check other than its inventory"; exit 1
+          fi
+          python -m scripts.agent4_steps test-run
+          python -m pytest --collect-only -q -p no:cacheprovider tests/step_defs || [ $? -eq 5 ]
+
+      - name: Agent 4's report renders in the job
+        run: |
+          mkdir -p reports/allure-results
+          printf '%s' '{"uuid":"0f0e0d0c-0000-4000-8000-000000000002","name":"sample","fullName":"sample","status":"passed","start":1,"stop":2}' \
+            > reports/allure-results/0f0e0d0c-0000-4000-8000-000000000002-result.json
+          python -m scripts.agent4_steps allure
+          test -s reports/allure-single/index.html
+          echo "image mode: the job ran from the image alone"
+
+  image-file:
+    # A release's image as one file on the release: `docker load -i <file>`
+    # on any machine, then push it to the project's own registry - nothing of
+    # this repository or its registry is needed afterwards.
+    name: Ship the image as a file (a release tag)
+    needs: image
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: write      # upload to the release
+      packages: read
+    steps:
+      - name: Save the published image
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OWNER: ${{ github.repository_owner }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          VERSION="${TAG#v}"
+          IMAGE="ghcr.io/$(echo "$OWNER" | tr '[:upper:]' '[:lower:]')/qa-agents-framework:$VERSION"
+          echo "$GH_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker pull "$IMAGE"
+          docker tag "$IMAGE" "qa-agents-framework:$VERSION"
+          FILE="qa-agents-framework-$VERSION-image.tar.gz"
+          docker save "qa-agents-framework:$VERSION" | gzip -6 > "$FILE"
+          sha256sum "$FILE" > "$FILE.sha256"
+          SIZE=$(stat -c %s "$FILE")
+          echo "FILE=$FILE" >> "$GITHUB_ENV"
+          echo "SIZE=$SIZE" >> "$GITHUB_ENV"
+          echo "$FILE: $SIZE bytes ($((SIZE / 1048576)) MiB); docker load -i $FILE gives qa-agents-framework:$VERSION" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep it with the run
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+        with:
+          name: image-file
+          path: |
+            ${{ env.FILE }}
+            ${{ env.FILE }}.sha256
+          retention-days: 90
+          compression-level: 0
+
+      - name: Attach it to the release
+        # The Release workflow creates the release from the same tag; wait for
+        # it. GitHub takes files up to 2 GiB.
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if [ "$SIZE" -ge 2147483648 ]; then
+            echo "::warning::the image file is $SIZE bytes, over GitHub's 2 GiB for a release file - it is kept as this run's artifact only"
+            exit 0
+          fi
+          for _ in $(seq 1 40); do gh release view "$TAG" >/dev/null 2>&1 && break; sleep 30; done
+          gh release upload "$TAG" "$FILE" "$FILE.sha256" --clobber
+          echo "attached to release $TAG: $FILE" >> "$GITHUB_STEP_SUMMARY"

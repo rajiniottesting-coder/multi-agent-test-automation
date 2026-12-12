@@ -11,7 +11,7 @@ in CHANGELOG.md. The framework is released as a source archive, not a wheel:
 its top-level packages (config, pages, tests) share names with a project's
 own folders, so it runs from a checkout on PYTHONPATH (templates/client/).
 """
-__version__ = "1.0.0-rc.3"
+__version__ = "1.0.0-rc.4"
 
 
 def stamp() -> str:

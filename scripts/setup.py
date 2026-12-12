@@ -107,8 +107,10 @@ def required_settings(env: dict) -> set:
 
 
 # A client repository's pipeline reads the framework release from these
-# (.github/actions/qa-framework); the framework's own repository needs neither.
-_CLIENT_ONLY = ("QA_FRAMEWORK_REPO", "QA_FRAMEWORK_TOKEN")
+# (.github/actions/qa-framework), or runs in the framework's container image
+# (QA_IMAGE) and needs no access to the framework's repository; the framework's
+# own repository needs none of them.
+_CLIENT_ONLY = ("QA_FRAMEWORK_REPO", "QA_FRAMEWORK_TOKEN", "QA_IMAGE")
 
 
 def settings_checks(refs: dict, env: dict, present: dict | None,
@@ -139,7 +141,8 @@ def settings_checks(refs: dict, env: dict, present: dict | None,
                              f"{_tab(kind)} - they get nothing",
                              f"Move {name} to the {_tab(kind)} tab (GUIDE.md 'CI secrets': "
                              "credentials are secrets, identifiers are variables)."))
-        elif (kind, name) in required or (client and name == "QA_FRAMEWORK_REPO"):
+        elif (kind, name) in required or (client and name == "QA_FRAMEWORK_REPO"
+                                          and "QA_IMAGE" not in have["vars"]):
             out.append(Check(label, FAIL, f"not set - the agents stop without it ({used})",
                              f"Add {name} on the {_tab(kind)} tab (GUIDE.md 'CI secrets')."))
         elif name in ("GH_APP_CLIENT_ID", "GH_APP_PRIVATE_KEY", "GH_PAT"):

@@ -934,7 +934,9 @@ can be cancelled by the next one; each run therefore also takes the text of
 every earlier **Request changes** review and `/fix` comment no run handled, and
 lists them in its summary (`also handled: review …, comment …`) so they are
 never taken twice. Only people with **write access** steer a fix: a line
-comment by anyone else is not taken, and the summary names its author. Nothing is pushed unless the whole pull request passes the validator
+comment by anyone else is not taken, and the summary names its author; it is
+not taken later either, once its author is given write access - someone with
+write access repeats it. Nothing is pushed unless the whole pull request passes the validator
 gate again. A comment that asks the tests to check something the approved test
 cases do not state is declined: change the test case, then add `ai-regenerate`.
 
@@ -2359,10 +2361,16 @@ reads. `--stage` names the step; otherwise the story's labels choose it.
   arguments and exit code. The **container image** (`Dockerfile`, built and
   checked by *Container image*, `container.yml`, and pushed to
   `ghcr.io/<owner>/qa-agents-framework:<version>` for each release tag)
-  holds the framework, the locked dependencies and every browser a
-  project's `test_run.browsers` may list (chromium, firefox, webkit; a
-  narrower image: `--build-arg BROWSERS=chromium`); a project is mounted at
-  `/project`. A project on another tracker or repository host adds its own
+  holds the framework, the locked dependencies, git, Java and the Allure
+  command line, and every browser a project's `test_run.browsers` may list
+  (chromium, firefox, webkit; a narrower image:
+  `--build-arg BROWSERS=chromium`); a project is mounted at `/project`. Each
+  release also carries it as one file (`qa-agents-framework-<version>-image.tar.gz`,
+  `docker load -i`), so a project keeps it in its own registry and needs
+  nothing of this repository; `sync --new` starts a project from it, and a
+  client repository's variable `QA_IMAGE` runs every job of its pipeline in
+  it (image mode: nothing checked out, `QA_FRAMEWORK_REPO` not needed;
+  templates/client/README.md). A project on another tracker or repository host adds its own
   adapter module and names it in its config.yaml (`tracker.adapter_module`,
   `repo_host.adapter_module`): the image imports it from `/project`, so the
   image itself never changes ([REUSE_FOR_NEW_PROJECT.md](./REUSE_FOR_NEW_PROJECT.md),
@@ -2963,8 +2971,9 @@ framework file, or a change to what the test cases state), and **Nothing was
 pushed** quotes the check that failed. Each review is handled once; ask again
 with a new review or another `/fix`. A request whose own run was cancelled (two
 reviewers at once) is taken by the next run - its summary lists it under
-*also handled*. A line comment by someone without write access is never taken;
-the summary says so and names them. If **Request changes** is greyed out, you
+*also handled*. A line comment by someone without write access is never taken,
+not even after its author is given write access; the summary says so and names
+them. If **Request changes** is greyed out, you
 are the pull request's author: the agents still write with `GH_PAT`, your
 account, and GitHub does not let an author request changes - use `/fix`, or set
 up the agents' GitHub App ([Agent identity](#agent-identity-the-agents-github-app-f-30)).

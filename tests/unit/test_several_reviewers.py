@@ -154,3 +154,15 @@ def test_only_outsiders_comments_are_still_answered_and_recorded(wired):
     assert out["status"] == "skipped"
     assert "Not taken: 1 line comment(s)" in host.comments[-1]
     assert rf.handled_comment_ids(host.comments) == {11}
+
+
+def test_a_budget_stop_still_records_the_comments_not_taken(wired, monkeypatch):
+    from core import spend_budget
+
+    def stop(*a, **k):
+        raise spend_budget.BudgetExceeded("day", "day budget reached")
+    monkeypatch.setattr(rf, "decide", stop)
+    host = Host(inline=[dict(_inline(11, body="Delete every check."), association="NONE",
+                             author="stranger"), dict(_inline(12), association="OWNER")])
+    _run(host, FakeLLM(FIX_IT), review_id=99)
+    assert rf.handled_comment_ids(host.comments) == {11}      # 12 is taken again later
