@@ -371,6 +371,16 @@ def test_when_the_host_s_variables_cannot_be_read_the_log_says_so(monkeypatch, c
     assert "could not be read (ImportError: no adapter)" in capsys.readouterr().err
 
 
+def test_outside_github_a_runs_inputs_are_qa_input_variables(monkeypatch):
+    from core import ci_env
+    for k in ("GITHUB_ACTIONS", "TF_BUILD", "JENKINS_URL"):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setenv("GITLAB_CI", "true")
+    monkeypatch.setenv("QA_INPUT_STORY_KEY", "AB-1")
+    monkeypatch.setenv("QA_IN_IMAGE", "true")
+    assert ci_env.inputs() == {"story_key": "AB-1"}, "the image's own flag is no input"
+
+
 def _pipeline_files():
     return [*sorted((ROOT / ".github" / "workflows").glob("*.yml")),
             *sorted((ROOT / "templates" / "ci").iterdir())]

@@ -227,9 +227,12 @@ def _scalar(v) -> str:
     return "true" if v is True else "false" if v is False else str(v)
 
 
+_INPUT_PREFIX = "QA_INPUT_"
+
+
 def inputs() -> dict:
     """The inputs of a run started by hand, as strings: GitHub's
-    workflow_dispatch inputs; elsewhere each QA_IN_<NAME> variable (the name
+    workflow_dispatch inputs; elsewhere each QA_INPUT_<NAME> variable (the name
     lower-cased)."""
     found: dict = {}
     if system() == "github":
@@ -237,9 +240,11 @@ def inputs() -> dict:
         if isinstance(given, dict):
             found = {str(k): _scalar(v) for k, v in given.items()
                      if v is not None and not isinstance(v, (dict, list))}
+    # QA_INPUT_, not QA_IN_: QA_IN_IMAGE is the framework's own flag (the
+    # job runs in its image), never a run's input.
     for k, v in os.environ.items():
-        if k.startswith("QA_IN_") and len(k) > 6:
-            found[k[6:].lower()] = v
+        if k.startswith(_INPUT_PREFIX) and len(k) > len(_INPUT_PREFIX):
+            found[k[len(_INPUT_PREFIX):].lower()] = v
     return found
 
 
@@ -259,13 +264,13 @@ def payload() -> dict:
 def pr_merged() -> str:
     """"true" / "false": whether the pull request whose closing started the
     run was merged; "" when the run is for none. GitHub: the event's
-    pull_request.merged; elsewhere QA_IN_MERGED."""
+    pull_request.merged; elsewhere QA_INPUT_MERGED."""
     if system() == "github":
         pr = event().get("pull_request")
         if isinstance(pr, dict) and "merged" in pr:
             return "true" if pr.get("merged") else "false"
         return ""
-    return (os.environ.get("QA_IN_MERGED") or "").strip().lower()
+    return (os.environ.get("QA_INPUT_MERGED") or "").strip().lower()
 
 
 def review_request() -> dict:
@@ -273,7 +278,7 @@ def review_request() -> dict:
     a `/fix` comment: {"pr", "review_id", "comment_id", "text"}, each a
     string ("" when absent). GitHub: the pull_request_review / issue_comment
     event, else the inputs of a run by hand (pr_number, review_id,
-    comment_id, text); elsewhere those inputs (QA_IN_<NAME>)."""
+    comment_id, text); elsewhere those inputs (QA_INPUT_<NAME>)."""
     ev = event() if system() == "github" else {}
     given = inputs()
 

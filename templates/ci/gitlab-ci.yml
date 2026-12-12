@@ -11,10 +11,10 @@
 # Every job's steps, order and conditions are the framework's: `python -m
 # scripts.qa job <name>` (`qa job --list`). This file writes only GitLab's own:
 # when a job runs, its image, its cache and artifacts. The run's event comes
-# from CI_PIPELINE_SOURCE (core/ci_env.py event_name); inputs are QA_IN_<NAME>
-# variables (QA_IN_STORY_KEY, QA_IN_DRY_RUN, ...).
+# from CI_PIPELINE_SOURCE (core/ci_env.py event_name); inputs are QA_INPUT_<NAME>
+# variables (QA_INPUT_STORY_KEY, QA_INPUT_DRY_RUN, ...).
 # Trigger: a pipeline schedule, or a tracker rule calling GitLab's pipeline
-# trigger API with variables QA_JOB=agent1 (and QA_IN_STORY_KEY=<key>).
+# trigger API with variables QA_JOB=agent1 (and QA_INPUT_STORY_KEY=<key>).
 .qa:
   image:
     name: <your-registry>/qa-agents-framework:<version>
