@@ -210,6 +210,13 @@ class Job:
 # (integrations.repo_host.credentials()).
 ROLES = ("agent", "run", "llm", "app")
 AGENT_TOKEN, RUN_TOKEN, RUN_REPO = "QA_AGENT_TOKEN", "QA_RUN_TOKEN", "QA_RUN_REPO"
+# The channels a step's process writes its outputs and environment to
+# (core/ci_env.set_outputs / export_env read them), and the job's own status.
+OUTPUT_FILE, ENV_FILE, JOB_STATUS = "QA_STEP_OUTPUT_FILE", "QA_STEP_ENV_FILE", "QA_JOB_STATUS"
+# Every variable the runner itself sets or reads for a step: a process that is
+# not one of the job's steps (a test suite a step starts, say) must not
+# inherit them as if it were.
+RUNNER_VARS = (AGENT_TOKEN, RUN_TOKEN, RUN_REPO, OUTPUT_FILE, ENV_FILE, JOB_STATUS)
 LLM_KEYS = ("OPENAI_API_KEY",)
 
 
@@ -361,7 +368,7 @@ def run(job: Job, phase: Optional[str] = None, base_env: Optional[dict] = None) 
     # CI system's job status, e.g. GitHub's job.status): the phase's steps run
     # as they would after a failed step - only those that run always.
     env_now = os.environ if base_env is None else base_env
-    if (env_now.get("QA_JOB_STATUS") or "").strip().lower() == "failure":
+    if (env_now.get(JOB_STATUS) or "").strip().lower() == "failure":
         c.failed = True
     failed_here = False
     workdir = Path(tempfile.mkdtemp(prefix=f"qa-job-{job.name}-"))
@@ -385,8 +392,8 @@ def run(job: Job, phase: Optional[str] = None, base_env: Optional[dict] = None) 
                 outcome = "failure"
         elif argv is not None:
             out_file, env_file = workdir / f"{step.id}.out", workdir / f"{step.id}.env"
-            env = {**step_env(step, c), "QA_STEP_OUTPUT_FILE": str(out_file),
-                   "QA_STEP_ENV_FILE": str(env_file)}
+            env = {**step_env(step, c), OUTPUT_FILE: str(out_file),
+                   ENV_FILE: str(env_file)}
             real = [sys.executable if argv[0] == PYTHON else argv[0], *argv[1:]]
             print(f"$ {show(argv)}", flush=True)
             cwd = (step.cwd(c) if step.cwd else None) or None
