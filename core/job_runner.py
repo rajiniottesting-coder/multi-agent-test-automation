@@ -353,22 +353,40 @@ def _read_dotenv(path: Path) -> dict:
     return values
 
 
-def _tee(argv: list, env: dict, cwd, log: Optional[Path] = None) -> tuple:
+def _tee(argv: list, env: dict, cwd, log: Optional[Path] = None,
+         timeout: Optional[int] = None) -> tuple:
     """Run argv, printing its output as it comes (and writing it to `log`);
-    (exit code, the output)."""
-    lines = []
+    (exit code, the output). `timeout`: seconds, as subprocess.run's - the
+    process is stopped and subprocess.TimeoutExpired raised, so a step that
+    keeps its output stops like one that does not."""
+    import threading
+    lines, stopped = [], threading.Event()
     out = open(log, "w", encoding="utf-8") if log else None
     try:
         with subprocess.Popen(argv, env=env, cwd=cwd, stdout=subprocess.PIPE,
                               stderr=subprocess.STDOUT, text=True, bufsize=1) as proc:
-            for line in proc.stdout:
-                print(line, end="", flush=True)
-                lines.append(line)
-                if out:
-                    out.write(line)
+            def _stop():
+                stopped.set()
+                proc.kill()
+            watchdog = threading.Timer(timeout, _stop) if timeout else None
+            if watchdog:
+                watchdog.daemon = True
+                watchdog.start()
+            try:
+                for line in proc.stdout:
+                    print(line, end="", flush=True)
+                    lines.append(line)
+                    if out:
+                        out.write(line)
+                proc.wait()
+            finally:
+                if watchdog:
+                    watchdog.cancel()
     finally:
         if out:
             out.close()
+    if stopped.is_set():
+        raise subprocess.TimeoutExpired(argv, timeout, output="".join(lines))
     return proc.returncode, "".join(lines)
 
 
@@ -433,7 +451,8 @@ def run(job: Job, phase: Optional[str] = None, base_env: Optional[dict] = None) 
             try:
                 if step.summary or step.log:
                     code, text = _tee(real, env, cwd,
-                                      Path(cwd or ".", step.log) if step.log else None)
+                                      Path(cwd or ".", step.log) if step.log else None,
+                                      step.timeout_s)
                     if callable(step.summary):
                         text = (f"## {step.summary(c)}\n\n```\n{text}"
                                 f"{'' if text.endswith(chr(10)) or not text else chr(10)}```")
