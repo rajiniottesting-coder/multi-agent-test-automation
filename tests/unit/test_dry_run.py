@@ -208,10 +208,11 @@ def test_every_job_a_manual_run_can_start_reads_dry_run():
     honour 'write nothing'. Read-only jobs are listed by name."""
     from core import job_runner as jr
     from scripts.qa_job import JOBS
-    read_only = {"agent0-gate"}
-    for name in ("agent0-scan", "agent0-reconcile", "agent0-drift"):
-        if name in read_only:
-            continue
+    read_only = {"agent0-gate"}                     # writes nothing: no dry run to honour
+    not_by_hand = {"agent0-code-change"}            # a pull request's only, never Run workflow
+    names = [n for n in JOBS if n.startswith("agent0-") and n not in read_only | not_by_hand]
+    assert names, "Agent 0's jobs are found by name"
+    for name in names:
         files = {"reports/drift.json": True}
         planned = jr.plan(JOBS[name], "manual", {"dry_run": "true"}, files=files)
         writers = [argv for _, argv in planned if argv and argv[0] == jr.PYTHON

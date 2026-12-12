@@ -513,7 +513,7 @@ def test_the_reviewers_text_never_reaches_the_shell_as_code(tmp_path, monkeypatc
     monkeypatch.setenv("GITHUB_EVENT_PATH", str(event))
     assert ci_env.review_request() == {"pr": "12", "review_id": "34", "comment_id": "",
                                        "text": evil}
-    fix = JOBS["agent2-fix"].steps[0]
+    fix = next(s for s in JOBS["agent2-fix"].steps if s.id == "fix")
     c = job_runner.Ctx("review", {})
     assert job_runner.argv_of(fix, c)[3:] == ["--pr", "12", "--review-id", "34"]
     assert fix.env(c)["REVIEW_FIX_TEXT"] == evil
@@ -523,8 +523,9 @@ def test_the_reviewers_text_never_reaches_the_shell_as_code(tmp_path, monkeypatc
     monkeypatch.setenv("GITHUB_EVENT_PATH", str(comment))
     assert job_runner.argv_of(fix, c)[3:] == ["--pr", "7", "--comment-id", "56"]
     monkeypatch.setenv("GITHUB_EVENT_PATH", str(tmp_path / "none.json"))
-    planned = job_runner.argv_of(fix, c)
-    assert planned[1] == "-c" and "Give a review id" in planned[2], "neither: refused"
+    assert job_runner.argv_of(fix, c) is None, "neither: Agent 2 does not run"
+    assert [i for i, _ in job_runner.plan(JOBS["agent2-fix"], "review")] == ["refuse"], \
+        "the refusal step says why"
 
 
 def test_only_a_job_that_runs_waits_its_turn():
