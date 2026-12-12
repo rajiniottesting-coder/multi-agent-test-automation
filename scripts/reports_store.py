@@ -100,7 +100,12 @@ def take_allure(store: Path, site: Path) -> int:
             print(f"The artifact of run {run} could not be read: {error_text(e)}")
     if data:
         with tempfile.TemporaryDirectory() as tmp:
-            zipfile.ZipFile(io.BytesIO(data)).extractall(tmp)
+            try:
+                zipfile.ZipFile(io.BytesIO(data)).extractall(tmp)
+            except (zipfile.BadZipFile, OSError) as e:
+                # A cut or corrupt artifact is one more way it is not
+                # available: the note page, and the store is still saved.
+                print(f"The artifact of run {run} is not a readable zip: {e}")
             single = Path(tmp) / "allure-single" / "index.html"
             if single.is_file():
                 shutil.copyfile(single, site / "allure" / "index.html")
