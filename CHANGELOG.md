@@ -26,7 +26,8 @@ project must do, or "Nothing to change".
   `QA_RUN_REPO` (the run's own), the model's key and the application's
   logins; each step gets only the roles it names, as the variables the
   repository host's adapter reads. The unit gate and the application probes
-  hold none.
+  hold none, and a step cannot hand on a credential of a role it does not
+  hold: the value is dropped and its name logged.
 - What a job reads of its run is the same on every CI system
   (`core/ci_env.py`: `event_name()`, `inputs()`, `payload()`,
   `review_request()`, `pr_merged()`, `mask()`), and the steps only GitHub ran

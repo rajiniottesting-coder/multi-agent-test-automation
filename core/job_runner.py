@@ -226,6 +226,35 @@ def _app_names(env: dict) -> list:
     return [k for k in env if pattern.match(k)]
 
 
+def credential_roles(name: str, token_var: str = "") -> tuple:
+    """The roles a variable is a credential of; () for any other variable."""
+    if name == AGENT_TOKEN:
+        return ("agent",)
+    if name in (RUN_TOKEN, RUN_REPO):
+        return ("run",)
+    if name in LLM_KEYS:
+        return ("llm",)
+    if _app_names({name: ""}):
+        return ("app",)
+    if token_var and name == token_var:
+        return ("agent", "run")
+    return ()
+
+
+def _refuse_foreign_credentials(step: "Step", exported: dict) -> dict:
+    """What a step hands on, without the credentials of a role it does not
+    hold: a step without the role never had them, so a value it sets is not
+    the job's (12 Dec 2026, PR #721: the unit gate's test values for
+    APP_PASSWORD reached the browser run and replaced the real logins)."""
+    token_var = _host_vars()[0]
+    refused = sorted(k for k in exported
+                     if (roles := credential_roles(k, token_var)) and not set(roles) & set(step.creds))
+    if refused:
+        print(f"{step.name}: not handed on - {', '.join(refused)}: a credential of a role "
+              f"this step does not hold", flush=True)
+    return {k: v for k, v in exported.items() if k not in refused}
+
+
 def _host_vars() -> tuple:
     try:
         from integrations import repo_host
@@ -419,7 +448,8 @@ def run(job: Job, phase: Optional[str] = None, base_env: Optional[dict] = None) 
                 print(f"could not start: {e}", flush=True)
                 code = 127
             outcome = "success" if code == 0 or step.record_code else "failure"
-            outputs, exported = _read_dotenv(out_file), _read_dotenv(env_file)
+            outputs = _read_dotenv(out_file)
+            exported = _refuse_foreign_credentials(step, _read_dotenv(env_file))
             if step.record_code:
                 outputs["code"] = str(code)
         print(ci_env.group_end(), flush=True)
