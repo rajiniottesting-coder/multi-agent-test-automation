@@ -27,9 +27,11 @@ WHAT
                 none of them taken as a value either (`g = getattr`, `run =
                 eval`, `map(getattr, ...)`): an alias would be called unseen;
       formats   `.format()` / `.format_map()` only on a string literal, and no
-                literal whose fields reach a denied name (`'{0.__init__}'`):
+                literal whose fields - or the fields nested in its format
+                specs - reach a denied name (`'{0.__init__}'`, `'{0:{1.__class__}}'`):
                 a format string reads attributes at run time, past every
-                attribute check (`string.Formatter.vformat` likewise refused);
+                attribute check; `.format` taken as a value or fetched by
+                `getattr`, and any `Formatter` (string's, logging's), likewise;
       dunders   no `__builtins__`, `__globals__`, `__subclasses__`, `__code__`
                 and the like - the classic ways out of a restriction;
       browser   no Playwright escape hatch: running JavaScript (`evaluate`,
@@ -134,8 +136,9 @@ DENY_ATTRS = frozenset({
     "gi_frame", "cr_frame", "ag_frame", "co_code",
     # a call by a computed name
     "attrgetter", "methodcaller",
-    # string.Formatter: a format string resolved by a computed template
-    "vformat", "get_field",
+    # a format string resolved by a computed template: string.Formatter, and
+    # logging.Formatter(style="{"), which resolves fields the same way
+    "vformat", "get_field", "Formatter",
 })
 
 # `os.<name>` with a name no other object has: refused on ANY base, so
@@ -161,10 +164,15 @@ _WHY = ("generated test code reaches the application only through the page objec
         "person reviews it, with the application's login available)")
 
 
+# Methods that resolve a template's fields (attributes, items) at run time.
+_FORMAT_CALLS = frozenset({"format", "format_map"})
+
+
 def _denied_attr_name(name: str, allow: set) -> bool:
     """A name `getattr(x, "<name>")` may not fetch: every denied attribute,
     dunder, os call or module - by literal name is still by name."""
     return name not in allow and (name in DENY_ATTRS or name in DENY_DUNDERS
+                                  or name in _FORMAT_CALLS
                                   or name in DENY_OS_ANYWHERE or name == "system"
                                   or name in DENY_MODULE_ATTRS or name in DENY_BUILTINS)
 
@@ -177,21 +185,25 @@ def _denied_module(name: str, allow: set) -> str | None:
     return None
 
 
-# Methods that resolve a template's fields (attributes, items) at run time.
-_FORMAT_CALLS = frozenset({"format", "format_map"})
-
-
 def _format_reach(text: str, allow: set) -> str | None:
     """The first denied name a format template's fields reach, else None:
     `'{0.__init__.__globals__}'` reads `__init__` and `__globals__` when it is
     formatted, though no attribute appears in the code."""
     import re
     import string
+    def fields(template: str, depth: int = 0):
+        # A format spec may hold fields of its own (`'{0:{1.__class__}}'`):
+        # they are resolved at run time as well.
+        for _, field, spec, _ in string.Formatter().parse(template):
+            if field is not None:
+                yield field
+            if spec and "{" in spec and depth < 3:
+                yield from fields(spec, depth + 1)
     try:
-        fields = [f for _, f, spec, _ in string.Formatter().parse(text) if f is not None]
+        found = list(fields(text))
     except (ValueError, TypeError):
         return None
-    for field in fields:
+    for field in found:
         for name in re.findall(r"\.([^.\[]+)", field):
             if name.startswith("__") or _denied_attr_name(name, allow):
                 return name
@@ -333,6 +345,12 @@ class _Finder(ast.NodeVisitor):
     def visit_Attribute(self, node):
         if node.attr in self.allow:
             pass
+        elif node.attr in _FORMAT_CALLS and not (isinstance(node.value, ast.Constant)
+                                                 and isinstance(node.value.value, str)):
+            # Called or taken as a value (`g = (a + b).format`): a template
+            # that is not one literal can read any attribute.
+            self._add(node, f"uses `.{node.attr}` on a template that is not a string "
+                            "literal (its fields can read any attribute)")
         elif isinstance(node.value, ast.Name) and node.value.id in self.os_names \
                 and node.attr in DENY_OS:
             self._add(node, f"uses `os.{node.attr}`")
@@ -371,12 +389,6 @@ class _Finder(ast.NodeVisitor):
         self.generic_visit(node)
 
     def visit_Call(self, node):
-        if isinstance(node.func, ast.Attribute) and node.func.attr in _FORMAT_CALLS \
-                and node.func.attr not in self.allow and not (
-                    isinstance(node.func.value, ast.Constant)
-                    and isinstance(node.func.value.value, str)):
-            self._add(node, f"calls `.{node.func.attr}()` on a template that is not a "
-                            "string literal (its fields can read any attribute)")
         if isinstance(node.func, ast.Name):
             self._called.add(id(node.func))
             name = node.func.id

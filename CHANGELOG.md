@@ -22,7 +22,8 @@ project must do, or "Nothing to change".
   found: a refused builtin taken as a value or hidden behind a name of the
   code's own (`g = getattr`, `run = eval`, `def open(...)`), and a format
   string that reads attributes at run time (`'{0.__init__.__globals__}'.format(x)`,
-  `.format()` on a computed template, `Formatter.vformat`). A class's own
+  a field nested in a format spec, `.format` on a computed template whether
+  called or taken as a value, any `Formatter`). A class's own
   `open()` method and literal templates such as `'{0} of {total}'` stay
   allowed.
 
