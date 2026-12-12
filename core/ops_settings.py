@@ -190,10 +190,12 @@ DEFAULTS: dict = {
     },
     # Agent 3's review (X7): the whole prompt is capped; a larger change is
     # reviewed in parts (more calls), at most `max_parts`; files beyond them
-    # are named on the review as not reviewed.
+    # are named on the review as not reviewed. `max_output_tokens`: room for
+    # one part's answer - a reasoning model's reasoning shares it.
     "review": {
         "max_prompt_tokens": 100_000,
         "max_parts": 3,
+        "max_output_tokens": 16_384,
     },
     # Reports beyond one run (core/results_store.py, scripts/build_site.py,
     # .github/workflows/reports.yml): every full run on the default branch is

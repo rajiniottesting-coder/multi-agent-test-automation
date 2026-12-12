@@ -36,11 +36,21 @@ project must do, or "Nothing to change".
   `git_identity`, `run_artifact_zip` - `scripts/reports_store.py`).
 - The image no longer installs `unzip`: no step calls it.
 
+### Fixed
+
+- Agent 3's room for its answer is a setting, `review.max_output_tokens`
+  (default 16,384; this repository 32,768), named by the truncation message.
+  It was a fixed 8,192: on a part of about 100,000 prompt tokens a reasoning
+  model spent all of it reasoning and nothing was reviewed.
+
 ### Upgrade notes
 
 - A client repository re-syncs (`client_sync`, or `sync` in the image): every
   synced workflow now runs `qa job`. No setting changes; the Setup check also
   lists `LLM_MODEL` (optional). `QA_IMAGE` projects take the new image.
+- Agent 3's `review.max_output_tokens`: nothing to change - without the key
+  the default applies. A model whose output limit is below 16,384 tokens sets
+  it lower.
 
 ## [1.0.0-rc.4] - 2026-12-12
 
