@@ -320,6 +320,19 @@ def _single_line(value) -> str:
     return str(value).replace("\r", " ").replace("\n", " ")
 
 
+# Files and variables through which a step's process changes what LATER
+# steps get (outputs, environment, PATH, the summary) - per CI system, and the
+# framework's own fallback. A step running the pull request's code gets none.
+_WRITE_CHANNELS = {"github": ("GITHUB_ENV", "GITHUB_OUTPUT", "GITHUB_PATH",
+                              "GITHUB_STEP_SUMMARY", "GITHUB_STATE")}
+
+
+def write_channels() -> tuple:
+    """The variables naming this CI system's (and the framework's) channels
+    to later steps. Azure's are logging commands on stdout: none to remove."""
+    return (*_WRITE_CHANNELS.get(system(), ()), "QA_OUTPUT_FILE")
+
+
 def set_outputs(values: dict) -> None:
     """The step's outputs, for the pipeline's later steps. One line each."""
     if not values:
