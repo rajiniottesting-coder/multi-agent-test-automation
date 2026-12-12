@@ -25,7 +25,9 @@ pipeline {
   }
   stages {
     stage('agent') {
-      steps { sh "python -m scripts.qa job ${params.AGENT}" }
+      // The job's name reaches the shell as a variable, quoted - never spliced
+      // into the command (a crafted value is then only an unknown job name).
+      steps { withEnv(["QA_JOB=${params.AGENT}"]) { sh 'python -m scripts.qa job "$QA_JOB"' } }
     }
   }
 }

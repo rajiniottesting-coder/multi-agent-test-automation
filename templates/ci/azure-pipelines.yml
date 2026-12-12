@@ -16,6 +16,7 @@ schedules:
     always: true
 parameters:
   - name: agent
+    type: string
     default: agent1
 resources:
   containers:
@@ -30,8 +31,11 @@ jobs:
       - name: QA_PROJECT_ROOT
         value: $(Build.SourcesDirectory)
     steps:
-      - script: python -m scripts.qa job ${{ parameters.agent }}
+      # The job's name reaches the shell as a variable, quoted - never spliced
+      # into the command (a crafted value is then only an unknown job name).
+      - script: python -m scripts.qa job "$QA_JOB"
         workingDirectory: $(Build.SourcesDirectory)
         env:
+          QA_JOB: ${{ parameters.agent }}
           JIRA_API_TOKEN: $(JIRA_API_TOKEN)
           OPENAI_API_KEY: $(OPENAI_API_KEY)

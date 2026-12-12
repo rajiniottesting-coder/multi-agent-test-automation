@@ -10,6 +10,7 @@ reaches only the steps whose role names it. Generic: invented jobs, no tool.
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -334,6 +335,43 @@ def test_a_step_can_log_record_its_code_and_remove_a_file_first(ci, tmp_path, mo
     assert jr.run(job) == 0, "a recorded code is the step's output, not its failure"
     assert (tmp_path / "out" / "check.txt").read_text() == "read\nFalse\n"
     assert "seen=success" in ci.read_text()
+
+
+def _pipeline_files():
+    return [*sorted((ROOT / ".github" / "workflows").glob("*.yml")),
+            *sorted((ROOT / "templates" / "ci").iterdir())]
+
+
+def test_a_job_name_reaches_the_shell_as_a_quoted_variable_never_spliced_in():
+    """A pipeline's parameter or input is text anyone starting the run types:
+    put into the command it is shell. Every `qa job` line names its job
+    literally or through a quoted variable."""
+    import re
+    spliced = re.compile(r"qa job[^\n]*(\$\{\{|\$\{params|\$\(|\$\{[A-Za-z_][^}]*\}(?!\"))")
+    found = [f"{p.relative_to(ROOT)}: {m.group(0)}" for p in _pipeline_files()
+             for m in spliced.finditer(p.read_text(encoding="utf-8"))]
+    found += [f"{p.relative_to(ROOT)}: {m.group(0)}" for p in _pipeline_files()
+              for m in re.finditer(r"qa job \$[A-Za-z_]+", p.read_text(encoding="utf-8"))]
+    assert not found, found
+
+
+def test_before_python_is_set_up_a_step_calls_the_systems_python3():
+    """Without an image (QA_IMAGE empty, or no container), `python` may not
+    exist until the job sets Python up; `python3` is there (Agent 4's detect
+    phase, Agent 0's guard)."""
+    import yaml
+    late = []
+    for path in sorted((ROOT / ".github" / "workflows").glob("*.yml")):
+        for name, job in (yaml.safe_load(path.read_text(encoding="utf-8")).get("jobs") or {}).items():
+            if job.get("container") and "QA_IMAGE" not in str(job["container"]):
+                continue        # always in an image; an optional QA_IMAGE may be empty
+            for step in job.get("steps") or []:
+                if "setup-python" in str(step.get("uses", "")):
+                    break
+                run = step.get("run") or ""
+                if re.search(r"(?m)(^|[;&|(])\s*python\s", run):     # a command, not an argument
+                    late.append(f"{path.name} {name}: {step.get('name')}")
+    assert not late, late
 
 
 def test_the_github_hosts_helpers_the_jobs_use(monkeypatch):
