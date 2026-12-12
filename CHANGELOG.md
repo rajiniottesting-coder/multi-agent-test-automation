@@ -47,6 +47,15 @@ project must do, or "Nothing to change".
   (default 16,384; this repository 32,768), named by the truncation message.
   It was a fixed 8,192: on a part of about 100,000 prompt tokens a reasoning
   model spent all of it reasoning and nothing was reviewed.
+- Generated code's safety check (S1) closes two ways round it that Agent 3
+  found: a refused builtin taken as a value or hidden behind a name of the
+  code's own (`g = getattr`, `run = eval`, `def open(...)`), and a format
+  string that reads attributes at run time (`'{0.__init__.__globals__}'.format(x)`,
+  a field nested in a format spec, `.format` on a computed template whether
+  called or taken as a value, any `Formatter`, logging configured by the
+  code with `{`-style formats). A class's own
+  `open()` method and literal templates such as `'{0} of {total}'` stay
+  allowed.
 
 ### Upgrade notes
 
@@ -56,6 +65,10 @@ project must do, or "Nothing to change".
 - Agent 3's `review.max_output_tokens`: nothing to change - without the key
   the default applies. A model whose output limit is below 16,384 tokens sets
   it lower.
+- Generated code that names a variable after a refused builtin (`input`,
+  `open`) or formats a computed template is now refused at Agent 2's gate and
+  Agent 4's safety step; Agent 2's repair loop is told and renames it. None of
+  this repository's page objects or step definitions is affected.
 
 ## [1.0.0-rc.4] - 2026-12-12
 
