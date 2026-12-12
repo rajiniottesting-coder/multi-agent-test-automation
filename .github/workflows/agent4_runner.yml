@@ -286,6 +286,16 @@ jobs:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ hashFiles('requirements.lock', '.qa-framework/requirements.lock') }}
 
+      - name: The browser and the framework's self-test (qa job agent4-test --phase selftest)
+        # The pull request's own code (the unit tests) runs here: before the
+        # job holds the logins, and with no token in this step - a process can
+        # read its parent's environment, so none may hold one (the runner
+        # refuses the phase otherwise).
+        if: ${{ !cancelled() }}
+        env:
+          QA_JOB_STATUS: ${{ job.status }}
+        run: python -m scripts.qa job agent4-test --phase selftest
+
       # The logins reach the job only when its code was checked; the job
       # hands them to the browser runs alone (core/job_runner.py, role app).
       - name: The application's login secrets (APP_USER_*, APP_PASSWORD*)
@@ -294,14 +304,20 @@ jobs:
         with:
           secrets: ${{ toJSON(secrets) }}
 
-      - name: Run the tests (qa job agent4-test --phase run)
-        # The browser, the framework's unit gate (its own repository), the
-        # turn, the browser run, the probe and the retry, the marks.
-        id: run
+      - name: Wait for earlier pull requests' browser runs (qa job agent4-test --phase wait)
         if: ${{ !cancelled() }}
         env:
           QA_JOB_STATUS: ${{ job.status }}
           QA_RUN_TOKEN: ${{ github.token }}
+        run: python -m scripts.qa job agent4-test --phase wait
+
+      - name: Run the tests (qa job agent4-test --phase run)
+        # The browser run (generated test code, checked before), the probe
+        # and the retry, the marks. The logins only: no token in this step.
+        id: run
+        if: ${{ !cancelled() }}
+        env:
+          QA_JOB_STATUS: ${{ job.status }}
         run: python -m scripts.qa job agent4-test --phase run
 
       - name: Restore Allure history

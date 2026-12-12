@@ -591,13 +591,16 @@ AGENT4_TEST = Job("agent4-test", "Agent 4: run the tests", [
                     "reports/selection.json"],
          when=lambda c: SUCCESS(c) and _pr(c) and c.out("pr_changes", "e2e") != "false",
          allow_failure=True, cwd=_project_dir, creds=("run",), phase="prepare"),
-    # Between: the browser cache, the application's logins (the pipeline file's).
+    # Between: the browser cache (the pipeline file's).
+    # "selftest" runs the pull request's own code (its unit tests) BEFORE the
+    # job holds the logins, in a pipeline step handed no token: the runner
+    # refuses the phase otherwise (Step.untrusted).
     Step("browser", "Install Playwright browsers", _browsers,
          when=lambda c: SUCCESS(c) and _gate(c),
          say=lambda c: ("The framework's image has them already."
-                        if c.var("QA_IN_IMAGE") == "true" else ""), phase="run"),
+                        if c.var("QA_IN_IMAGE") == "true" else ""), phase="selftest"),
     # The framework's own repository: its unit gate. It runs the pull
-    # request's code - no credential reaches it.
+    # request's code - no credential reaches it, nor the process starting it.
     Step("unit", "Framework self-test (unit tests)",
          ["pytest", "tests/unit/", "-n", "auto", "-o", "faulthandler_timeout=240",
           "--durations=15", "--junit-xml=reports/junit-unit.xml", "-v"],
@@ -605,17 +608,19 @@ AGENT4_TEST = Job("agent4-test", "Agent 4: run the tests", [
          env=lambda c: {"UNIT_TESTS_NO_SKIPS": "1",
                         "UNIT_TESTS_BROWSER": "true" if _browser_ok(c) else "false",
                         "QA_PROJECT_ROOT": _workspace(c), "QA_PROJECT_PATH": ""},
-         dirs=("reports",), timeout_s=15 * 60, phase="run"),
+         dirs=("reports",), timeout_s=15 * 60, untrusted=True, phase="selftest"),
+    # Between: the application's logins (the pipeline file's). "wait" holds
+    # the run's token; "run" - the generated tests - holds the logins only.
     Step("wait", "Wait for earlier pull requests' browser runs",
          lambda c: [PYTHON, "-m", STEP4, "wait", "--branch", _turn_branch(c)],
          when=lambda c: (ALWAYS(c) and c.event in ("pull_request", "schedule", "manual")
                          and c.out("pr_changes", "e2e") != "false"
                          and c.out("test_run", "takes_turns") != "false"),
          allow_failure=True, creds=("run",), env=lambda c: {"MAX_WAIT_SECONDS": "900"},
-         phase="run"),
+         phase="wait"),
     Step("e2e", "Run app tests (generated E2E)", [PYTHON, "-m", STEP4, "run"],
          when=lambda c: ALWAYS(c) and _gate(c) and _browser_ok(c) and _safe(c),
-         cwd=_project_dir, creds=("app",), env=_selection, phase="run"),
+         cwd=_project_dir, creds=("app",), env=_selection, untrusted=True, phase="run"),
     Step("collapse", "Keep only the final attempt of re-run tests in the report",
          [PYTHON, "-m", "scripts.collapse_junit_reruns", "reports/junit.xml"],
          when=lambda c: ALWAYS(c) and _gate(c), cwd=_project_dir, phase="run"),
@@ -627,7 +632,7 @@ AGENT4_TEST = Job("agent4-test", "Agent 4: run the tests", [
          when=lambda c: (ALWAYS(c) and _gate(c) and c.out("e2e", "exit_code") == "1"
                          and c.out("probe", "available") != "false" and _browser_ok(c)
                          and _safe(c)),
-         cwd=_project_dir, creds=("app",),
+         cwd=_project_dir, creds=("app",), untrusted=True,
          env=lambda c: {"MAX_RETRIED_TESTS": "100", **_selection(c)}, phase="run"),
     Step("mark", "Mark what the run learned about each test",
          [PYTHON, "-m", "scripts.finalise_junit", "reports/junit.xml", "--retry",

@@ -171,6 +171,12 @@ class Step:
     # it is (a later step decides on it) - GitHub's `set +e ... code=$?`.
     record_code: bool = False
     timeout_s: Optional[int] = None  # the step fails when it runs longer
+    # It runs code the pull request brings (tests), not the framework's: its
+    # phase must start with no credential the step's roles do not name - a
+    # same-user process can read its parent's environment (/proc/<pid>/environ),
+    # so leaving it out of the step's own environment is not enough. The
+    # runner refuses the phase otherwise (untrusted_exposure()).
+    untrusted: bool = False
 
 
 @dataclass
@@ -239,6 +245,17 @@ def credential_roles(name: str, token_var: str = "") -> tuple:
     if token_var and name == token_var:
         return ("agent", "run")
     return ()
+
+
+def untrusted_exposure(step: "Step", env: dict) -> list:
+    """The credentials of a role `step` does not hold that the job's process -
+    and so the pipeline step that started it - holds, when the step runs the
+    pull request's code ([] otherwise)."""
+    if not step.untrusted:
+        return []
+    token_var = _host_vars()[0]
+    return sorted(k for k, v in env.items() if v and (roles := credential_roles(k, token_var))
+                  and not set(roles) & set(step.creds))
 
 
 def _refuse_foreign_credentials(step: "Step", exported: dict) -> dict:
@@ -431,6 +448,15 @@ def run(job: Job, phase: Optional[str] = None, base_env: Optional[dict] = None) 
             continue
         if not step.when(c):
             c.steps[step.id] = {"outcome": "skipped", "outputs": {}}
+            continue
+        exposed = untrusted_exposure(step, {**dict(env_now), **c.env})
+        if exposed:
+            print(ci_env.annotation(
+                "error", f"qa job {job.name}: '{step.name}' runs the pull request's code, but "
+                f"this process holds {', '.join(exposed)} - the pipeline must not hand them to "
+                f"the step that runs it. Not run."), flush=True)
+            c.steps[step.id] = {"outcome": "failure", "outputs": {}}
+            failed_here = c.failed = True
             continue
         argv = None if step.do else argv_of(step, c)
         print(ci_env.group_start(step.name), flush=True)
