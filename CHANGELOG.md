@@ -42,12 +42,40 @@ project must do, or "Nothing to change".
   `get_latest_artifact_file`; for the Reports' results store `git_http_auth`,
   `git_identity`, `run_artifact_zip` - `scripts/reports_store.py`).
 - The image no longer installs `unzip`: no step calls it.
+- The model provider is an adapter, like the tracker and the repository host
+  (`integrations/model_provider.py`, config.yaml `model_provider`: `type`,
+  `default_model`, `adapter_module`). The built-in `openai_compatible`
+  provider (`integrations/openai_compatible.py`) is what every agent used
+  before; a project's own module registers another
+  (`register_provider(name, factory, required_env, optional_env,
+  credentials)`). The provider declares the variables it reads, and nothing
+  else names them: the agents' start check (`config.model_env_vars()`), the
+  workflows (the new `.github/actions/model-settings`, as `tracker-settings`),
+  the job runner's `llm` role, redaction, the Setup check, the support
+  bundle and the smoke test. Whether an error is an outage (the fallback
+  model answers) is the provider's rule. No workflow or YAML default names a
+  model: unset `LLM_MODEL` means `model_provider.default_model`.
+- The remaining tool names outside the adapters are gone: the agents'
+  identity check is the repository host's (`identity_status` in its
+  dependency-free module), the settings the pipeline files read are parsed
+  in `core/ci_env.py`, run events from the host are the framework's words
+  (`core.ci_env.neutral_event`: `manual`, not `workflow_dispatch`), messages
+  name the tracker's marker label (`tracker.marker_label`), and the support
+  bundle lists the adapters' declared settings and requirements.txt's
+  packages. `config.extract_story_key` is the neutral name of
+  `extract_jira_key` (still there).
 
 ### Upgrade notes
 
 - A client repository re-syncs (`client_sync`, or `sync` in the image): every
-  synced workflow now runs `qa job`. No setting changes; the Setup check also
-  lists `LLM_MODEL` (optional). `QA_IMAGE` projects take the new image.
+  synced workflow now runs `qa job`, and the new `model-settings` action is
+  synced with them. No setting changes: the default provider reads
+  `OPENAI_API_KEY` and `OPENAI_API_BASE` as before, from either tab; the
+  `model_provider` section is optional (default `openai_compatible`). The
+  Setup check also lists `LLM_MODEL` (optional) and the provider's settings.
+  `QA_IMAGE` projects take the new image.
+- The Reports' results store lists a run started by hand as `manual` from
+  now on; runs recorded before keep `workflow_dispatch` (shown only).
 
 ## [1.0.0-rc.4] - 2026-12-12
 

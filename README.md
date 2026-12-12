@@ -393,7 +393,7 @@ multi-agent-test-automation/
 ### Prerequisites
 - Python 3.13 (what CI runs and `requirements.lock` is compiled for; no other version is tested)
 - Jira Cloud — [atlassian.com/software/jira/free](https://www.atlassian.com/software/jira/free)
-- An OpenAI-compatible LLM endpoint (`OPENAI_API_KEY`, `OPENAI_API_BASE`, `LLM_MODEL`)
+- A model endpoint: any OpenAI-compatible one (`OPENAI_API_KEY`, `OPENAI_API_BASE`, `LLM_MODEL` - the built-in `openai_compatible` provider), or another through a provider adapter (config.yaml `model_provider`)
 - For CI: the agents' GitHub App (`GH_APP_CLIENT_ID`, `GH_APP_PRIVATE_KEY`; [GUIDE → Agent identity](./docs/GUIDE.md#agent-identity-the-agents-github-app-f-30)) - a personal token (`GH_PAT`) only until it is set up
 
 ### 1. Clone and create an environment
@@ -514,6 +514,8 @@ Real secrets live only in `.env` (gitignored); `.env.example` is the template. I
 |---|---|
 | **Secrets** | `JIRA_EMAIL`, `JIRA_API_TOKEN`, `OPENAI_API_KEY`, `GH_APP_PRIVATE_KEY` + the variable `GH_APP_CLIENT_ID` (the agents' GitHub App: they write as `<app>[bot]`, so you can request changes on and approve their PRs; its PRs trigger the other workflows, which `GITHUB_TOKEN`'s cannot), `GH_PAT` (only until the App is set up: the agents then write as you), `APP_USER_REGISTERED`, `APP_PASSWORD` |
 | **Variables** | `JIRA_URL`, `JIRA_PROJECT_KEY`, `JIRA_BOARD_ID`, `GH_REPO`, `GH_APP_CLIENT_ID`, `OPENAI_API_BASE`, `LLM_MODEL`, optional `LLM_MODEL_LIGHT` and `LLM_MODEL_FALLBACK`, `LLM_PRICE_INPUT_PER_1M`, `LLM_PRICE_OUTPUT_PER_1M` |
+
+`JIRA_*` and `OPENAI_*` are the default tracker's and model provider's names; another adapter declares its own, and the workflows hand on whichever the configured one declares (`tracker-settings`, `model-settings`).
 
 Credentials for the application under test come from CI secrets only, and their values are removed from every prompt before it is sent to the model ([SECURITY.md](./SECURITY.md), [docs/DATA_HANDLING.md](./docs/DATA_HANDLING.md)). Full reference: [GUIDE.md → Configuration](./docs/GUIDE.md#configuration).
 
