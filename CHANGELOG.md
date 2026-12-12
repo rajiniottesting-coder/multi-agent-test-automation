@@ -12,6 +12,14 @@ project must do, or "Nothing to change".
 
 ## [Unreleased]
 
+## [1.0.0-rc.4] - 2026-12-12
+
+The framework delivered as its container image alone: a project runs every
+agent's job in the image (image mode), starts from it (`sync --new`) and
+takes it as a file from the release, with nothing of the framework's
+repository; the image renders Agent 4's Allure report and holds the tools
+the pipeline calls.
+
 ### Added
 
 - Image mode: a project runs the framework from its container image with
@@ -36,6 +44,8 @@ project must do, or "Nothing to change".
 - A client repository re-syncs (`client_sync`): every synced workflow job has
   the `container` and `defaults` lines of image mode. Without `QA_IMAGE` the
   jobs run as before.
+- The image is built for linux/amd64 (CI runners); an arm64 machine (an
+  Apple Silicon Mac) runs it with `docker run --platform linux/amd64`.
 
 ### Fixed
 
@@ -50,6 +60,9 @@ project must do, or "Nothing to change".
   against its SHA-256, found through `QA_ALLURE_HOME`), so
   `qa agent4-step allure` needs no download and no Java of the project's CI -
   the slim base image had no Java, so the step failed there.
+- The container image holds the GitHub CLI (pinned, checked against its
+  SHA-256) that the synced Reports, Inventory Health and Agent 0 jobs call:
+  in image mode they would have found none.
 
 ## [1.0.0-rc.3] - 2026-12-11
 
