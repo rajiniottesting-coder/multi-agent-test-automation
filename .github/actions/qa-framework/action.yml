@@ -7,13 +7,20 @@
 #     is the framework release named in its `.framework-version`, checked out
 #     here into .qa-framework/ (ignored by git).
 # A client is recognised by `.framework-version` at the checkout's root - the
-# framework repository has none.
+# framework repository has none. A client job run in the framework's container
+# image (its QA_IMAGE variable: the job's `container`) takes the framework the
+# image holds (QA_FRAMEWORK_IMAGE, set by the Dockerfile) and checks nothing
+# out - the project then needs no access to the framework's repository; the
+# image's version must be the one `.framework-version` names.
 #
 # Exports, for the job's later steps:
 #   QA_FRAMEWORK_ROOT   the framework's code (absolute); workflows call its
 #                       files as "$QA_FRAMEWORK_ROOT/scripts/..."
 #   QA_FRAMEWORK_SELF   true in the framework's own repository (its unit
 #                       tests and other framework-only steps run there only)
+#   QA_IN_IMAGE         true in the framework's image: the job's setup-python,
+#                       pip and browser-install steps are skipped (the image
+#                       has them)
 # and for a client also QA_PROJECT_ROOT (the project's checkout) and PYTHONPATH (the
 # framework), so `python -m agents...` and `python -m scripts...` run the
 # release's code against the client's project, as templates/client/README.md
@@ -44,6 +51,9 @@ outputs:
   version:
     description: The release a client is pinned to ("" in the framework's repository)
     value: ${{ steps.where.outputs.version }}
+  mode:
+    description: self (the framework's repository), release (checked out) or image (the container's)
+    value: ${{ steps.where.outputs.mode }}
 runs:
   using: composite
   steps:
@@ -54,6 +64,30 @@ runs:
       run: |
         CHECKOUT=$(cd "$GITHUB_WORKSPACE/$PROJECT" && pwd)
         echo "project=$CHECKOUT" >> "$GITHUB_OUTPUT"
+        IMAGE="${QA_FRAMEWORK_IMAGE:-}"
+        if [ -f "$CHECKOUT/.framework-version" ] && [ -n "$IMAGE" ] && [ -f "$IMAGE/core/version.py" ]; then
+          IMAGE_VERSION=$(cd "$IMAGE" && python3 -c "from core.version import __version__; print(__version__)")
+          PINNED=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1])).get('framework_version') or '')" "$CHECKOUT/.framework-version")
+          if [ "$PINNED" != "$IMAGE_VERSION" ]; then
+            echo "::error title=The image is another framework version::The image holds framework $IMAGE_VERSION; this project's .framework-version names ${PINNED:-none}. Sync the project from this image (docker run --rm -v <project>:/project <image> sync), or set QA_IMAGE to the ${PINNED:-pinned} image."
+            exit 1
+          fi
+          echo "A client project run in the framework's image $IMAGE_VERSION: nothing to check out."
+          {
+            echo "QA_FRAMEWORK_ROOT=$IMAGE"
+            echo "QA_FRAMEWORK_SELF=false"
+            echo "QA_PROJECT_ROOT=$CHECKOUT"
+            echo "PYTHONPATH=$IMAGE"
+            echo "QA_IN_IMAGE=true"
+          } >> "$GITHUB_ENV"
+          {
+            echo "root=$IMAGE"
+            echo "version=$IMAGE_VERSION"
+            echo "ref="
+            echo "mode=image"
+          } >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
         if [ ! -f "$CHECKOUT/.framework-version" ]; then
           echo "The framework's own repository: its code is the checkout."
           {
@@ -64,6 +98,7 @@ runs:
             echo "root=$CHECKOUT"
             echo "version="
             echo "ref="
+            echo "mode=self"
           } >> "$GITHUB_OUTPUT"
           exit 0
         fi
@@ -80,10 +115,11 @@ runs:
           echo "root=$GITHUB_WORKSPACE/.qa-framework"
           echo "version=$VERSION"
           echo "ref=$REF"
+          echo "mode=release"
         } >> "$GITHUB_OUTPUT"
 
     - name: Check out the framework release
-      if: steps.where.outputs.version != ''
+      if: steps.where.outputs.mode == 'release'
       uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
       with:
         repository: ${{ inputs.repository }}
@@ -92,7 +128,7 @@ runs:
         path: .qa-framework
 
     - name: Point the job at it
-      if: steps.where.outputs.version != ''
+      if: steps.where.outputs.mode == 'release'
       shell: bash
       env:
         FRAMEWORK: ${{ steps.where.outputs.root }}

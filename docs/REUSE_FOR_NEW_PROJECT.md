@@ -593,6 +593,32 @@ run, the retry, the Allure report - are `python -m scripts.qa agent4-step
 workflow runs, one line per step. Only GitHub Actions has run so far
 (KNOWN_LIMITATIONS L73).
 
+### Delivering the framework as its container image
+
+The image is the framework whole - the agents, Python and its packages, the
+browsers, git, Java and the Allure report tool - and needs nothing of this
+repository or its registry once a project has it:
+
+- **As a file.** Each release carries `qa-agents-framework-<version>-image.tar.gz`
+  and its `.sha256` (Container image workflow, `docker save`), or make one from
+  the published image: `docker save <image> | gzip > <file>`. The project runs
+  `docker load -i <file>` and pushes it to its own registry.
+- **A new project** starts in an empty folder with
+  `docker run --rm -v "<folder>:/project" <image> sync --new`: the client
+  template, the runtime files, the pipeline and `.framework-version`.
+- **GitHub Actions:** the repository variable `QA_IMAGE` (the image in the
+  project's registry) makes every pipeline job run in it - nothing of the
+  framework is checked out and `QA_FRAMEWORK_REPO` is not needed; the job
+  refuses an image of another version than `.framework-version` names.
+  Unset, a job runs on the runner from a release checkout, as before.
+- **Another CI system:** the image as the job's image (`templates/ci/`).
+- **Platform:** the image is built for `linux/amd64`, what CI runners use. On
+  an arm64 machine (an Apple Silicon Mac, say) Docker runs it under emulation:
+  `docker run --platform linux/amd64 ...`.
+
+`templates/client/README.md` (also in the image, `/opt/qa-framework/templates/client/`)
+is the project's own guide to all of this.
+
 #### The pipeline map: what each workflow does, for another CI
 
 Every workflow's logic is a Python command; what a port rebuilds is the

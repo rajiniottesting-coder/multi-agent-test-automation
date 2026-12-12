@@ -12,6 +12,41 @@ project must do, or "Nothing to change".
 
 ## [Unreleased]
 
+## [1.0.0-rc.4] - 2026-12-12
+
+The framework delivered as its container image alone: a project runs every
+agent's job in the image (image mode), starts from it (`sync --new`) and
+takes it as a file from the release, with nothing of the framework's
+repository; the image renders Agent 4's Allure report and holds the tools
+the pipeline calls.
+
+### Added
+
+- Image mode: a project runs the framework from its container image with
+  nothing of the framework's repository. The repository variable `QA_IMAGE`
+  makes every job of the synced pipeline run in the image (the job's
+  `container`; empty, a job runs on the runner as before);
+  `.github/actions/qa-framework` then takes the image's framework, checks
+  nothing out and refuses an image of another version than
+  `.framework-version` names, and the setup-python, dependency and browser
+  steps are skipped (the image has them). `QA_FRAMEWORK_REPO` is then not
+  needed - the Setup check says so.
+- `sync --new` starts a project from the image alone: the client template,
+  the runtime files, the pipeline and `.framework-version`, in an empty
+  folder (`docker run --rm -v "<folder>:/project" <image> sync --new`).
+- Each release carries the image as one file,
+  `qa-agents-framework-<version>-image.tar.gz` with its `.sha256`
+  (`docker load -i`), for a project to push to its own registry; the CI
+  templates name the project's registry, not this repository's.
+
+### Upgrade notes
+
+- A client repository re-syncs (`client_sync`): every synced workflow job has
+  the `container` and `defaults` lines of image mode. Without `QA_IMAGE` the
+  jobs run as before.
+- The image is built for linux/amd64 (CI runners); an arm64 machine (an
+  Apple Silicon Mac) runs it with `docker run --platform linux/amd64`.
+
 ### Fixed
 
 - A line comment a review fix did not take (its author had no write access)
@@ -19,6 +54,15 @@ project must do, or "Nothing to change".
   `/fix` does not take it once the author is given write access - the
   summary had already said someone with write access must repeat it. A
   `/fix` with nothing to act on but such comments now says so too.
+  A run stopped by the model budget records them too.
+- The container image renders Agent 4's Allure report: it holds a Java
+  runtime and the pinned Allure command line (installed at build time, checked
+  against its SHA-256, found through `QA_ALLURE_HOME`), so
+  `qa agent4-step allure` needs no download and no Java of the project's CI -
+  the slim base image had no Java, so the step failed there.
+- The container image holds the GitHub CLI (pinned, checked against its
+  SHA-256) that the synced Reports, Inventory Health and Agent 0 jobs call:
+  in image mode they would have found none.
 
 ## [1.0.0-rc.3] - 2026-12-11
 

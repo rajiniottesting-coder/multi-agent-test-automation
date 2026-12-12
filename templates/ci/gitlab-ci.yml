@@ -1,5 +1,6 @@
 # EXAMPLE (not run in this repository): the agents in GitLab CI from the
-# framework's container image (P1-9). Set the variables in Settings -> CI/CD
+# framework's container image (P1-9), from your own registry
+# (templates/client/README.md: load the release's image file, push it). Set the variables in Settings -> CI/CD
 # -> Variables (masked): JIRA_*, OPENAI_*, LLM_MODEL*, and the repository
 # host's token. The repository-host adapter is GitHub's today: a GitLab-hosted
 # project needs a GitLab RepoHost adapter (docs/REUSE_FOR_NEW_PROJECT.md).
@@ -9,7 +10,7 @@
 # Step outputs go to the dotenv file QA_OUTPUT_FILE names (core/ci_env.py).
 qa-agent:
   image:
-    name: ghcr.io/<owner>/qa-agents-framework:<version>
+    name: <your-registry>/qa-agents-framework:<version>
     entrypoint: [""]
   variables:
     QA_PROJECT_ROOT: $CI_PROJECT_DIR
@@ -26,7 +27,7 @@ qa-agent:
 # Agent 5 and the defect triage are further jobs over the reports/ artifact.
 agent4-merge-request:
   image:
-    name: ghcr.io/<owner>/qa-agents-framework:<version>
+    name: <your-registry>/qa-agents-framework:<version>
     entrypoint: [""]
   variables:
     QA_PROJECT_ROOT: $CI_PROJECT_DIR

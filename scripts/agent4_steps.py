@@ -321,13 +321,19 @@ def allure_history(run=None) -> str:
     return ""
 
 
-def _allure_cli(version: str = ALLURE_VERSION) -> Path:
+def _allure_cli(version: str = ALLURE_VERSION, root: str | Path | None = None) -> Path:
+    """The pinned Allure command line, under `root` - QA_ALLURE_HOME when set
+    (the container image installs it at build time, so a run needs no
+    download), else the temp folder, where it is fetched once and checked
+    against its SHA-256."""
     import urllib.request
-    home = Path(tempfile.gettempdir()) / f"allure-{version}"
+    root = Path(root or os.environ.get("QA_ALLURE_HOME") or tempfile.gettempdir())
+    home = root / f"allure-{version}"
     cli = home / "bin" / "allure"
     if not cli.is_file():
         import hashlib
-        tgz = Path(tempfile.gettempdir()) / f"allure-{version}.tgz"
+        root.mkdir(parents=True, exist_ok=True)
+        tgz = root / f"allure-{version}.tgz"
         urllib.request.urlretrieve(ALLURE_URL.format(v=version), tgz)     # noqa: S310
         digest = hashlib.sha256(tgz.read_bytes()).hexdigest()
         if digest != ALLURE_SHA256.get(version):
@@ -335,7 +341,8 @@ def _allure_cli(version: str = ALLURE_VERSION) -> Path:
             raise RuntimeError(f"the Allure {version} archive's SHA-256 is {digest}, "
                                f"not the pinned {ALLURE_SHA256.get(version)} - not used")
         with tarfile.open(tgz) as tar:
-            tar.extractall(Path(tempfile.gettempdir()), filter="tar")
+            tar.extractall(root, filter="tar")
+        tgz.unlink(missing_ok=True)
     return cli
 
 
