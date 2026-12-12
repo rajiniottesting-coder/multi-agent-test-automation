@@ -12,6 +12,35 @@ project must do, or "Nothing to change".
 
 ## [Unreleased]
 
+### Changed
+
+- Every pipeline job's steps are the framework's: `python -m scripts.qa job
+  <name>` runs a job's steps in order, with their conditions, the arguments
+  built from the run's inputs and each step's credentials
+  (`scripts/qa_job.py`, `core/job_runner.py`; `qa job --list`, `--plan`).
+  The 19 synced workflows keep only GitHub's own steps - triggers, secrets,
+  checkout, caches, artifacts, Pages - between a job's phases; another CI
+  system writes its triggers and runs the same jobs (`templates/ci/`).
+- Credentials reach a step by role, never by a tool's name: the pipeline
+  hands the job `QA_AGENT_TOKEN` (the agents' identity), `QA_RUN_TOKEN` /
+  `QA_RUN_REPO` (the run's own), the model's key and the application's
+  logins; each step gets only the roles it names, as the variables the
+  repository host's adapter reads. The unit gate and the application probes
+  hold none.
+- What a job reads of its run is the same on every CI system
+  (`core/ci_env.py`: `event_name()`, `inputs()`, `payload()`,
+  `review_request()`, `pr_merged()`, `mask()`), and the steps only GitHub ran
+  are repository-host capabilities (`dispatch_workflow`,
+  `get_latest_artifact_file`; for the Reports' results store `git_http_auth`,
+  `git_identity`, `run_artifact_zip` - `scripts/reports_store.py`).
+- The image no longer installs `unzip`: no step calls it.
+
+### Upgrade notes
+
+- A client repository re-syncs (`client_sync`, or `sync` in the image): every
+  synced workflow now runs `qa job`. No setting changes; the Setup check also
+  lists `LLM_MODEL` (optional). `QA_IMAGE` projects take the new image.
+
 ## [1.0.0-rc.4] - 2026-12-12
 
 The framework delivered as its container image alone: a project runs every
