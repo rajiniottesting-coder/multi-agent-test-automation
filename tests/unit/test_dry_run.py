@@ -15,9 +15,6 @@ part, and the last ones fail if a job is added that a manual run can start
 without reading dry_run.
 """
 import copy
-import os
-import re
-import subprocess
 
 import pytest
 import yaml
@@ -129,41 +126,13 @@ def _workflow():
                           .read_text(encoding="utf-8"))
 
 
-def _step(job: str, name: str) -> dict:
-    return next(s for s in _workflow()["jobs"][job]["steps"] if s.get("name") == name)
-
-
-def _render(text: str, inputs: dict) -> str:
-    def value(m):
-        expr = m.group(1).strip()
-        if expr.startswith("github.event.inputs."):
-            return str(inputs.get(expr.split(".")[-1], ""))
-        return ""
-    return re.sub(r"\$\{\{(.*?)\}\}", value, text)
-
-
-def _run_step(tmp_path, step: dict, inputs: dict):
-    """Run a step's own script with a fake `python` that records its arguments."""
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir(exist_ok=True)
-    log = tmp_path / "python.log"
-    (bin_dir / "python").write_text(f'#!/bin/sh\necho "$@" >> {log}\n')
-    (bin_dir / "python").chmod(0o755)
-    env = dict(os.environ, PATH=f"{bin_dir}:{os.environ['PATH']}")
-    env.update({k: _render(str(v), inputs) for k, v in (step.get("env") or {}).items()})
-    proc = subprocess.run(["bash", "-e", "-c", _render(step["run"], inputs)], cwd=tmp_path,
-                          env=env, capture_output=True, text=True, check=False)
-    calls = log.read_text().splitlines() if log.exists() else []
-    return proc, calls
-
-
 @pytest.mark.parametrize("inputs, expected", [
     ({"story_key": "", "dry_run": "true"}, "-m agents.agent0_impact --scan --dry-run"),
     ({"story_key": "", "dry_run": "false"}, "-m agents.agent0_impact --scan"),
     ({"story_key": "AB-7", "dry_run": "true"}, "-m agents.agent0_impact --story AB-7 --dry-run"),
     ({"story_key": "AB-7", "dry_run": "false"}, "-m agents.agent0_impact --story AB-7"),
 ])
-def test_scan_step_passes_dry_run_and_story(tmp_path, inputs, expected):
+def test_scan_step_passes_dry_run_and_story(inputs, expected):
     from core import job_runner as jr
     from scripts.qa_job import JOBS
     planned = dict(jr.plan(JOBS["agent0-scan"], "manual", inputs))["agent0"]
@@ -179,7 +148,7 @@ def test_scan_step_passes_dry_run_and_story(tmp_path, inputs, expected):
     ({"story_key": "AB-7; touch pwned", "dry_run": "false"},       # never executed
      "-m scripts.impact_reconcile --story AB-7; touch pwned"),
 ])
-def test_reconcile_step_passes_dry_run_and_story(tmp_path, inputs, expected):
+def test_reconcile_step_passes_dry_run_and_story(inputs, expected):
     from core import job_runner as jr
     from scripts.qa_job import JOBS
     planned = dict(jr.plan(JOBS["agent0-reconcile"], "manual", inputs))["reconcile"]
