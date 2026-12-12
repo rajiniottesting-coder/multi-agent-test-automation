@@ -23,7 +23,8 @@ project must do, or "Nothing to change".
   code's own (`g = getattr`, `run = eval`, `def open(...)`), and a format
   string that reads attributes at run time (`'{0.__init__.__globals__}'.format(x)`,
   a field nested in a format spec, `.format` on a computed template whether
-  called or taken as a value, any `Formatter`). A class's own
+  called or taken as a value, any `Formatter`, logging configured by the
+  code with `{`-style formats). A class's own
   `open()` method and literal templates such as `'{0} of {total}'` stay
   allowed.
 

@@ -122,6 +122,13 @@ UNSAFE = {
     "getattr for format": "def f(t, x):\n    return getattr(t, 'format')(x)\n",
     "logging.Formatter": "import logging\nf = logging.Formatter('{name}', style='{')\n",
     "from string import Formatter": "from string import Formatter\n",
+    "logging.basicConfig with a { style":
+        "import logging\nt = '{a' + 'rgs}'\nlogging.basicConfig(format=t, style='{')\n",
+    "logging.StrFormatStyle": "import logging\ns = logging.StrFormatStyle('{0}')\n",
+    "a handler's formatter": "import logging\ndef f(h, x):\n    h.setFormatter(x)\n",
+    "a computed style": "def f(make, s):\n    return make(style=s)\n",
+    "logging.config": "import logging.config\n",
+    "from logging import basicConfig": "from logging import basicConfig\n",
 }
 
 
@@ -154,6 +161,8 @@ SAFE = {
     "a literal template's .format": "x = 'Item {0} of {total}: {item.name}'.format(1, total=2, item=None)\n",
     "a literal template's index": "x = '{0[key]}'.format({'key': 1})\n",
     "a literal template's spec": "x = '{0:>{1}}'.format('a', 5)\n",
+    "logging through the given logger": "import logging\nlog = logging.getLogger(__name__)\nlog.info('opened %s', 'x')\n",
+    "a literal CSS style": "def f(page):\n    page.screenshot(style='.ad { display: none }')\n",
     "a class attribute named input": "class P:\n    input = '#name'\n    def open(self):\n        return self.input\n",
     "a keyword argument named input": "def f(form_page):\n    form_page.fill_field(input='x')\n",
 }

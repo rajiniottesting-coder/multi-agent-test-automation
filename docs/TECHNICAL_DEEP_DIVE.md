@@ -1462,7 +1462,8 @@ taken as a value, or fetched by `getattr` - and every string constant whose
 replacement fields, nested format specs included, reach a dunder or a denied
 name (`_format_reach`, `string.Formatter().parse`); `DENY_DUNDERS`; `DENY_ATTRS` (Playwright's
 JavaScript, request, session and navigation methods, file reads and writes,
-frames, `attrgetter`, `vformat`, `Formatter`); `.open` on a path - a name bound from `pathlib`, or a
+frames, `attrgetter`, `vformat`, `Formatter`, logging's `basicConfig` /
+`setFormatter` / styles / `dictConfig`; a `{` or computed `style=` keyword); `.open` on a path - a name bound from `pathlib`, or a
 name, attribute (`self.x`), `with` target, loop variable or parameter a path
 was assigned or annotated to (`_pathish`, `_bind`). `allow` (config) exempts
 by name. `validate_code_safety` formats `Unsafe code error in '<path>': line N
