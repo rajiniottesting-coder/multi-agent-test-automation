@@ -759,3 +759,6 @@ def test_the_store_opens_through_the_hosts_git_sign_in_and_takes_the_allure_repo
     host.run_artifact_zip = lambda run, name: None
     assert reports_store.take_allure(store, site) == 0
     assert "no longer available" in (site / "allure" / "index.html").read_text()
+    host.run_artifact_zip = lambda run, name: b"PK\x03\x04 cut short"
+    assert reports_store.take_allure(store, site) == 0, "a corrupt artifact is not a failure"
+    assert "no longer available" in (site / "allure" / "index.html").read_text()

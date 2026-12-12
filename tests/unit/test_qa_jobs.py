@@ -340,11 +340,11 @@ def test_a_step_can_log_record_its_code_and_remove_a_file_first(ci, tmp_path, mo
 def test_a_step_that_keeps_its_output_still_stops_at_its_timeout(ci, tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     import time
-    job = _job(Step("slow", "Slow", _py("import time; print('started', flush=True); time.sleep(30)"),
+    job = _job(Step("slow", "Slow", _py("import time; print('started', flush=True); time.sleep(8)"),
                     log="slow.txt", timeout_s=1))
     began = time.monotonic()
     assert jr.run(job) == 1, "a step stopped at its timeout fails"
-    assert time.monotonic() - began < 15
+    assert time.monotonic() - began < 7, "stopped at its timeout, not when it ended"
     assert (tmp_path / "slow.txt").read_text() == "started\n"
 
 
