@@ -42,34 +42,11 @@ project must do, or "Nothing to change".
   `git_identity`, `run_artifact_zip` - `scripts/reports_store.py`).
 - The image no longer installs `unzip`: no step calls it.
 
-### Fixed
-
-- Agent 3's room for its answer is a setting, `review.max_output_tokens`
-  (default 16,384; this repository 32,768), named by the truncation message.
-  It was a fixed 8,192: on a part of about 100,000 prompt tokens a reasoning
-  model spent all of it reasoning and nothing was reviewed.
-- Generated code's safety check (S1) closes two ways round it that Agent 3
-  found: a refused builtin taken as a value or hidden behind a name of the
-  code's own (`g = getattr`, `run = eval`, `def open(...)`), and a format
-  string that reads attributes at run time (`'{0.__init__.__globals__}'.format(x)`,
-  a field nested in a format spec, `.format` on a computed template whether
-  called or taken as a value, any `Formatter`, logging configured by the
-  code with `{`-style formats). A class's own
-  `open()` method and literal templates such as `'{0} of {total}'` stay
-  allowed.
-
 ### Upgrade notes
 
 - A client repository re-syncs (`client_sync`, or `sync` in the image): every
   synced workflow now runs `qa job`. No setting changes; the Setup check also
   lists `LLM_MODEL` (optional). `QA_IMAGE` projects take the new image.
-- Agent 3's `review.max_output_tokens`: nothing to change - without the key
-  the default applies. A model whose output limit is below 16,384 tokens sets
-  it lower.
-- Generated code that names a variable after a refused builtin (`input`,
-  `open`) or formats a computed template is now refused at Agent 2's gate and
-  Agent 4's safety step; Agent 2's repair loop is told and renames it. None of
-  this repository's page objects or step definitions is affected.
 
 ## [1.0.0-rc.4] - 2026-12-12
 
@@ -77,7 +54,8 @@ The framework delivered as its container image alone: a project runs every
 agent's job in the image (image mode), starts from it (`sync --new`) and
 takes it as a file from the release, with nothing of the framework's
 repository; the image renders Agent 4's Allure report and holds the tools
-the pipeline calls.
+the pipeline calls. Agent 3's answer room is a setting, and the safety check
+of generated code closes the ways round it Agent 3 found.
 
 ### Added
 
@@ -105,6 +83,13 @@ the pipeline calls.
   jobs run as before.
 - The image is built for linux/amd64 (CI runners); an arm64 machine (an
   Apple Silicon Mac) runs it with `docker run --platform linux/amd64`.
+- Agent 3's `review.max_output_tokens`: nothing to change - without the key
+  the default applies. A model whose output limit is below 16,384 tokens
+  sets it lower.
+- Generated code that names a variable after a refused builtin (`input`,
+  `open`) or formats a computed template is now refused at Agent 2's gate and
+  Agent 4's safety step; Agent 2's repair loop is told and renames it. None of
+  this repository's page objects or step definitions is affected.
 
 ### Fixed
 
@@ -122,6 +107,19 @@ the pipeline calls.
 - The container image holds the GitHub CLI (pinned, checked against its
   SHA-256) that the synced Reports, Inventory Health and Agent 0 jobs call:
   in image mode they would have found none.
+- Agent 3's room for its answer is a setting, `review.max_output_tokens`
+  (default 16,384; this repository 32,768), named by the truncation message.
+  It was a fixed 8,192: on a part of about 100,000 prompt tokens a reasoning
+  model spent all of it reasoning and nothing was reviewed.
+- Generated code's safety check (S1) closes two ways round it that Agent 3
+  found: a refused builtin taken as a value or hidden behind a name of the
+  code's own (`g = getattr`, `run = eval`, `def open(...)`), and a format
+  string that reads attributes at run time (`'{0.__init__.__globals__}'.format(x)`,
+  a field nested in a format spec, `.format` on a computed template whether
+  called or taken as a value, any `Formatter`, logging configured by the
+  code with `{`-style formats). A class's own
+  `open()` method and literal templates such as `'{0} of {total}'` stay
+  allowed.
 
 ## [1.0.0-rc.3] - 2026-12-11
 
