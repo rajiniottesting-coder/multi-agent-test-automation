@@ -368,9 +368,10 @@ def test_the_workflow_runs_by_hand_and_passes_its_inputs_safely():
                                                    "dry_run": "true"}))
     assert planned["map"][3:] == ["--story", "A-1; rm -rf /", "--dry-run", "--limit", "3"]
     assert dict(job_runner.plan(job, "manual", {"all": "true"}))["map"][3:] == ["--all"]
-    refused = dict(job_runner.plan(job, "manual", {"force": "true"}))["map"]
-    assert refused[1] == "-c" and "Name the stories" in refused[2]
-    env = job.steps[0].env(job_runner.Ctx("manual", {}, base_env={"LLM_MODEL_LIGHT": "small"}))
+    refused = job_runner.plan(job, "manual", {"force": "true"})
+    assert [i for i, _ in refused] == ["refuse"], "nothing named: refused, the agent does not run"
+    mapper = next(s for s in job.steps if s.id == "map")
+    env = mapper.env(job_runner.Ctx("manual", {}, base_env={"LLM_MODEL_LIGHT": "small"}))
     assert env["LLM_MODEL"] == "small", "the light model"
 
 

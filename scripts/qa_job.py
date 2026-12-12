@@ -23,6 +23,7 @@ from __future__ import annotations
 import argparse
 import sys
 from pathlib import Path
+from typing import Optional
 
 ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
@@ -176,14 +177,28 @@ AGENT3 = Job("agent3", "Agent 3: review a pull request", [
 ])
 
 
+def _refuse(message: str):
+    """A `do=` step that stops the job with `message` as the CI system's
+    error annotation (printed to stdout, where every CI system reads it)."""
+    def refuse(c: Ctx) -> int:
+        from core import ci_env
+        print(ci_env.annotation("error", message), flush=True)
+        return 1
+    return refuse
+
+
 # ── Agent 2: the fix a pull request's reviewer asked for ──────────
 
-def _review_fix(c: Ctx) -> list:
+def _fix_asked(c: Ctx) -> bool:
+    asked = c.review()
+    return bool(asked["review_id"] or asked["comment_id"])
+
+
+def _review_fix(c: Ctx) -> Optional[list]:
     asked = c.review()
     dry = ["--dry-run"] if c.input("dry_run") == "true" else []
-    if not asked["review_id"] and not asked["comment_id"]:
-        return [PYTHON, "-c", "import sys; from core import ci_env; sys.exit(ci_env.annotation("
-                              "'error', 'Give a review id or a /fix comment id.'))"]
+    if not _fix_asked(c):
+        return None                     # the "refuse" step before it said why
     which = (["--review-id", asked["review_id"]] if asked["review_id"]
              else ["--comment-id", asked["comment_id"]])
     return [PYTHON, "-m", "agents.agent2_review_fix", "--pr", asked["pr"], *which, *dry]
@@ -197,7 +212,10 @@ def _review_fix_env(c: Ctx) -> dict:
 
 
 AGENT2_FIX = Job("agent2-fix", "Agent 2: the fix a pull request's reviewer asked for", [
+    Step("refuse", "Refuse a run that names no review", None,
+         when=lambda c: not _fix_asked(c), do=_refuse("Give a review id or a /fix comment id.")),
     Step("fix", "Run Agent 2 (review fix)", _review_fix, creds=("llm", "agent"),
+         when=lambda c: SUCCESS(c) and _fix_asked(c),
          env=_review_fix_env),
 ])
 
@@ -232,7 +250,11 @@ STORY_DONE = Job("story-done", "Story Done: move a merged pull request's story t
 
 # ── Agent 1: the coverage map for existing test cases ─────────────
 
-def _coverage(c: Ctx) -> list:
+def _coverage_asked(c: Ctx) -> bool:
+    return bool(c.input("stories")) or c.input("all") == "true"
+
+
+def _coverage(c: Ctx) -> Optional[list]:
     args = []
     if c.input("stories"):
         args += ["--story", c.input("stories")]
@@ -241,14 +263,16 @@ def _coverage(c: Ctx) -> list:
             args.append("--" + flag.replace("_", "-"))
     if c.input("limit"):
         args += ["--limit", c.input("limit")]
-    if not c.input("stories") and c.input("all") != "true":
-        return [PYTHON, "-c", "import sys; from core import ci_env; sys.exit(ci_env.annotation("
-                              "'error', \"Name the stories, or tick 'all'.\"))"]
+    if not _coverage_asked(c):
+        return None                     # the "refuse" step before it said why
     return [PYTHON, "-m", "agents.agent1_coverage", *args]
 
 
 COVERAGE = Job("agent1-coverage", "Agent 1: the coverage map for existing test cases", [
-    Step("map", "Map the stories", _coverage, creds=("llm",), env=LIGHT),
+    Step("refuse", "Refuse a run that names no story", None, when=lambda c: not _coverage_asked(c),
+         do=_refuse("Name the stories, or tick 'all'.")),
+    Step("map", "Map the stories", _coverage, creds=("llm",), env=LIGHT,
+         when=lambda c: SUCCESS(c) and _coverage_asked(c)),
 ])
 
 

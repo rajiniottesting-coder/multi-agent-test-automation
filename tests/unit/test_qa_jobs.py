@@ -288,7 +288,7 @@ def test_agent3_and_the_review_fix_run_what_their_workflows_ran():
         ("agent3", [PYTHON, "-m", "agents.agent3_reviewer"])]
     env = review.env(jr.Ctx("manual", {"pr_number": "9"}, base_env={}))
     assert env == {"LLM_MODEL": "claude-opus-4-6", "LLM_MODEL_FALLBACK": "", "PR_NUMBER": "9"}
-    (fix,) = JOBS["agent2-fix"].steps
+    fix = next(s for s in JOBS["agent2-fix"].steps if s.id == "fix")
     assert fix.creds == ("llm", "agent")
     both = jr.plan(JOBS["agent2-fix"], "manual", {"pr_number": "3", "review_id": "1",
                                                   "comment_id": "2", "dry_run": "true"})
@@ -346,6 +346,16 @@ def test_a_step_that_keeps_its_output_still_stops_at_its_timeout(ci, tmp_path, m
     assert jr.run(job) == 1, "a step stopped at its timeout fails"
     assert time.monotonic() - began < 15
     assert (tmp_path / "slow.txt").read_text() == "started\n"
+
+
+def test_a_run_missing_what_it_needs_is_refused_with_an_annotation(ci, capsys, monkeypatch):
+    from scripts.qa_job import JOBS
+    monkeypatch.setattr("core.ci_env.review_request", lambda: {"pr": "", "review_id": "",
+                                                               "comment_id": "", "text": ""})
+    for name, why in (("agent2-fix", "Give a review id"), ("agent1-coverage", "Name the stories")):
+        assert jr.run(JOBS[name]) == 1
+        out = capsys.readouterr().out
+        assert why in out, "the refusal is on stdout, where the CI system reads annotations"
 
 
 def _pipeline_files():
