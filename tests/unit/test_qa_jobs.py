@@ -9,6 +9,7 @@ reaches only the steps whose role names it. Generic: invented jobs, no tool.
 """
 from __future__ import annotations
 
+import json
 import os
 import re
 import subprocess
@@ -386,8 +387,9 @@ def test_a_step_running_the_pull_requests_code_never_starts_beside_a_foreign_cre
     """A same-user process can read its parent's environment: the runner
     refuses such a step while its own process holds a credential of a role
     the step does not name - and runs it when it does not."""
+    monkeypatch.setattr(jr, "_tracker_vars", lambda: {"TRK_URL", "TRK_TOKEN"})
     for name in list(os.environ):                 # only what this test sets
-        if jr.credential_roles(name, jr._host_vars()[0]):
+        if jr.credential_roles(name, jr._host_vars()[0]) or name.startswith("TRK_"):
             monkeypatch.delenv(name)
     mark = tmp_path / "ran.txt"
     job = _job(Step("tests", "Tests", _py(f"open({str(mark)!r}, 'w').write('x')"),
@@ -398,6 +400,9 @@ def test_a_step_running_the_pull_requests_code_never_starts_beside_a_foreign_cre
     assert jr.run(job) == 1 and not mark.exists(), "refused: the run's token is in reach"
     monkeypatch.delenv("QA_RUN_TOKEN")
     assert jr.run(job) == 0 and mark.exists(), "its own role's login is fine"
+    mark.unlink()
+    monkeypatch.setenv("TRK_TOKEN", "k")                          # pragma: allowlist secret
+    assert jr.run(job) == 1 and not mark.exists(), "nor beside the tracker's settings"
 
 
 def test_a_step_stopped_at_its_timeout_takes_what_it_started_with_it(ci, tmp_path):
@@ -454,6 +459,36 @@ def test_a_phase_with_always_steps_is_not_skipped_by_its_pipeline_step():
                 if always and "always()" not in cond and "!cancelled()" not in cond:
                     late.append(f"{path.name} {name}: {m.group(0)} {always}")
     assert not late, late
+
+
+def test_a_rerun_attempt_never_reads_the_state_of_the_one_before(ci, monkeypatch, tmp_path):
+    """A re-run keeps the run id on a reused runner: when its first phase
+    dies before writing, the next must not read the last attempt's state."""
+    mark = tmp_path / "b.txt"
+    job = _job(Step("a", "A", _py("pass"), phase="one"),
+               Step("b", "B", _py(f"open({str(mark)!r}, 'w').write('x')"), phase="two"))
+    monkeypatch.setattr("core.ci_env.run_id", lambda: "77")
+    monkeypatch.setattr("core.ci_env.run_attempt", lambda: "1")
+    jr._state_path(job).write_text('{"failed": true}')      # attempt 1 failed
+    monkeypatch.setattr("core.ci_env.run_attempt", lambda: "2")
+    assert jr.run(job, "two") == 0 and mark.exists(), "attempt 2 does not inherit the failure"
+    jr._state_path(job).write_text('{"failed": true}')      # left by this attempt's crash
+    assert jr.run(job, "one") == 0 and json.loads(jr._state_path(job).read_text())["failed"] is False
+
+
+def test_the_trackers_settings_reach_a_job_only_after_the_pull_requests_code():
+    import yaml
+    from scripts.qa_job import JOBS
+    for path in sorted((ROOT / ".github" / "workflows").glob("*.yml")):
+        for name, job in (yaml.safe_load(path.read_text(encoding="utf-8")).get("jobs") or {}).items():
+            steps = job.get("steps") or []
+            tracker_at = next((i for i, s in enumerate(steps)
+                               if str(s.get("uses", "")).endswith("/actions/tracker-settings")), None)
+            for i, step in enumerate(steps):
+                m = re.search(r"qa job ([a-z0-9-]+)(?: --phase ([a-z0-9-]+))?", step.get("run") or "")
+                if m and tracker_at is not None and any(
+                        s.untrusted and m.group(2) in (None, s.phase) for s in JOBS[m.group(1)].steps):
+                    assert i < tracker_at, f"{path.name} {name}: {step.get('name')}"
 
 
 def _pipeline_files():

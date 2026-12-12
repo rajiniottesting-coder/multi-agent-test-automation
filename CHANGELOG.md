@@ -29,7 +29,8 @@ project must do, or "Nothing to change".
   hold none, and a step cannot hand on a credential of a role it does not
   hold: the value is dropped and its name logged. A step that runs the pull
   request's own code (the unit gate, the browser run) is refused while the
-  job's process holds a credential its role does not name - a process can
+  job's process holds a credential its role does not name, or the tracker's
+  settings - a process can
   read its parent's environment - so Agent 4's unit gate runs in a step of
   its own before the logins, with no token, and the browser run's step holds
   the logins only.
