@@ -231,7 +231,7 @@ File sizes change with almost every pull request, so they are not listed here; `
               ↓
 [GitHub PR opened/synchronize event — same trigger]
               ↓
-[Agent 4 — Runner (pure CI, no Python agent file)]
+[Agent 4 — Runner (`qa job agent4-test`: no model calls)]
   - sets up Python 3.13 + Playwright + Chromium
   - runs `pytest tests/unit/ -n auto` on every CPU (→ reports/junit-unit.xml)
   - a PR changing only prompts/, docs/ or Markdown stops here: no browser, no Agent 5
@@ -264,7 +264,7 @@ File sizes change with almost every pull request, so they are not listed here; `
 ## 4. Agent 1 — Test Designer (deep)
 
 **File:** `agents/agent1_analyst.py`; impact-aware mode in `agents/agent1_impact.py` (§19)
-**Workflow:** `.github/workflows/agent1_analyst.yml`
+**Workflow:** `.github/workflows/agent1_analyst.yml` - its steps are `qa job agent1` (`scripts/qa_job.py`)
 **Trigger:** Cron every 30 min, weekdays 10:00–19:00 IST (04:30–13:30 UTC), or manual `workflow_dispatch`
 
 ### Key functions
@@ -317,7 +317,7 @@ Then loops over results, calling `run(story_id)` for each. Capped at `max_storie
 ## 5. Agent 2 — Coder (deep, longest section)
 
 **File:** `agents/agent2_coder.py` (the run: plan, generate, repair loop, gate, publish) and its parts in `agents/agent2/` - `features.py` (feature files, scenario markers, the marker index, splice and step-definition text), `feedback.py` (the repair loop's error classification, routing and convergence, the gate's exceptions), `context.py` (what the prompts are built from), `scan.py` (scan, publish and blocked-story helpers). `agent2_coder` re-exports every name, so `agents.agent2_coder.<name>` works as before (P1-10: moved with no change; a name a test patches stays where its callers read it). Change-story splice in `agents/agent2_impact.py` (§19)
-**Workflow:** `.github/workflows/agent2_coder.yml`
+**Workflow:** `.github/workflows/agent2_coder.yml` - its steps are `qa job agent2` (phases `code`, `explore`; `scripts/qa_job.py`)
 **Trigger:** Cron (same schedule as Agent 1) or `workflow_dispatch`
 
 This is where the framework's complexity lives. Three entry points based on Jira labels:
@@ -675,7 +675,7 @@ skipped runs would cancel a person's `/fix` waiting in the group. ADR-017.
 ## 6. Agent 3 — Reviewer (deep)
 
 **File:** `agents/agent3_reviewer.py`
-**Workflow:** `.github/workflows/agent3-reviewer.yml`
+**Workflow:** `.github/workflows/agent3-reviewer.yml` - its steps are `qa job agent3` (`scripts/qa_job.py`)
 **Trigger:** GitHub `pull_request` event (opened, synchronize, reopened) — NOT Jira-driven. The workflow checks out the BASE branch, so the reviewer code, prompt and references are always those on `main`.
 
 ### Key functions
@@ -729,39 +729,34 @@ Looks for the PR number in this priority order:
 
 ---
 
-## 7. Agent 4 — Runner (CI workflow only)
+## 7. Agent 4 — Runner
 
-**File:** None — pure CI workflow
-**Workflow:** `.github/workflows/agent4_runner.yml`
+**Steps:** `qa job agent4-test` in `scripts/qa_job.py` (`AGENT4_TEST`), run by `core/job_runner.py`; each step's command is `scripts/agent4_steps.py` or a script it names
+**Pipeline file:** `.github/workflows/agent4_runner.yml` - GitHub's own parts only: the triggers, checkout, Python set-up and dependencies, the browser cache, the logins, the artifact upload
 **Trigger:** GitHub `pull_request` event (same as Agent 3); a push to `main` touching framework paths; manual dispatch; nightly on `main` (`40 21 * * *`, 03:10 IST - F-21)
 
-No Python agent file. The "intelligence" is the test code Agent 2 wrote; Agent 4 is the proof step.
+No model calls and no agent module: the "intelligence" is the test code Agent 2 wrote; Agent 4 is the proof step. Its steps, their order and their conditions are the framework's, the same on every CI system; the workflow starts the job's phases one after another with GitHub's own steps between them (`--phase <name>`; the runner keeps each phase's outcomes and outputs for the next, `QA_JOB_STATUS` carries an earlier failure, a step "allowed to fail" never fails the job).
 
-### Workflow steps
+### Phases and steps
 
-1. **Checkout** via `actions/checkout@v4` with `ref: ${{ github.sha }}` - on a pull request the merge commit of `refs/pull/<n>/merge` the event was raised for, the merge result GitHub also takes the workflow file from (the `report` job checks out the same); the branch alone ran main's workflow with the branch's older scripts. By SHA, not `github.ref`: merging deletes the merge ref, and a report job still running then failed to check out (#255)
-2. **Setup Python 3.13** via `actions/setup-python@v5`
-3. **Install deps**: `pip install --require-hashes -r requirements.lock`, then `bash scripts/install_browser.sh chromium`: the browser and its OS packages, each try cut off after 180 s (`INSTALL_TIMEOUT`); after two failed tries (package mirrors unreachable) the browser alone, and the step passes only if it starts. Used by Agent 4, Agent 0's drift job and Inventory Health
-3b. **Wait for earlier browser runs** (pull request, the nightly run, a full run started by hand): `scripts/e2e_turn.py` lists unfinished `pull_request`, `schedule` and `workflow_dispatch` runs (`TURN_EVENTS`) of OTHER branches with a lower run id; the step polls every 30 s, up to `MAX_WAIT_SECONDS` (900), then proceeds; it never waits if the runs cannot be read. A shared concurrency group is not used because GitHub cancels a pending run when a newer one queues, and the sweeper reads a cancelled run as a stalled PR. A full run - nightly or started by hand - has its own concurrency group (`full-<ref>`) so a push to `main` cannot cancel it (only push runs cancel in progress). The job's timeout is 40 minutes: the wait, the run, and the retry.
-4. **Run tests** — two steps:
-   ```bash
-   pytest tests/unit/ -n auto --durations=15 \
-     --junit-xml=reports/junit-unit.xml -v                         # framework gate, no browser, one worker per CPU
-   pytest tests/step_defs/ -v \
-     --html=reports/pytest-report.html --self-contained-html \
-     --junit-xml=reports/junit.xml                                 # app E2E (Playwright BDD)
-   ```
-   The E2E step runs `if: always()`, so a failed unit gate still yields E2E signal on a PR. On a framework-only `push` to `main`, the unit step is the whole job. On a pull request, the `pr_changes` step skips the browser (and the report job) when every changed file is one no test reads — `prompts/`, `docs/`, Markdown (`core/test_runtime.py`, fail-open); Agent 3 then takes no runner result as evidence. Only `reports/junit.xml` (the app tests) reaches Agent 5. The E2E command adds `--reruns 2 --reruns-delay 20 --only-rerun "HTTP (5[0-9][0-9]|429)\b"`: only a failure whose exception message names a temporary HTTP error is re-run. `BasePage.navigate()`'s message names the status itself; for any other failure, `pytest_runtest_call` in `tests/conftest.py` restates the exception as `ApplicationUnavailableError` naming every 5xx/429 the test's own action requests met and never recovered from (`unrecovered_server_errors()`, `with_server_errors()` in `pages/base_page.py`) - an add-to-cart call or a link followed into a 503. The diagnosis in `core/failure_diagnosis.py` is written to the report sections, which the re-run rule never reads. `BasePage.navigate()` retries a 5xx/429 page load itself first (`_navigation_retry_delays_ms()`, `_temporary_status()`).
-   The E2E step (`id: e2e`) never fails the job itself: it records pytest's exit code as an output (`set +e`), so the retry can run.
-4b. **Keep only the final attempt** (`if: always()`): `python -m scripts.collapse_junit_reruns reports/junit.xml` keeps the last `<testcase>` per (classname, name), records earlier attempts as a `reruns` property and recomputes the suite counts; it also lists tests that already carry a `reruns` property - pytest-rerunfailures 16 writes only the final attempt, so `core/rerun_record.py` (registered by `tests/conftest.py`) counts the attempts reported as `rerun` and puts the property on the final testcase at the source. Some plugin versions write every attempt as its own testcase, and a re-run attempt has no `<failure>`, so it would be counted as a pass
-4b'. **Check the application is up** (`id: probe`, only when pytest exited 1, `continue-on-error`): `python -m scripts.app_probe --report reports/app_probe.json` (core/app_probe.py) opens the pages in `app_under_test.health_check` through `BasePage.navigate` and waits for their elements to be visible; not up, it checks again every `app_health.interval_seconds` for up to `app_health.wait_minutes`. It writes `available=true|false|unknown` to `$GITHUB_OUTPUT` and the finding (with the URL, title and start of the text the browser was shown) to the report.
-4c. **Retry failed tests once** (F-19; only when pytest exited 1, the check did not find the application down (`steps.probe.outputs.available != 'false'`), and at most `MAX_RETRIED_TESTS` = 100 failed, counted by `finalise_junit --count-failed`): `pytest tests/step_defs/ --last-failed --last-failed-no-failures none --junit-xml=reports/junit-retry.xml`, with the same application credentials.
-4d. **Mark what the run learned** (`python -m scripts.finalise_junit reports/junit.xml --retry reports/junit-retry.xml --app-probe reports/app_probe.json`): when the check found the application not up, `mark_app_down()` marks every failure `outage` with the finding as `outage_reason`; `merge_retry()` replaces each failed test case with its retry - a pass becomes `flaky` (or `outage_recovered` when the first failure was the application's outage), a second failure `retried` with the newest evidence; `first_failure` keeps the first failure's line and the first run's own properties are kept - then `mark_outages()` writes `outage` on every failure `core.failure_diagnosis.is_outage()` reads as the application being unavailable (F-7; failure text only, never the captured log). `core/junit_marks.py` is the one reader every consumer uses.
-5. **Upload artifacts** via `actions/upload-artifact@v4`: pytest-html, junit XML, Allure results
-6. **`python -m scripts.run_summary`** parses `junit.xml` and writes a markdown table to the job summary (`core.ci_env.add_summary`; GitHub: `$GITHUB_STEP_SUMMARY`) — appears on the PR check page. Outages are counted in their own row and listed under *Application unavailable (not test failures)*; flaky tests under *Passed only on the retry*.
-6b. **Decide the E2E result** (last step): `finalise_junit --verdict --exit-code <e2e exit code>` exits 1 when anything still fails after the retry (outages included), when pytest ended with 2-5, or when there is no readable report or no test.
-7. **Job 2: Agent 5** — the `report` job in the same workflow, with `needs: test`
-8. **Job 3: triage** (F-22) — after a run on `main` only (schedule, a manual run on `main`, a push that ran the E2E: `needs.test.outputs.push_e2e != 'false'`), one at a time (`defect-triage`): downloads the artifact (a missing one is reported, not a crash) and runs `python -m scripts.triage_failures`: `core/defects.py` raises or updates one open defect per test (matched by test and cause, else by test - the causes seen are listed), flags a defect whose test passes again, opens health alerts for an outage, a flood (`max_new_per_run`) or a missing report, and records flakes.
+1. **Checkout** (GitHub's) with `ref: ${{ github.sha }}` - on a pull request the merge commit of `refs/pull/<n>/merge` the event was raised for, the merge result GitHub also takes the workflow file from (the `report` job checks out the same); the branch alone ran main's workflow with the branch's older scripts. By SHA, not `github.ref`: merging deletes the merge ref, and a report job still running then failed to check out (#255)
+2. **`detect`** (before the dependencies, with the system's `python3`): *Detect runtime-affecting changes* on a push (`changes.inventory`), *Detect whether this pull request can change a test result* on a pull request (`pr_changes.e2e`). Both are allowed to fail and only an explicit `false` skips the browser (fail-open).
+3. Python 3.13 and `pip install --require-hashes -r requirements.lock` (GitHub's; skipped in image mode)
+4. **`prepare`**: the client project's file check, *Read how the tests run* (`core/test_run.py`: workers, browsers, test data, the `QA_ENV` profile - an unknown profile stops the run), *Refuse unsafe test code before the browser run* (S1, pull requests) and *Choose the tests for this pull request* (X1). The phase exports `browser_due`, `e2e`, `push_e2e`, `upload` for the workflow's own steps.
+5. **`selftest`** - the pull request's own code, before the job holds any login, in a step handed no token: *Install Playwright browsers* (`bash scripts/install_browser.sh <browsers>`: the browser and its OS packages, each try cut off after 180 s (`INSTALL_TIMEOUT`); after two failed tries the browser alone, and the step passes only if it starts), then the framework's unit gate on its own repository: `pytest tests/unit/ -n auto -o faulthandler_timeout=240 --durations=15 --junit-xml=reports/junit-unit.xml -v` (one worker per CPU, stopped with every worker at 15 minutes). The runner refuses a step that runs the pull request's code while its process holds a credential the step's roles do not name, the tracker's settings, or any variable named like a credential (`Step.untrusted`, `untrusted_exposure()`; KNOWN_LIMITATIONS L74), and such a step hands nothing on to later steps. The phase exports `logins` (code checked and browser installed).
+6. **The logins** (GitHub's `app-secrets` action, only when `logins` is `true`), then **`wait`** with the run's token: *Wait for earlier pull requests' browser runs* (pull request, the nightly run, a full run started by hand): `scripts/e2e_turn.py` lists unfinished `pull_request`, `schedule` and `workflow_dispatch` runs (`TURN_EVENTS`) of OTHER branches with a lower run id; it polls every 30 s, up to `MAX_WAIT_SECONDS` (900), then proceeds; it never waits if the runs cannot be read. A shared concurrency group is not used because GitHub cancels a pending run when a newer one queues, and the sweeper reads a cancelled run as a stalled PR. A full run - nightly or started by hand - has its own concurrency group (`full-<ref>`) so a push to `main` cannot cancel it. The job's timeout is 40 minutes.
+7. **`run`** - the logins only, no token:
+   - *Run app tests (generated E2E)*: `pytest tests/step_defs/ -v --html=reports/pytest-report.html --self-contained-html --junit-xml=reports/junit.xml` plus `--reruns 2 --reruns-delay 20 --only-rerun "HTTP (5[0-9][0-9]|429)\b"`: only a failure whose exception message names a temporary HTTP error is re-run. `BasePage.navigate()`'s message names the status itself; for any other failure, `pytest_runtest_call` in `tests/conftest.py` restates the exception as `ApplicationUnavailableError` naming every 5xx/429 the test's own action requests met and never recovered from (`unrecovered_server_errors()`, `with_server_errors()` in `pages/base_page.py`). The diagnosis in `core/failure_diagnosis.py` is written to the report sections, which the re-run rule never reads. `BasePage.navigate()` retries a 5xx/429 page load itself first. The step records pytest's exit code as its output `exit_code` and never fails the job itself, so the retry can run. It runs even after a failed unit gate, so a pull request still gets its E2E signal; on a framework-only push to `main` the job stops before it. On a pull request whose every changed file is one no test reads - `prompts/`, `docs/`, Markdown (`core/test_runtime.py`, fail-open) - the browser and the report job are skipped and Agent 3 takes no runner result as evidence.
+   - *Keep only the final attempt of re-run tests in the report*: `scripts.collapse_junit_reruns` keeps the last `<testcase>` per (classname, name), records earlier attempts as a `reruns` property and recomputes the suite counts; pytest-rerunfailures 16 writes only the final attempt, so `core/rerun_record.py` (registered by `tests/conftest.py`) puts the property on it at the source.
+   - *Check the application is up* (only when pytest exited 1, allowed to fail): `scripts.app_probe --report reports/app_probe.json` opens the pages in `app_under_test.health_check` and waits for their elements; not up, it checks again every `app_health.interval_seconds` for up to `app_health.wait_minutes`, and gives the output `available=true|false|unknown` with the finding (URL, title, start of the text shown).
+   - *Retry failed tests once* (F-19; only when pytest exited 1, the check did not find the application down, and at most `MAX_RETRIED_TESTS` = 100 failed): `pytest tests/step_defs/ --last-failed --last-failed-no-failures none --junit-xml=reports/junit-retry.xml`, with the same logins.
+   - *Mark what the run learned about each test*: `scripts.finalise_junit reports/junit.xml --retry reports/junit-retry.xml --app-probe reports/app_probe.json` - when the check found the application not up, `mark_app_down()` marks every failure `outage`; `merge_retry()` replaces each failed test case with its retry - a pass becomes `flaky` (or `outage_recovered`), a second failure `retried` with the newest evidence, `first_failure` keeping the first line - then `mark_outages()` writes `outage` on every failure `core.failure_diagnosis.is_outage()` reads as the application being unavailable (F-7). `core/junit_marks.py` is the one reader every consumer uses.
+8. The Allure history cache (GitHub's), then **`report`**: on `main`, the history from the results store when the cache has none, and the Allure report (`qa agent4-step allure`, always).
+9. **Upload artifacts** (GitHub's): `reports/` - the HTML report, the junit XML files, the one-file Allure report, `reports/selection.json`, the failure evidence - without the Allure working folders (`allure-report/`, `allure-results/`).
+10. **`summary`** (always): `scripts.run_summary` writes the results table to the job summary through `core.ci_env.add_summary` - outages in their own row and under *Application unavailable (not test failures)*, flaky tests under *Passed only on the retry*.
+11. The tracker's settings (GitHub's `tracker-settings` action - after every step that runs the pull request's code), then **`verdict`**: *Decide the E2E result* - `finalise_junit --verdict --exit-code <e2e exit code>` exits 1 when anything still fails after the retry (outages included), when pytest ended with 2-5, or when there is no readable report or no test.
+12. **Job 2: Agent 5** - the `report` job (`qa job agent5`), with `needs: test`.
+13. **Job 3: triage** (F-22, `qa job agent4-triage`, phases `plan` and `triage`) - after a run on `main` only (schedule, a manual run on `main`, a push that ran the E2E: the test job's output `push_e2e` not `false`), one at a time (`defect-triage`): downloads the artifact (a missing one is reported, not a crash), heals changed selectors when the plan finds some, and runs `scripts.triage_failures`: `core/defects.py` raises or updates one open defect per test (matched by test and cause, else by test), flags a defect whose test passes again, opens health alerts for an outage, a flood (`max_new_per_run`) or a missing report, and records flakes.
 
 ### Why combined Agent 4 + Agent 5 in one workflow
 
@@ -772,7 +767,7 @@ Performance: Agent 5 needs Agent 4's JUnit XML. Combining them avoids artifact u
 ## 8. Agent 5 — Reporter (deep)
 
 **File:** `agents/agent5_reporter.py`
-**Workflow:** Same as Agent 4 (second job)
+**Workflow:** Same as Agent 4 (second job, `qa job agent5`)
 **Trigger:** `needs: test` in `agent4_runner.yml` (job `report`), on a pull request whose browser tests ran
 
 ### Key functions
@@ -1361,7 +1356,8 @@ The two selections exclude each other:
 # .github/workflows/agent0_impact.yml
 schedule:
   - cron: "15 5 * * 1-5"        # scan + reconcile, 10:45 IST, weekdays (reconcile's only run)
-  - cron: "45 1 * * *"          # nightly drift, 07:15 IST
+# the nightly drift has no schedule of its own: Inventory Health hands its
+# report over (`qa job inventory-health --phase handoff` -> mode = drift)
 
 # .github/workflows/inventory_health.yml
   - cron: '30 2 * * *'          # 08:00 IST
@@ -1376,7 +1372,7 @@ schedule:
   - cron: "20 3,7,11 * * *"     # 08:50, 12:50, 16:50 IST
 ```
 
-**GitHub starts only some of these** on a quiet repository (3 Nov 2026: about 4 of Agent 1's 19 daily runs over two weeks, some hours late). The hand-off (`core/handoff.py`) does not depend on them: `scripts/start_agent.py --agent <key> [--previous-chain N]` runs after Agent 0's story analysis (`--agent agent1_analyst`, `if: always()`) and as the last step of Agents 1 and 2 (themselves, `if: success()`). `handoff.start()` asks `tracker.find_stories_to_process(sel, max_results=1)` for every non-empty `*selection` block of `agents.<key>` (`selection` first); with a story waiting and `chain` (the previous run's input + 1) not past `handoff.max_chain`, it calls the repo host's optional `dispatch_workflow(handoff.workflows[key], "main", {"chain": n})` - scan mode, the built-in token with `actions: write`. Every outcome is a dict, never an exception; the script exits 0 and writes `started=` to `$GITHUB_OUTPUT`. Both workflows also accept `repository_dispatch` with their agent key as the event type (a tracker rule on approval); concurrency (`cancel-in-progress: false`) keeps one run going and one waiting, and a waiting scan covers every story, so starts that collapse lose nothing.
+**GitHub starts only some of these** on a quiet repository (3 Nov 2026: about 4 of Agent 1's 19 daily runs over two weeks, some hours late). The hand-off (`core/handoff.py`) does not depend on them: `scripts/start_agent.py --agent <key> [--previous-chain N]` runs after Agent 0's story analysis (`--agent agent1_analyst`, step `handoff` of `qa job agent0-scan`) and as the last step of Agents 1 and 2 (themselves, step `restart` of `qa job agent1` / `agent2`; both run also after a failed step, and a restart only after progress - `--record-waiting`, step `record_waiting`). `handoff.start()` asks `tracker.find_stories_to_process(sel, max_results=1)` for every non-empty `*selection` block of `agents.<key>` (`selection` first); with a story waiting and `chain` (the previous run's input + 1) not past `handoff.max_chain`, it calls the repo host's optional `dispatch_workflow(handoff.workflows[key], "main", {"chain": n})` - scan mode, the built-in token with `actions: write`. Every outcome is a dict, never an exception; the script exits 0 and gives the step output `started=` (`core.ci_env.set_outputs`). Both workflows also accept `repository_dispatch` with their agent key as the event type (a tracker rule on approval); concurrency (`cancel-in-progress: false`) keeps one run going and one waiting, and a waiting scan covers every story, so starts that collapse lose nothing.
 
 The health check reads every workflow with a schedule from the files
 (`core.health_checks.scheduled_workflows`), so a new one is watched without a
@@ -1472,9 +1468,11 @@ raises `GateFailure` before the import check; `validate_paths_against_policy`
 raises on `code_path_problem` (Python outside `code_dirs`, any `conftest.py` /
 `__init__.py`). `scripts/check_code_safety.py`: `to_check` (Python under
 `code_dirs`, minus `reserved_paths` and `conftest.py`), `check`, exit 1 with
-`::error file=,line=::`. Agent 4's step `id: safety` lists the PR's files
-(`gh api .../pulls/N/files`, not removed) into `--stdin`, else `--all`; the E2E
-and retry steps carry `steps.safety.outcome != 'failure'`. Run-time:
+an error annotation per line (`core.ci_env`). Agent 4's step `safety` (`qa job
+agent4-test`, phase `prepare`) lists the PR's files through the repository host
+(not removed) into `--stdin`, else `--all`; the E2E and retry steps run only
+when it succeeded on a pull request (`_safe()`), and the logins reach the job
+only then (`logins`). Run-time:
 `BasePage._refuse_other_hosts` (in `navigate`, hosts from `_navigation_hosts`:
 `BASE_URL` or `app_under_test.base_url` plus `browser.navigation_hosts`;
 `_same_site`; the current page's host allowed; no base URL = no restriction)
@@ -1636,7 +1634,7 @@ as a lower bound (token counts stay exact).
 ## 18. Agent 0 — Impact Analyst (deep)
 
 **Files:** `agents/agent0_impact.py` and `core/impact_*.py`, `core/context_update.py`, `core/json_block.py`
-**Workflow:** `.github/workflows/agent0_impact.yml` — four jobs: scan, reconcile, code change (PR), nightly drift. A `gate` job reads `agents.agent0_impact.enabled`; reconcile is not gated (it only acts on `impact-applied` stories).
+**Workflow:** `.github/workflows/agent0_impact.yml` — four jobs: scan, reconcile, code change (PR), nightly drift (`qa job agent0-scan`, `agent0-reconcile`, `agent0-code-change`, `agent0-drift`). A `gate` job (`qa job agent0-gate`) reads `agents.agent0_impact.enabled`; reconcile is not gated (it only acts on `impact-applied` stories).
 **CLI:** `python -m agents.agent0_impact --scan | --story KEY | --code-change --base DIR --head DIR --pr N | --drift-report FILE [--dry-run]`; reconcile: `python -m scripts.impact_reconcile [--story KEY] [--dry-run]`. `--dry-run` reaches every path: the analysis prints its report, and the hand-over and reconcile run their real code against `core/dry_run.py` adapters (reads pass through; every other operation is recorded, printed and not sent; an operation no one has classified is treated as a write). The workflow passes `dry_run` and `story_key` to every job a manual run starts and refuses a `story_key` with `mode` = `drift`.
 
 ### 18.1 Settings (`core/impact_settings.py`)
@@ -1788,7 +1786,7 @@ checkouts (no model) and posts the affected tests on the PR. `--drift-report`
 maintenance story (label `inventory-drift`).
 
 **Inventory update** (`core/inventory_update.py`, `scripts/propose_inventory_update.py`;
-the drift job's next step, `if: always()`). `check_inventory_staleness --compare`
+step `propose` of `qa job agent0-drift`, after the analysis whatever its outcome). `check_inventory_staleness --compare`
 now also writes `new_element_declarations` per page: the generator's
 `multi_match`, `conditional` and `unstable` names for the uncovered elements
 (`introspect.uncovered_entry()`; `unstable` = `_unstable_selectors` plus every
