@@ -1294,13 +1294,15 @@ def run(pr_number: int, dry_run: bool = False) -> dict:
         logger.warning("%d changed file(s) not reviewed - over %d parts: %s", len(left_out),
                        max_parts, ", ".join(f.get("filename") or "?" for f in left_out))
 
-    # max_output_tokens=8192 (not the default 4096): ReviewReport has 7
-    # required scalar fields plus an `issues` list where each issue carries
-    # 5 required fields (severity, file_path, line_number, issue_type,
-    # description, suggested_fix). With 5+ issues the JSON exceeds 4K and
-    # truncates mid-object — Pydantic then rejects it with "Field required"
-    # validation errors. 8K leaves comfortable headroom.
-    llm = LLMClient(temperature=0.1, max_output_tokens=8192)
+    # The answer's room is a setting (review.max_output_tokens): ReviewReport
+    # is 7 fields plus an issue list of 6 fields each, and a reasoning model's
+    # reasoning shares the same cap - a fixed 8,192 left a ~100,000-token part
+    # no room for the answer (12 Dec 2026, PR #721). The truncation message
+    # names the key.
+    from core.ops_settings import DEFAULTS
+    out_cap = int(rs.get("max_output_tokens") or DEFAULTS["review"]["max_output_tokens"])
+    llm = LLMClient(temperature=0.1, max_output_tokens=out_cap,
+                    cap_setting="review.max_output_tokens")
     # F-24: a story's PR is reviewed within the story's budget (and every
     # review within the day's). Over a limit the call is not made and the
     # stop is reported on the PR by main().

@@ -235,10 +235,13 @@ flaky_tests:
 # Agent 3's review (X7): the whole review prompt (instructions, references,
 # inventory and the changed files) stays under max_prompt_tokens; a larger
 # change is reviewed in parts - one model call each - at most max_parts; files
-# beyond them are named on the review as not reviewed.
+# beyond them are named on the review as not reviewed. max_output_tokens: room
+# for one part's answer, the model's reasoning included; a model with a lower
+# output limit needs a lower value.
 review:
   max_prompt_tokens: 100000
   max_parts: 3
+  max_output_tokens: 16384
 
 reporting:
   enabled: true
