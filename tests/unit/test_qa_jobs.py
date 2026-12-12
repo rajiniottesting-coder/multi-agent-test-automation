@@ -526,6 +526,31 @@ def test_a_step_that_cannot_be_prepared_fails_alone(ci, tmp_path):
     assert "seen=failure" in ci.read_text(), "and the exports are still set"
 
 
+def test_a_value_the_pipeline_reads_that_cannot_be_told_fails_the_job(ci, capsys):
+    def broken(c):
+        raise ValueError("unreadable setting")
+    job = _job(Step("read", "Read", None, do=lambda c: 0), exports={"enabled": broken})
+    assert jr.run(job) == 1, "never a silent default: the gate would skip Agent 0 unseen"
+    assert "the value 'enabled' could not be read" in capsys.readouterr().out
+
+
+def test_the_framework_names_what_a_pipeline_drops_before_the_pull_requests_code(
+        monkeypatch, capsys):
+    from scripts import qa_job
+    for name in list(os.environ):
+        if jr.credential_roles(name, jr._host_vars()[0]):
+            monkeypatch.delenv(name)
+    monkeypatch.setattr(jr, "_tracker_vars", lambda: {"TRK_TOKEN"})
+    for k, v in {"QA_RUN_TOKEN": "t", "QA_RUN_REPO": "r", "OPENAI_API_KEY": "k",
+                 "TRK_TOKEN": "j", "APP_PASSWORD": "p"}.items():          # pragma: allowlist secret
+        monkeypatch.setenv(k, v)
+    assert qa_job.main(["agent4-test", "--phase", "run", "--names-to-drop"]) == 0
+    assert capsys.readouterr().out.split() == ["OPENAI_API_KEY", "QA_RUN_REPO", "QA_RUN_TOKEN",
+                                               "TRK_TOKEN"], "the logins stay: the browser run holds them"
+    assert qa_job.main(["agent4-test", "--phase", "wait", "--names-to-drop"]) == 0
+    assert capsys.readouterr().out.split() == [], "no pull request code in that phase"
+
+
 def _pipeline_files():
     return [*sorted((ROOT / ".github" / "workflows").glob("*.yml")),
             *sorted((ROOT / "templates" / "ci").iterdir())]

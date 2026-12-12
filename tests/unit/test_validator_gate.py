@@ -492,7 +492,7 @@ def test_unsafe_test_code_never_reaches_the_browser_run(outcome, should_run):
         assert _jstep(name).creds == ("app",)
     assert _job().exports["logins"](_ctx("pull_request", safety=outcome)) == \
         ("true" if should_run else "false")
-    assert _step("login secrets")["if"] == "always() && steps.prepare.outputs.logins == 'true'"
+    assert _step("login secrets")["if"] == "always() && steps.selftest.outputs.logins == 'true'"
 
 
 @pytest.mark.parametrize("event", ["push", "schedule", "workflow_dispatch"])
