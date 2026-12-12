@@ -365,7 +365,7 @@ jobs:
         id: guard
         env:
           QA_JOB_STATUS: ${{ job.status }}
-        run: python -m scripts.qa job agent0-drift --phase guard
+        run: python3 -m scripts.qa job agent0-drift --phase guard
 
       - name: Agent identity (the GitHub App's token, else GH_PAT)
         id: identity
