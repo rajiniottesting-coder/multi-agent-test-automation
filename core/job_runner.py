@@ -110,8 +110,7 @@ class Ctx:
             got = self.files.get(path)
             return got if isinstance(got, (dict, list)) else None
         try:
-            import json as _json
-            return _json.loads(Path(path).read_text(encoding="utf-8"))
+            return json.loads(Path(path).read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return None
 
