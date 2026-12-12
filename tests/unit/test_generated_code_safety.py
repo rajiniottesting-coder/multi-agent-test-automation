@@ -103,6 +103,32 @@ UNSAFE = {
     "goto": "def f(start_page):\n    start_page.page.goto('https://example.org')\n",
     "new_context": "def f(browser):\n    browser.new_context()\n",
     "expose_function": "def f(page):\n    page.expose_function('x', print)\n",
+    # a builtin taken as a value, or hidden behind a name of its own
+    "getattr as a value": "import logging\ng = getattr\nm = g(logging, 'o' + 's')\n",
+    "eval as a value": "run = eval\nrun('1')\n",
+    "getattr passed on": "x = list(map(getattr, [1], ['real']))\n",
+    "a parameter named getattr": "def h(getattr):\n    g = getattr\n    return g(1, 'o')\n",
+    "a function named open": "def open(p):\n    return p\n",
+    # format strings read attributes at run time
+    "a format chain to dunders":
+        "def f(self):\n    return '{0.__init__.__globals__[logging].os.environ}'.format(self)\n",
+    "a format chain in a variable": "T = '{0.__class__}'\n",
+    ".format on a computed template": "def f(x):\n    return ('{0.__in' + 'it__}').format(x)\n",
+    "str.format": "def f(x):\n    return str.format('{0}', x)\n",
+    "format_map on a variable": "def f(t, d):\n    return t.format_map(d)\n",
+    "Formatter.vformat": "import string\nstring.Formatter().vformat('{0}', [1], {})\n",
+    "a field nested in a format spec": "def f(s):\n    return '{0:{1.__class__}}'.format(1, s)\n",
+    ".format taken as a value": "def f(x):\n    g = ('{0.__in' + 'it__}').format\n    return g(x)\n",
+    "getattr for format": "def f(t, x):\n    return getattr(t, 'format')(x)\n",
+    "logging.Formatter": "import logging\nf = logging.Formatter('{name}', style='{')\n",
+    "from string import Formatter": "from string import Formatter\n",
+    "logging.basicConfig with a { style":
+        "import logging\nt = '{a' + 'rgs}'\nlogging.basicConfig(format=t, style='{')\n",
+    "logging.StrFormatStyle": "import logging\ns = logging.StrFormatStyle('{0}')\n",
+    "a handler's formatter": "import logging\ndef f(h, x):\n    h.setFormatter(x)\n",
+    "a computed style": "def f(make, s):\n    return make(style=s)\n",
+    "logging.config": "import logging.config\n",
+    "from logging import basicConfig": "from logging import basicConfig\n",
 }
 
 
@@ -132,6 +158,13 @@ SAFE = {
     "str.replace": "x = 'a'.replace('a', 'b')\n",
     "expect": "from playwright.sync_api import expect\ndef f(p):\n    expect(p.page).to_have_title('x')\n",
     "a relative import": "from .helpers import thing\n",
+    "a literal template's .format": "x = 'Item {0} of {total}: {item.name}'.format(1, total=2, item=None)\n",
+    "a literal template's index": "x = '{0[key]}'.format({'key': 1})\n",
+    "a literal template's spec": "x = '{0:>{1}}'.format('a', 5)\n",
+    "logging through the given logger": "import logging\nlog = logging.getLogger(__name__)\nlog.info('opened %s', 'x')\n",
+    "a literal CSS style": "def f(page):\n    page.screenshot(style='.ad { display: none }')\n",
+    "a class attribute named input": "class P:\n    input = '#name'\n    def open(self):\n        return self.input\n",
+    "a keyword argument named input": "def f(form_page):\n    form_page.fill_field(input='x')\n",
 }
 
 

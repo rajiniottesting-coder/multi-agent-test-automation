@@ -337,7 +337,12 @@ prompt_regression:
   agent2_stories: ["SCRUM-408"]
   # Merged pull requests and the verdict a review of them must keep:
   # approve = must not request changes; request_changes = must.
-  agent3_reviews: {"540": "approve", "435": "approve"}
+  # #540 request_changes since 12 Dec 2026: with room to finish (#722) the
+  # review found two real ways round its code-safety validator - a builtin
+  # taken as a value (`g = getattr`) and a format string's attribute chain -
+  # both since closed; the replay now checks the reviewer keeps finding them
+  # (Prompt regression run 48932710997).
+  agent3_reviews: {"540": "request_changes", "435": "approve"}
 
 # D10: scripts/delete_issues.py deletes only closed issues with this label -
 # throw-away issues. A real defect is closed, never deleted. "" = off.
