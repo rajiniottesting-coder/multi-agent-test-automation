@@ -462,7 +462,9 @@ read the environment or opened a connection passed every gate. Now:
   one; a format string that reads past the code (`.format` / `.format_map`
   on anything but a string literal, called or taken as a value, a literal
   whose fields - or the fields nested in a format spec - reach a denied name
-  such as `'{0.__init__}'`, any `Formatter`); the dunders and frames that lead back to
+  such as `'{0.__init__}'`, any `Formatter`, logging's own configuration -
+  `basicConfig`, `setFormatter`, its styles, `style="{"`, logging.config /
+  logging.handlers); the dunders and frames that lead back to
   builtins (`__subclasses__`, `__globals__`, `f_globals` ...); reading or
   writing files (`read_text`, `write_text`, a path's `.open()`, `save_as`);
   and the browser past the page objects - JavaScript (`evaluate`,

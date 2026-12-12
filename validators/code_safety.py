@@ -31,7 +31,9 @@ WHAT
                 specs - reach a denied name (`'{0.__init__}'`, `'{0:{1.__class__}}'`):
                 a format string reads attributes at run time, past every
                 attribute check; `.format` taken as a value or fetched by
-                `getattr`, and any `Formatter` (string's, logging's), likewise;
+                `getattr`, any `Formatter` (string's, logging's), and logging's
+                own configuration (`basicConfig`, `setFormatter`, its styles,
+                `style="{"`, logging.config / logging.handlers), likewise;
       dunders   no `__builtins__`, `__globals__`, `__subclasses__`, `__code__`
                 and the like - the classic ways out of a restriction;
       browser   no Playwright escape hatch: running JavaScript (`evaluate`,
@@ -93,6 +95,8 @@ DENY_MODULES = (
     # reading or writing files by themselves
     "io", "codecs", "fileinput", "zipfile", "tarfile", "gzip", "bz2", "lzma",
     "sqlite3", "mmap", "linecache", "netrc", "configparser", "dotenv",
+    # logging's own configuration: handlers, files and `{`-style formats
+    "logging.config", "logging.handlers",
 )
 
 # `os.<name>` calls and reads that leave the test: the environment, processes,
@@ -137,8 +141,13 @@ DENY_ATTRS = frozenset({
     # a call by a computed name
     "attrgetter", "methodcaller",
     # a format string resolved by a computed template: string.Formatter, and
-    # logging.Formatter(style="{"), which resolves fields the same way
-    "vformat", "get_field", "Formatter",
+    # logging's formatting set up by the code - its Formatter and styles,
+    # basicConfig(format=..., style="{") and the handler's formatter - which
+    # resolves fields on the log record the same way. Generated tests log
+    # through the logger they are given; they never configure logging.
+    "vformat", "get_field", "Formatter", "basicConfig", "setFormatter",
+    "StrFormatStyle", "StringTemplateStyle", "PercentStyle", "_STYLES",
+    "dictConfig", "fileConfig",
 })
 
 # `os.<name>` with a name no other object has: refused on ANY base, so
@@ -389,6 +398,14 @@ class _Finder(ast.NodeVisitor):
         self.generic_visit(node)
 
     def visit_Call(self, node):
+        for kw in node.keywords:
+            # `style="{"` (or a computed style) makes logging-like APIs format
+            # with fields that read attributes; a CSS `style` is a literal.
+            if kw.arg == "style" and "style" not in self.allow and not (
+                    isinstance(kw.value, ast.Constant) and isinstance(kw.value.value, str)
+                    and kw.value.value not in ("{", "$")):
+                self._add(node, "passes a `{` or computed `style=` (a format whose fields "
+                                "read attributes)")
         if isinstance(node.func, ast.Name):
             self._called.add(id(node.func))
             name = node.func.id
