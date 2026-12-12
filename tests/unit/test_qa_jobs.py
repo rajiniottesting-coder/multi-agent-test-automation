@@ -368,8 +368,32 @@ def test_when_the_host_s_variables_cannot_be_read_the_log_says_so(monkeypatch, c
             raise ImportError("no adapter")
         return real(name, *a, **k)
     monkeypatch.setattr(builtins, "__import__", no_host)
-    assert jr._host_vars() == ("", "")
+    assert jr._host_vars() is None
     assert "could not be read (ImportError: no adapter)" in capsys.readouterr().err
+
+
+def test_when_the_adapters_cannot_be_read_the_guards_fail_closed(ci, monkeypatch, tmp_path):
+    """No host or tracker adapter to name their variables: the pull request's
+    code is not run, and any other step loses every variable named like a
+    credential its roles do not cover (core.redaction.is_credential_name)."""
+    for name in list(os.environ):
+        if _credential_like(name):
+            monkeypatch.delenv(name)
+    monkeypatch.setattr(jr, "_host_vars", lambda: None)
+    monkeypatch.setattr(jr, "_tracker_vars", lambda: None)
+    monkeypatch.setenv("SOMEHOST_TOKEN", "t")                    # pragma: allowlist secret
+    monkeypatch.setenv("APP_PASSWORD", "p")                      # pragma: allowlist secret
+    untrusted = Step("tests", "Tests", _py("pass"), untrusted=True, creds=("app",))
+    assert jr.untrusted_exposure(untrusted, dict(os.environ))[:2] == [
+        "(the repository host's variables could not be read)",
+        "(the tracker's variables could not be read)"]
+    seen = tmp_path / "env.txt"
+    plain = Step("s", "S", _py("import os; open(%r, 'w').write(','.join(sorted(k for k in "
+                              "('SOMEHOST_TOKEN', 'APP_PASSWORD', 'PATH') if k in os.environ)))"
+                              % str(seen)), creds=("app",))
+    assert jr.run(_job(plain)) == 0
+    assert seen.read_text() == "APP_PASSWORD,PATH", "its own role's login stays, a stray token goes"
+    assert jr.run(_job(untrusted)) == 1, "the pull request's code is not run at all"
 
 
 def test_outside_github_a_runs_inputs_are_qa_input_variables(monkeypatch):
@@ -389,7 +413,7 @@ def test_a_step_running_the_pull_requests_code_never_starts_beside_a_foreign_cre
     the step does not name - and runs it when it does not."""
     monkeypatch.setattr(jr, "_tracker_vars", lambda: {"TRK_URL", "TRK_TOKEN"})
     for name in list(os.environ):                 # only what this test sets
-        if jr.credential_roles(name, jr._host_vars()[0]) or name.startswith("TRK_"):
+        if _credential_like(name) or name.startswith("TRK_"):
             monkeypatch.delenv(name)
     mark = tmp_path / "ran.txt"
     job = _job(Step("tests", "Tests", _py(f"open({str(mark)!r}, 'w').write('x')"),
@@ -494,7 +518,7 @@ def test_the_trackers_settings_reach_a_job_only_after_the_pull_requests_code():
 def test_the_pull_requests_code_hands_nothing_on_to_later_steps(ci, monkeypatch, tmp_path):
     seen = tmp_path / "seen.txt"
     for name in list(os.environ):
-        if jr.credential_roles(name, jr._host_vars()[0]):
+        if _credential_like(name):
             monkeypatch.delenv(name)
     monkeypatch.setattr(jr, "_tracker_vars", lambda: set())
     gh_env = tmp_path / "github_env"
@@ -538,7 +562,7 @@ def test_the_framework_names_what_a_pipeline_drops_before_the_pull_requests_code
         monkeypatch, capsys):
     from scripts import qa_job
     for name in list(os.environ):
-        if jr.credential_roles(name, jr._host_vars()[0]):
+        if _credential_like(name):
             monkeypatch.delenv(name)
     monkeypatch.setattr(jr, "_tracker_vars", lambda: {"TRK_TOKEN"})
     for k, v in {"QA_RUN_TOKEN": "t", "QA_RUN_REPO": "r", "OPENAI_API_KEY": "k",
@@ -549,6 +573,11 @@ def test_the_framework_names_what_a_pipeline_drops_before_the_pull_requests_code
                                                "TRK_TOKEN"], "the logins stay: the browser run holds them"
     assert qa_job.main(["agent4-test", "--phase", "wait", "--names-to-drop"]) == 0
     assert capsys.readouterr().out.split() == [], "no pull request code in that phase"
+
+
+def _credential_like(name: str) -> bool:
+    from core.redaction import is_credential_name
+    return is_credential_name(name) or bool(jr.credential_roles(name, (jr._host_vars() or ("",))[0]))
 
 
 def _pipeline_files():
