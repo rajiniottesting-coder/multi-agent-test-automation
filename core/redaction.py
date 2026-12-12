@@ -33,6 +33,8 @@ from __future__ import annotations
 
 import os
 import re
+import sys
+import threading
 
 # Credentials named by the framework itself: the roles a pipeline file hands
 # `qa job` (core/job_runner.py). A tool's own credentials are its adapter's -
@@ -53,10 +55,58 @@ _APP_LOGIN = re.compile(r"^APP_(USER_[A-Z0-9_]+|PASSWORD(_[A-Z0-9_]+)?)$")
 _SECRET_NAME = re.compile(r"(TOKEN|SECRET|PASSWORD|PRIVATE_KEY|API_KEY|(^|_)PAT|_EMAIL)$")
 
 
+# adapter_credentials() runs for every log record (redact_log_records): the
+# names are read once per configuration and registration, not per line. And
+# loading a project's adapter module logs, which comes back here: a call
+# made while one is already running answers with no names (the naming rule
+# still holds) instead of loading the module again.
+_ADAPTER_CREDENTIALS: dict = {}
+_LOOKING = threading.local()
+
+
+def _adapter_signature() -> tuple:
+    """What the declared names depend on: the config file (path, size,
+    modification time) and the adapters registered so far."""
+    try:
+        from config.paths import CONFIG_YAML
+        st = os.stat(CONFIG_YAML)
+        config = (str(CONFIG_YAML), st.st_size, st.st_mtime_ns)
+    except Exception:                                              # noqa: BLE001
+        config = None
+    generations = []
+    for name in ("integrations.model_provider", "integrations.repo_host"):
+        module = sys.modules.get(name)
+        if module is None:
+            generations.append(None)
+            continue
+        table = getattr(module, "_CREDENTIALS", None)
+        # The registry object too: a test that swaps it back (monkeypatch)
+        # registers nothing, but the names change.
+        generations.append((getattr(module, "GENERATION", None), id(table), len(table or ()),
+                            id(getattr(module, "credentials", None))))
+    return (config, *generations)
+
+
 def adapter_credentials() -> set:
     """The secret variables the configured adapters declare - the model
     provider's credentials, the repository host's token - whatever they are
     named. Empty when an adapter cannot be read (the naming rule still holds)."""
+    if getattr(_LOOKING, "busy", False):
+        return set()
+    key = _adapter_signature()
+    if key in _ADAPTER_CREDENTIALS:
+        return set(_ADAPTER_CREDENTIALS[key])
+    _LOOKING.busy = True
+    try:
+        names = _read_adapter_credentials()
+    finally:
+        _LOOKING.busy = False
+    _ADAPTER_CREDENTIALS.clear()
+    _ADAPTER_CREDENTIALS[_adapter_signature()] = frozenset(names)
+    return names
+
+
+def _read_adapter_credentials() -> set:
     names: set = set()
     try:
         from integrations import model_provider

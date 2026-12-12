@@ -114,15 +114,21 @@ def ensure(section: str, root: Path | str | None = None) -> str:
     if key in _loaded:
         return _loaded[key]
     spec = configured_module(section, base if root is not None else None)
+    # Marked before the import and the log line: logging runs redaction, which
+    # asks the adapters for their names - a call made meanwhile returns at
+    # once instead of importing the module again.
+    _loaded[key] = ""
     why = ""
     if spec:
         try:
             _import(spec, base)
-            logger.info("%s adapter module loaded: %s", section, spec)
         except Exception as e:                                     # noqa: BLE001
             why = f"{section}.adapter_module {spec!r} did not load: {type(e).__name__}: {e}"
+        _loaded[key] = why
+        if why:
             logger.error(why)
-    _loaded[key] = why
+        else:
+            logger.info("%s adapter module loaded: %s", section, spec)
     return why
 
 
