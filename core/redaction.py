@@ -40,6 +40,9 @@ SECRET_ENV = (
     "GITHUB_TOKEN",
     "GH_PAT",
     "GH_APP_PRIVATE_KEY",
+    # the credential roles a pipeline file hands `qa job` (core/job_runner.py)
+    "QA_AGENT_TOKEN",
+    "QA_RUN_TOKEN",
 )
 # The application's logins, whatever its roles: APP_USER_<ROLE>... and
 # APP_PASSWORD... (core/test_run.py names them; scripts/app_secrets.py).
@@ -50,6 +53,13 @@ _APP_LOGIN = re.compile(r"^APP_(USER_[A-Z0-9_]+|PASSWORD(_[A-Z0-9_]+)?)$")
 # An account's e-mail (a tracker's sign-in: JIRA_EMAIL on Jira) is treated
 # the same way.
 _SECRET_NAME = re.compile(r"(TOKEN|SECRET|PASSWORD|PRIVATE_KEY|API_KEY|(^|_)PAT|_EMAIL)$")
+
+
+def is_credential_name(name: str) -> bool:
+    """A variable named like a credential - one the pipeline passes
+    (SECRET_ENV), an application login, or any name ending like a token,
+    secret, password, key, PAT or account e-mail - whatever tool it is for."""
+    return name in SECRET_ENV or bool(_SECRET_NAME.search(name) or _APP_LOGIN.match(name))
 
 
 def _secret_values(env) -> list:

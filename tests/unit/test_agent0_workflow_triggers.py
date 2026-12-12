@@ -62,6 +62,8 @@ def test_the_drift_job_has_no_schedule_of_its_own():
 
 
 def test_a_drift_run_reads_the_inventory_health_report_and_crawls_only_by_hand():
+    from core import job_runner as jr
+    from scripts.qa_job import JOBS
     on = _workflow()[True]
     assert on["workflow_dispatch"]["inputs"]["drift_report_run"]["default"] == ""
     job = _workflow()["jobs"]["drift"]
@@ -72,11 +74,13 @@ def test_a_drift_run_reads_the_inventory_health_report_and_crawls_only_by_hand()
     assert fetch["uses"].startswith("actions/download-artifact@")
     assert fetch["with"]["name"] == "inventory-drift-report"
     assert fetch["with"]["run-id"] == "${{ github.event.inputs.drift_report_run }}"
-    assert steps["Install the browser (a run by hand checks the inventory itself)"]["if"] \
-        == "${{ (github.event.inputs.drift_report_run == '') && env.QA_IN_IMAGE != 'true' }}"
-    check = steps["Check the inventory, then analyse the drift"]
-    assert check["env"]["REPORT_RUN"] == "${{ github.event.inputs.drift_report_run }}"
-    assert 'if [ -z "$REPORT_RUN" ]; then' in check["run"]
     names = list(steps)
-    assert names.index("Fetch the Inventory Health report") \
-        < names.index("Check the inventory, then analyse the drift")
+    drift = next(n for n in names if "--phase drift" in str(steps[n].get("run")))
+    assert names.index("Fetch the Inventory Health report") < names.index(drift)
+    handed = [i for i, _ in jr.plan(JOBS["agent0-drift"], "manual", {"drift_report_run": "9"},
+                                    phase="drift")]
+    by_hand = [i for i, _ in jr.plan(JOBS["agent0-drift"], "manual", {}, phase="drift")]
+    assert "browser" not in handed and "check" not in handed, "a handed-over report: no crawl"
+    assert by_hand[:2] == ["browser", "check"]
+    assert "browser" not in [i for i, _ in jr.plan(JOBS["agent0-drift"], "manual", {},
+                                                   phase="drift", env={"QA_IN_IMAGE": "true"})]

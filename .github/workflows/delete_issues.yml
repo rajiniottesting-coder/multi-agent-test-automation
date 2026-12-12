@@ -75,9 +75,9 @@ jobs:
           secrets: ${{ toJSON(secrets) }}
           vars: ${{ toJSON(vars) }}
 
-      - name: Delete
-        shell: bash            # -o pipefail: a kept key fails the run through tee
+      - name: Delete (qa job delete-issues)
+        # The keys and the confirmation are read as data (core.ci_env.inputs);
+        # the job's output also goes to the run's summary page.
         env:
-          KEYS: ${{ inputs.keys }}
-          CONFIRM: ${{ inputs.confirm }}
-        run: python -m scripts.delete_issues --keys "$KEYS" --confirm "$CONFIRM" | tee -a "$GITHUB_STEP_SUMMARY"
+          QA_JOB_STATUS: ${{ job.status }}
+        run: python -m scripts.qa job delete-issues

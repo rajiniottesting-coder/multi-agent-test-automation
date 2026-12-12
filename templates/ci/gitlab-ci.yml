@@ -1,55 +1,62 @@
 # EXAMPLE (not run in this repository): the agents in GitLab CI from the
 # framework's container image (P1-9), from your own registry
 # (templates/client/README.md: load the release's image file, push it). Set the variables in Settings -> CI/CD
-# -> Variables (masked): JIRA_*, OPENAI_*, LLM_MODEL*, and the repository
-# host's token. The repository-host adapter is GitHub's today: a GitLab-hosted
-# project needs a GitLab RepoHost adapter (docs/REUSE_FOR_NEW_PROJECT.md).
+# -> Variables (masked): JIRA_*, OPENAI_*, LLM_MODEL*, the application's logins
+# (APP_USER_*, APP_PASSWORD*) and the credential roles the jobs hand to each
+# step (core/job_runner.py): QA_AGENT_TOKEN (the agents' identity) and
+# QA_RUN_TOKEN (this pipeline's own token). The repository-host adapter is
+# GitHub's today: a GitLab-hosted project needs a GitLab RepoHost adapter
+# (docs/REUSE_FOR_NEW_PROJECT.md).
 #
+# Every job's steps, order and conditions are the framework's: `python -m
+# scripts.qa job <name>` (`qa job --list`). This file writes only GitLab's own:
+# when a job runs, its image, its cache and artifacts. The run's event comes
+# from CI_PIPELINE_SOURCE (core/ci_env.py event_name); inputs are QA_INPUT_<NAME>
+# variables (QA_INPUT_STORY_KEY, QA_INPUT_DRY_RUN, ...).
 # Trigger: a pipeline schedule, or a tracker rule calling GitLab's pipeline
-# trigger API with variables QA_AGENT=agent1 (and QA_STORY=<key>).
-# Step outputs go to the dotenv file QA_OUTPUT_FILE names (core/ci_env.py).
-qa-agent:
+# trigger API with variables QA_JOB=agent1 (and QA_INPUT_STORY_KEY=<key>).
+.qa:
   image:
     name: <your-registry>/qa-agents-framework:<version>
     entrypoint: [""]
   variables:
     QA_PROJECT_ROOT: $CI_PROJECT_DIR
+    QA_RUN_REPO: $CI_PROJECT_PATH
+
+qa-agent:
+  extends: .qa
   script:
     - cd "$CI_PROJECT_DIR"
-    - if [ -n "$QA_STORY" ]; then ARGS="--story $QA_STORY"; else ARGS="--scan"; fi
-    - python -m scripts.qa "${QA_AGENT:-agent1}" $ARGS
+    - python -m scripts.qa job "${QA_JOB:-agent1}"
   rules:
     - if: $CI_PIPELINE_SOURCE == "schedule" || $CI_PIPELINE_SOURCE == "trigger"
 
-# Agent 4 on a merge request: the same steps agent4_runner.yml runs on GitHub,
-# as commands (scripts/agent4_steps.py). Their outputs (workers, e2e, file,
-# exit_code, ...) go to the dotenv file QA_OUTPUT_FILE names; `out` reads one.
-# Agent 5 and the defect triage are further jobs over the reports/ artifact.
+# Agent 4 on a merge request: the same job GitHub runs (`qa job agent4-test`),
+# its phases one after another - GitLab's cache and artifacts are declared,
+# not steps, so nothing sits between them. The job hands the application's
+# logins to the browser runs alone, and only once the code-safety check
+# passed. Agent 5 (`qa job agent5`) and the defect triage are further jobs
+# over the reports/ artifact.
 agent4-merge-request:
-  image:
-    name: <your-registry>/qa-agents-framework:<version>
-    entrypoint: [""]
+  extends: .qa
   variables:
-    QA_PROJECT_ROOT: $CI_PROJECT_DIR
     QA_OUTPUT_FILE: $CI_PROJECT_DIR/agent4.env
+  resource_group: live-application        # one browser run at a time
   script:
-    - cd "$CI_PROJECT_DIR" && mkdir -p reports && touch agent4.env
-    - out() { sed -n "s/^$1=//p" agent4.env | tail -1; }
-    - python -m scripts.qa agent4-step test-run
-    - python -m scripts.qa agent4-step pr-changes
-    - if [ "$(out e2e)" = "false" ]; then echo "no file a test reads changed"; exit 0; fi
-    - python -m scripts.qa agent4-step safety
-    - python -m scripts.qa agent4-step select
-    - export AGENT4_SELECTION="$(out file)"
-    - python -m scripts.qa agent4-step wait
-    - python -m scripts.qa agent4-step run --workers "$(out workers)"
-    - python -m scripts.collapse_junit_reruns reports/junit.xml
-    - python -m scripts.app_probe --report reports/app_probe.json || true
-    - python -m scripts.qa agent4-step retry --workers "$(out workers)"
-    - python -m scripts.finalise_junit reports/junit.xml --retry reports/junit-retry.xml --app-probe reports/app_probe.json
-    - python -m scripts.qa agent4-step allure --artifact "reports"
-    - python -m scripts.run_summary
-    - python -m scripts.finalise_junit --verdict reports/junit.xml --exit-code "$(out exit_code)" --expected-failures
+    - cd "$CI_PROJECT_DIR" && touch agent4.env
+    # selftest and run start the pull request's code: the runner refuses them
+    # beside any credential their steps do not hold (tokens, the model's key,
+    # the tracker's settings ...); the framework names those variables
+    # (--names-to-drop) and they are left out of that phase's process. The
+    # job's shell still holds what GitLab gave it - rc.5 moves these phases to
+    # a job whose `variables:` blank them (KNOWN_LIMITATIONS L74).
+    - for phase in detect prepare selftest wait run report summary verdict; do
+        drop=$(python -m scripts.qa job agent4-test --phase "$phase" --names-to-drop | sed 's/^/-u /');
+        env $drop python -m scripts.qa job agent4-test --phase "$phase" || status=$?;
+      done; exit ${status:-0}
+  cache:
+    key: allure-history
+    paths: [reports/allure-report/history/]
   artifacts:
     when: always
     paths: [reports/]

@@ -58,6 +58,22 @@ def _not_the_jobs_framework_location(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _not_a_step_of_the_jobs_runner(monkeypatch):
+    """`qa job` runs this suite as one of its steps, so the step's output and
+    environment files, the job's status and the role tokens are in its
+    environment (core/job_runner.RUNNER_VARS). A test that checks what a script
+    hands on reads its own channel (GITHUB_OUTPUT, QA_OUTPUT_FILE); left set,
+    ci_env would write to the runner's file instead (12 Dec 2026: 17 tests
+    failed in CI only, PR #721)."""
+    try:
+        from core.job_runner import RUNNER_VARS
+    except Exception:                                              # noqa: BLE001
+        return
+    for name in RUNNER_VARS:
+        monkeypatch.delenv(name, raising=False)
+
+
+@pytest.fixture(autouse=True)
 def _project_gates_off(request, monkeypatch):
     if request.node.get_closest_marker("gates_on"):
         return

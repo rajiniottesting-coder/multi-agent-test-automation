@@ -352,16 +352,27 @@ def test_an_unmapped_story_names_the_way_to_map_it():
 
 def test_the_workflow_runs_by_hand_and_passes_its_inputs_safely():
     from config.paths import PROJECT_ROOT
+    from core import job_runner
+    from scripts.qa_job import JOBS
     wf = yaml.safe_load((PROJECT_ROOT / ".github/workflows/agent1_coverage_map.yml")
                         .read_text(encoding="utf-8"))
     assert set(wf[True]) == {"workflow_dispatch"}
     assert set(wf[True]["workflow_dispatch"]["inputs"]) == {"stories", "all", "force",
                                                             "dry_run", "limit"}
     assert wf["permissions"] == {"contents": "read"}
-    step = next(s for s in wf["jobs"]["map"]["steps"] if s.get("name") == "Map the stories")
-    assert "${{" not in step["run"], "inputs reach the shell through env only"
-    assert 'python -m agents.agent1_coverage "${ARGS[@]}"' in step["run"]
-    assert step["env"]["LLM_MODEL"].startswith("${{ vars.LLM_MODEL_LIGHT")
+    step = next(s for s in wf["jobs"]["map"]["steps"] if "qa job agent1-coverage" in
+                str(s.get("run", "")))
+    assert "${{" not in step["run"], "the inputs are read by the framework, as data"
+    job = JOBS["agent1-coverage"]
+    planned = dict(job_runner.plan(job, "manual", {"stories": "A-1; rm -rf /", "limit": "3",
+                                                   "dry_run": "true"}))
+    assert planned["map"][3:] == ["--story", "A-1; rm -rf /", "--dry-run", "--limit", "3"]
+    assert dict(job_runner.plan(job, "manual", {"all": "true"}))["map"][3:] == ["--all"]
+    refused = job_runner.plan(job, "manual", {"force": "true"})
+    assert [i for i, _ in refused] == ["refuse"], "nothing named: refused, the agent does not run"
+    mapper = next(s for s in job.steps if s.id == "map")
+    env = mapper.env(job_runner.Ctx("manual", {}, base_env={"LLM_MODEL_LIGHT": "small"}))
+    assert env["LLM_MODEL"] == "small", "the light model"
 
 
 def test_main_maps_every_unmapped_story_up_to_the_limit(monkeypatch, capsys):

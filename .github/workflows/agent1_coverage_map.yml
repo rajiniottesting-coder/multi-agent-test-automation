@@ -104,31 +104,16 @@ jobs:
           secrets: ${{ toJSON(secrets) }}
           vars: ${{ toJSON(vars) }}
 
-      - name: Map the stories
+      - name: Map the stories (qa job agent1-coverage)
+        # The inputs reach the framework as data (core.ci_env.inputs), never
+        # spliced into a command (scripts/qa_job.py).
         env:
+          QA_JOB_STATUS: ${{ job.status }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           OPENAI_API_BASE: ${{ vars.OPENAI_API_BASE }}
-          # Agent 1's model (see agent1_analyst.yml).
-          LLM_MODEL: ${{ vars.LLM_MODEL_LIGHT || vars.LLM_MODEL || 'claude-opus-4-6' }}
-          # A provider outage (5xx, timeout) falls back once to this model;
-          # the run says so where it posts (core/llm_client.py).
-          LLM_MODEL_FALLBACK: ${{ vars.LLM_MODEL_FALLBACK || vars.LLM_MODEL || 'claude-opus-4-6' }}
+          LLM_MODEL: ${{ vars.LLM_MODEL }}
+          LLM_MODEL_LIGHT: ${{ vars.LLM_MODEL_LIGHT }}
+          LLM_MODEL_FALLBACK: ${{ vars.LLM_MODEL_FALLBACK }}
           LLM_PRICE_INPUT_PER_1M: ${{ vars.LLM_PRICE_INPUT_PER_1M }}
           LLM_PRICE_OUTPUT_PER_1M: ${{ vars.LLM_PRICE_OUTPUT_PER_1M }}
-          STORIES: ${{ github.event.inputs.stories }}
-          ALL: ${{ github.event.inputs.all }}
-          FORCE: ${{ github.event.inputs.force }}
-          DRY_RUN: ${{ github.event.inputs.dry_run }}
-          LIMIT: ${{ github.event.inputs.limit }}
-        run: |
-          ARGS=()
-          if [ -n "$STORIES" ]; then ARGS+=(--story "$STORIES"); fi
-          if [ "$ALL" = "true" ]; then ARGS+=(--all); fi
-          if [ "$FORCE" = "true" ]; then ARGS+=(--force); fi
-          if [ "$DRY_RUN" = "true" ]; then ARGS+=(--dry-run); fi
-          if [ -n "$LIMIT" ]; then ARGS+=(--limit "$LIMIT"); fi
-          if [ ${#ARGS[@]} -eq 0 ] || { [ -z "$STORIES" ] && [ "$ALL" != "true" ]; }; then
-            echo "::error::Name the stories, or tick 'all'."
-            exit 1
-          fi
-          python -m agents.agent1_coverage "${ARGS[@]}"
+        run: python -m scripts.qa job agent1-coverage

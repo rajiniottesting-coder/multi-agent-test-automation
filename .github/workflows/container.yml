@@ -353,7 +353,7 @@ jobs:
           test "$QA_FRAMEWORK_ROOT" = /opt/qa-framework && test "$QA_PROJECT_ROOT" = "$GITHUB_WORKSPACE"
           test ! -e "$GITHUB_WORKSPACE/.qa-framework"
           # The tools the synced pipeline calls besides Python (Dockerfile).
-          for tool in gh unzip git java; do command -v "$tool" >/dev/null || { echo "::error::the image has no $tool"; exit 1; }; done
+          for tool in gh git java; do command -v "$tool" >/dev/null || { echo "::error::the image has no $tool"; exit 1; }; done
           gh --version | head -1
           python -m scripts.onboarding_check --root "$QA_PROJECT_ROOT" | tee "$RUNNER_TEMP/onboard.txt"
           grep -q "\[OK  \] config: schema" "$RUNNER_TEMP/onboard.txt"

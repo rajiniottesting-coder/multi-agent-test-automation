@@ -96,15 +96,9 @@ jobs:
           secrets: ${{ toJSON(secrets) }}
           vars: ${{ toJSON(vars) }}
 
-      - name: Revert
-        shell: bash            # -o pipefail: an item not done fails the run through tee
+      - name: Revert (qa job revert-writes)
+        # The inputs are read as data (core.ci_env.inputs); the job's output
+        # also goes to the run's summary page.
         env:
-          ISSUE: ${{ inputs.issue }}
-          COMMENTS: ${{ inputs.comments }}
-          DELETE_PROPERTIES: ${{ inputs.delete_properties }}
-          SET_PROPERTIES: ${{ inputs.set_properties }}
-          CONFIRM: ${{ inputs.confirm }}
-        run: |
-          python -m scripts.revert_issue_writes --issue "$ISSUE" --comments "$COMMENTS" \
-            --delete-properties "$DELETE_PROPERTIES" --set-properties "$SET_PROPERTIES" \
-            --confirm "$CONFIRM" | tee -a "$GITHUB_STEP_SUMMARY"
+          QA_JOB_STATUS: ${{ job.status }}
+        run: python -m scripts.qa job revert-writes

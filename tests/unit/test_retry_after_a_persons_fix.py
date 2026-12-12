@@ -268,17 +268,23 @@ def test_the_story_s_code_still_moves_it(monkeypatch, tmp_path):
 
 
 def test_the_workflow_hands_the_pull_request_over_and_waits_with_the_notes():
-    import yaml
-    wf = yaml.safe_load((ROOT / ".github" / "workflows" / "story_done_on_merge.yml")
-                        .read_text(encoding="utf-8"))
-    steps = {s.get("name"): s for s in wf["jobs"]["mark-done"]["steps"]}
-    done = steps["Move story to Done"]
-    assert done["id"] == "done"
-    assert done["env"]["PR_NUMBER"] == "${{ github.event.pull_request.number }}"
-    assert done["env"]["GITHUB_REPO"] == "${{ github.repository }}"
-    assert '"${PR[@]}"' in done["run"]
-    assert steps["Propose the notes the story adds"]["if"] == \
-        "${{ steps.done.outputs.story_code != 'false' }}"
+    """Story Done passes the merged pull request to the closing script (the
+    run's own token and repository), and the notes wait for the story's code
+    (story_code)."""
+    from core import job_runner
+    from scripts.qa_job import JOBS
+    job = JOBS["story-done"]
+    done = job.steps[0]
+    assert done.id == "done" and done.creds == ("run",)
+    ran = dict(job_runner.plan(job, "pull_request", {"pr_branch": "auto/S-1",
+                                                      "pr_number": "4", "merged": "true"}))
+    assert ran["done"][3:] == ["--branch", "auto/S-1", "--merged", "true", "--pr", "4"]
+    waiting = [i for i, _ in job_runner.plan(
+        job, "pull_request", {"pr_branch": "auto/S-1", "pr_number": "4", "merged": "true"},
+        assume={"done": {"outputs": {"story_code": "false"}}})]
+    assert waiting == ["done", "resume"]
+    manual = [i for i, _ in job_runner.plan(job, "manual", {"branch": "auto/S-1"})]
+    assert manual == ["done", "notes"], "the resume is for a merged pull request only"
 
 
 # ─────────────────────────────────────────────────────────────

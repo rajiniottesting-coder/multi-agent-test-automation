@@ -299,22 +299,28 @@ def _named(steps, fragment):
 
 
 def test_the_check_runs_after_the_first_run_and_gates_the_retry():
-    steps = _steps()
-    names = [s.get("name") or "" for s in steps]
-    order = ["Keep only the final attempt", "Check the application is up",
-             "Retry failed tests once", "Mark what the run learned"]
-    idx = [next(i for i, n in enumerate(names) if frag in n) for frag in order]
-    assert idx == sorted(idx)
-    probe = _named(steps, "Check the application is up")
-    assert probe["id"] == "probe" and probe.get("continue-on-error") is True
-    assert "steps.e2e.outputs.exit_code == '1'" in probe["if"]
-    assert "scripts.app_probe" in probe["run"] and "reports/app_probe.json" in probe["run"]
-    assert "secrets." not in str(probe), "public pages only: the check holds no credential"
-    retry = _named(steps, "Retry failed tests once")
-    assert "steps.probe.outputs.available != 'false'" in retry["if"], \
+    from core import job_runner as jr
+    from scripts.qa_job import JOBS
+    job = JOBS["agent4-test"]
+    by = {s.id: s for s in job.steps}
+    ids = [s.id for s in job.steps]
+    assert ids.index("collapse") < ids.index("probe") < ids.index("retry") < ids.index("mark")
+    probe = by["probe"]
+    assert probe.allow_failure and probe.creds == (), \
+        "public pages only: the check holds no credential"
+    failed = {"e2e": {"outputs": {"exit_code": "1"}}}
+    assert "probe" in [i for i, _ in jr.plan(job, "push", assume=failed)]
+    assert "probe" not in [i for i, _ in jr.plan(job, "push")]
+    assert dict(jr.plan(job, "push", assume=failed))["probe"][2:] == [
+        "scripts.app_probe", "--report", "reports/app_probe.json"]
+    down = [i for i, _ in jr.plan(job, "push", assume={**failed, "probe": {
+        "outputs": {"available": "false"}}})]
+    unknown = [i for i, _ in jr.plan(job, "push", assume=failed)]
+    assert "retry" not in down and "retry" in unknown, \
         "an unknown check retries as before; only a check that found it down skips"
-    assert int(retry["env"]["MAX_RETRIED_TESTS"]) >= 50, "every failure is run again"
-    assert "--app-probe reports/app_probe.json" in _named(steps, "Mark what the run learned")["run"]
+    env = by["retry"].env(jr.Ctx("push", {}))
+    assert int(env["MAX_RETRIED_TESTS"]) >= 50, "every failure is run again"
+    assert "reports/app_probe.json" in dict(jr.plan(job, "push"))["mark"]
 
 
 def test_the_script_says_unknown_and_never_fails_on_a_wrong_setting(tmp_path, monkeypatch, capsys):
@@ -464,10 +470,12 @@ def test_one_role_with_worker_and_environment_accounts_is_one_login(monkeypatch)
 
 
 def test_agent4_runs_the_settings_it_reads(monkeypatch):
-    steps = _steps()
-    read = _named(steps, "Read how the tests run")
-    assert read["id"] == "test_run"
-    assert read["run"] == "python -m scripts.agent4_steps test-run"
+    from core import job_runner as jr
+    from scripts.qa_job import JOBS
+    job = JOBS["agent4-test"]
+    by = {s.id: s for s in job.steps}
+    ids = [s.id for s in job.steps]
+    assert dict(jr.plan(job, "push"))["test_run"][2:] == ["scripts.agent4_steps", "test-run"]
     from scripts import agent4_steps
     from core import test_run
     monkeypatch.setattr(test_run, "main", lambda argv=None: print("workers=2\nbrowsers=chromium firefox") or 0)
@@ -475,12 +483,13 @@ def test_agent4_runs_the_settings_it_reads(monkeypatch):
     monkeypatch.setattr(test_run, "main", lambda argv=None: 2)
     assert agent4_steps.test_run_settings() is None, "a bad QA_ENV fails here"
     assert agent4_steps.main(["test-run"]) == 1
-    assert "steps.test_run.outputs.browsers" in _named(steps, "Install Playwright browsers")["run"]
-    assert "steps.test_run.outputs.takes_turns != 'false'" in \
-        _named(steps, "Wait for earlier pull requests")["if"]
-    e2e = _named(steps, "Run app tests")
-    assert e2e["env"]["WORKERS"].startswith("${{ steps.test_run.outputs.workers")
-    assert e2e["run"] == "python -m scripts.agent4_steps run"
+    read = {"test_run": {"outputs": {"browsers": "chromium firefox", "workers": "2",
+                                     "takes_turns": "false"}}}
+    planned = dict(jr.plan(job, "schedule", assume=read))
+    assert planned["browser"][-2:] == ["chromium", "firefox"], "every browser test_run lists"
+    assert "wait" not in planned, "takes_turns false: no turn"
+    assert by["e2e"].env(jr.Ctx("push", {}, steps=read))["WORKERS"] == "2"
+    assert planned["e2e"][2:] == ["scripts.agent4_steps", "run"]
     assert agent4_steps._parallel("2") == ["-n", "2"] and agent4_steps._parallel("1") == []
     wf = yaml.safe_load((ROOT / ".github/workflows/agent4_runner.yml").read_text(encoding="utf-8"))
     assert wf["jobs"]["test"]["env"]["QA_ENV"] == "${{ vars.QA_ENV }}"

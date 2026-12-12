@@ -36,9 +36,12 @@ def _gate_run() -> str:
 
 
 def _gate_snippet(run: str) -> str:
-    m = re.search(r"<<'PYEOF'[^\n]*\n(.*?)\n\s*PYEOF", run, re.DOTALL)
-    assert m, "gate step no longer runs a PYEOF heredoc - update this test"
-    return "\n".join(line.strip() for line in m.group(1).splitlines())
+    """The gate runs `qa job agent0-gate`: the framework's own command."""
+    assert "python -m scripts.qa job agent0-gate" in run, "the gate's step changed - update this test"
+    return ("import os, runpy\nsys.argv = ['scripts.qa', 'job', 'agent0-gate']\n"
+            "try:\n    runpy.run_module('scripts.qa', run_name='__main__')\n"
+            "except SystemExit as e:\n    assert not e.code, e.code\n"
+            "print(open(os.environ['QA_OUTPUT_FILE']).read(), end='')")
 
 
 def test_gate_installs_only_pyyaml():
@@ -47,23 +50,38 @@ def test_gate_installs_only_pyyaml():
     assert packages == {"pyyaml"}
 
 
-def test_gate_snippet_runs_with_only_pyyaml_and_the_stdlib():
-    code = _BLOCK_THIRD_PARTY + _gate_snippet(_gate_run())
+def test_gate_snippet_runs_with_only_pyyaml_and_the_stdlib(tmp_path):
+    """The gate job installs pyyaml only: `qa job agent0-gate` and the
+    setting it reads import nothing else (the framework's own packages
+    aside)."""
+    import os
+    code = _BLOCK_THIRD_PARTY.replace('ALLOWED = {"yaml", "core", "config"}',
+                                      'ALLOWED = {"yaml", "core", "config", "scripts", '
+                                      '"integrations"}') + _gate_snippet(_gate_run())
+    env = {k: v for k, v in os.environ.items()
+           if not k.startswith(("GITHUB_", "GITLAB_", "QA_")) and k not in ("TF_BUILD", "JENKINS_URL")}
+    env["QA_OUTPUT_FILE"] = str(tmp_path / "out.env")
     out = subprocess.run([sys.executable, "-c", code], cwd=ROOT, capture_output=True,
-                         text=True, timeout=60, check=False)
+                         text=True, timeout=60, check=False, env=env)
     assert out.returncode == 0, out.stderr
-    assert re.fullmatch(r"enabled=(true|false)\n", out.stdout), out.stdout
+    assert re.search(r"(^|\n)enabled=(true|false)\n$", out.stdout), out.stdout
 
 
 def test_reconcile_has_one_ungated_job():
     """C7 must run while Agent 0 is off or in shadow mode (a person can hand
     over in phase C), and in exactly one place, so two concurrent runs can
     never count as the two scans that trigger an undo."""
+    from core import job_runner as jr
+    from scripts.qa_job import JOBS
     jobs = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))["jobs"]
 
     def runs(job):
         return "\n".join(step.get("run", "") for step in job["steps"])
 
-    with_reconcile = [name for name, job in jobs.items() if "impact_reconcile" in runs(job)]
+    reconciling = {name for name, job in JOBS.items()
+                   if any(argv and "scripts.impact_reconcile" in argv
+                          for _, argv in jr.plan(job, "manual", {"story_key": "S-1"}))}
+    assert reconciling == {"agent0-reconcile"}
+    with_reconcile = [name for name, job in jobs.items() if "qa job agent0-reconcile" in runs(job)]
     assert with_reconcile == ["reconcile"]
     assert "needs" not in jobs["reconcile"] and "gate" not in jobs["reconcile"].get("if", "")

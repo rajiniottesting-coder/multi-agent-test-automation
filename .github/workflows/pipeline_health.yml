@@ -76,9 +76,12 @@ jobs:
           python-version: "3.13"
           cache: "pip"
 
-      - if: env.QA_IN_IMAGE != 'true'
-        name: Install Python dependencies
+      - name: Install Python dependencies
+        id: deps
         run: |
+          # Image mode: the step succeeds (the job's step reads its outcome);
+          # the framework's image has them already.
+          if [ "${QA_IN_IMAGE:-}" = "true" ]; then echo "The framework's image has them already."; exit 0; fi
           python -m pip install --upgrade pip
           pip install --require-hashes -r "$QA_FRAMEWORK_ROOT/requirements.lock"
 
@@ -90,41 +93,22 @@ jobs:
           secrets: ${{ toJSON(secrets) }}
           vars: ${{ toJSON(vars) }}
 
-      - name: Run the health check
+      - name: The health check and the tracker watch (qa job health)
+        # The watch runs also when the health check failed (scripts/qa_job.py).
+        # Its always-steps run after a failed earlier step too, as the
+        # workflow's always() steps did; not when the dependencies are missing
+        # (there would be no script to start).
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         env:
-          # The token the agents use, so its refusal or expiry is what is checked.
-          GITHUB_TOKEN: ${{ steps.identity.outputs.token }}
-          # A GitHub App's token is created for each run: no expiry to watch.
+          QA_JOB_STATUS: ${{ job.status }}
+          QA_AGENT_TOKEN: ${{ steps.identity.outputs.token }}
           REPO_HOST_TOKEN_PER_RUN: ${{ steps.identity.outputs.kind == 'app' }}
           GITHUB_REPO: ${{ vars.GH_REPO || github.repository }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           OPENAI_API_BASE: ${{ vars.OPENAI_API_BASE }}
-          # The cheapest model the agents use (its price prices the probe).
-          LLM_MODEL: ${{ vars.LLM_MODEL_LIGHT || vars.LLM_MODEL || 'claude-opus-4-6' }}
-          # Every model the agents use is probed: a provider can refuse one
-          # model (its own budget) and answer another.
-          LLM_MODELS_TO_CHECK: ${{ vars.LLM_MODEL_LIGHT }},${{ vars.LLM_MODEL_FALLBACK }},${{ vars.LLM_MODEL || 'claude-opus-4-6' }}
+          LLM_MODEL: ${{ vars.LLM_MODEL }}
+          LLM_MODEL_LIGHT: ${{ vars.LLM_MODEL_LIGHT }}
+          LLM_MODEL_FALLBACK: ${{ vars.LLM_MODEL_FALLBACK }}
           LLM_PRICE_INPUT_PER_1M: ${{ vars.LLM_PRICE_INPUT_PER_1M }}
           LLM_PRICE_OUTPUT_PER_1M: ${{ vars.LLM_PRICE_OUTPUT_PER_1M }}
-        run: |
-          DRY_RUN_FLAG=()
-          if [ "${{ github.event.inputs.dry_run }}" = "true" ]; then
-            DRY_RUN_FLAG=(--dry-run)
-          fi
-          python -m scripts.pipeline_health_check "${DRY_RUN_FLAG[@]}"
-
-      # Group B (R2 R3 R4 X5): a story or test case changed after drafting or
-      # coding, a cancelled story whose scenarios still run, an agent PR out of
-      # sync with main - one comment each, said once (core/tracker_watch.py).
-      - name: Watch stories, test cases and agent PRs
-        if: always()
-        env:
-          GITHUB_TOKEN: ${{ steps.identity.outputs.token }}
-          REPO_HOST_TOKEN_PER_RUN: ${{ steps.identity.outputs.kind == 'app' }}
-          GITHUB_REPO: ${{ vars.GH_REPO || github.repository }}
-        run: |
-          DRY_RUN_FLAG=()
-          if [ "${{ github.event.inputs.dry_run }}" = "true" ]; then
-            DRY_RUN_FLAG=(--dry-run)
-          fi
-          python -m scripts.watch_tracker "${DRY_RUN_FLAG[@]}"
+        run: python -m scripts.qa job health
