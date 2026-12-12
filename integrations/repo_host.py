@@ -60,6 +60,8 @@ are contractual but the VALUES are not. scripts/sweep_stalled_prs.py compares
 them against GitHub Actions vocabulary (_SETTLED_CONCLUSIONS, _ACTIVE_STATUSES).
 A non-GitHub adapter must map its own statuses onto those strings, or the
 sweeper will treat every pipeline as unsettled and re-trigger it forever.
+"event", where given, is the framework's word (core.ci_env.neutral_event),
+never the CI system's own.
 
 OPTIONAL CAPABILITY: `list_closed_prs(branch_prefix, limit=100) -> [{"number",
 "head_ref", "url", "merged", "body"}]` - closed pull requests on a prefix, newest
@@ -238,8 +240,9 @@ class RepoHost(Protocol):
     def get_workflow_runs(self, workflow_file: str, branch: str,
                           limit: int = 20, strict: bool = False) -> list[dict]:
         """Recent CI runs as [{"id","status","conclusion","head_sha"}, ...],
-        newest first. An adapter may add "event" (what started the run:
-        "schedule", "push", "pull_request", ...), "created_at" (ISO time) and
+        newest first. An adapter may add "event" (what started the run, in
+        the framework's words - core.ci_env.neutral_event: "schedule", "push",
+        "pull_request", "manual", ...), "created_at" (ISO time) and
         "url"; the pipeline health check needs "event" to find scheduled runs
         and treats a run without it as not scheduled.
 

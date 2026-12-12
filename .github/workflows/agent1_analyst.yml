@@ -28,12 +28,13 @@
 #   processing, expand the cron range or trigger manually.
 #
 # REQUIRED REPO SECRETS:
-#   - OPENAI_API_KEY  (LLM API key / bearer token)
-#   - JIRA_URL, JIRA_EMAIL, JIRA_API_TOKEN, JIRA_PROJECT_KEY
+#   - the model provider's key (model_provider.type; the default
+#     openai_compatible provider: OPENAI_API_KEY) - .github/actions/model-settings
+#   - the tracker adapter's settings - .github/actions/tracker-settings
 #
 # REQUIRED REPO VARIABLES (Settings -> Secrets and variables -> Variables):
-#   - OPENAI_API_BASE  (LLM API base URL)
-#   - LLM_MODEL        (e.g., claude-opus-4-6, gpt-4o)
+#   - the model provider's endpoint (openai_compatible: OPENAI_API_BASE)
+#   - LLM_MODEL        (optional: model_provider.default_model in config.yaml)
 #   - LLM_MODEL_LIGHT  (optional) cheaper model for Agents 1 & 5 only.
 #                      Agents 2 & 3 always use LLM_MODEL.
 #
@@ -161,6 +162,15 @@ jobs:
           secrets: ${{ toJSON(secrets) }}
           vars: ${{ toJSON(vars) }}
 
+      - name: The model provider's settings (the ones its adapter declares)
+        # Every later step of the job has them; the job runner (core/job_runner.py)
+        # gives the provider's key to the agents' own steps only.
+        if: ${{ !cancelled() }}
+        uses: ./.github/actions/model-settings
+        with:
+          secrets: ${{ toJSON(secrets) }}
+          vars: ${{ toJSON(vars) }}
+
       - name: Agent 1 (qa job agent1 - the steps, their order and conditions)
         # The job's steps - record the stories waiting, run Agent 1 (a story
         # or a scan), start it again while stories wait - are the framework's
@@ -174,8 +184,6 @@ jobs:
           QA_JOB_STATUS: ${{ job.status }}
           # The model: its key (only the agent's own step gets it) and routing
           # (Agent 1: LLM_MODEL_LIGHT, else LLM_MODEL, else the framework's default).
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-          OPENAI_API_BASE: ${{ vars.OPENAI_API_BASE }}
           LLM_MODEL_LIGHT: ${{ vars.LLM_MODEL_LIGHT }}
           LLM_MODEL: ${{ vars.LLM_MODEL }}
           LLM_MODEL_FALLBACK: ${{ vars.LLM_MODEL_FALLBACK }}

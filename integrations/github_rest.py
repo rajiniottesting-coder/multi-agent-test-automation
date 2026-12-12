@@ -18,6 +18,8 @@ leaves out those it has no equivalent for (the caller says so).
     active_run_ids() -> {run id}                runs still queued or running
     pipeline_runs(pipeline) -> [dict]           one pipeline's latest runs (id, status, event, head_branch)
     delete_artifact(artifact_id) -> None
+    identity_status(secrets, variables) -> (level, detail, fix)
+                                                which identity the agents act as (setup)
 
 Credentials: GITHUB_TOKEN (or GH_TOKEN, as a workflow gives the gh CLI); the repository: `repo` when a function takes one,
 else GITHUB_REPO, else the CI run's own (core.ci_env), else this checkout's
@@ -124,11 +126,15 @@ def active_run_ids() -> set[int]:
 
 def pipeline_runs(pipeline: str) -> list[dict]:
     """The latest runs of one pipeline (a workflow file): id, status, event
-    and branch each - Agent 4's turn-taking (scripts/e2e_turn.py)."""
+    and branch each - Agent 4's turn-taking (scripts/e2e_turn.py). The event
+    is the framework's word (core.ci_env.neutral_event: manual, not
+    workflow_dispatch)."""
+    from core.ci_env import neutral_event
     repo = repository()
     runs = _json(f"/repos/{repo}/actions/workflows/{pipeline}/runs",
                  {"per_page": 100}).get("workflow_runs", [])
-    return [{"id": r.get("id"), "status": r.get("status"), "event": r.get("event"),
+    return [{"id": r.get("id"), "status": r.get("status"),
+             "event": neutral_event(r.get("event"), "github"),
              "head_branch": r.get("head_branch")} for r in runs]
 
 
@@ -184,3 +190,24 @@ def run_artifact_zip(run_id, name: str) -> bytes | None:
                 return resp.read()
         raise
 
+
+def identity_status(secrets, variables) -> tuple[str, str, str]:
+    """(level, detail, fix) - "ok", "warn" or "fail" - for the identity the
+    agents act as, from the NAMES of the repository's secrets and variables
+    (scripts/setup.py): the agents' GitHub App, else a personal token. No
+    value is read."""
+    secrets, variables = set(secrets or ()), set(variables or ())
+    if "GH_APP_CLIENT_ID" in variables and "GH_APP_PRIVATE_KEY" in secrets:
+        return "ok", "the agents' GitHub App (GH_APP_CLIENT_ID, GH_APP_PRIVATE_KEY)", ""
+    if "GH_PAT" in secrets:
+        return ("warn", "a personal token (GH_PAT): the agents act as a person, and the "
+                        "token expires",
+                "Set up the agents' GitHub App (GUIDE.md 'Agent identity') and add "
+                "GH_APP_CLIENT_ID (variable) and GH_APP_PRIVATE_KEY (secret).")
+    return ("fail", "neither the GitHub App nor GH_PAT is set: no agent can push a branch, "
+                    "open a pull request or start another workflow",
+            "Set up the agents' GitHub App (GUIDE.md 'Agent identity').")
+
+
+# The settings identity_status() reads: the setup check leaves them to it.
+IDENTITY_SETTINGS = ("GH_APP_CLIENT_ID", "GH_APP_PRIVATE_KEY", "GH_PAT")

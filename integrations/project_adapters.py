@@ -1,4 +1,4 @@
-"""A project's own tracker or repository-host adapter, loaded by configuration.
+"""A project's own tracker, repository-host or model-provider adapter, loaded by configuration.
 
 The framework ships one adapter per kind (Jira, GitHub). A project on another
 tool writes an adapter (the `Tracker` / `RepoHost` Protocol) and registers it
@@ -34,7 +34,7 @@ from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
-SECTIONS = ("tracker", "repo_host")
+SECTIONS = ("tracker", "repo_host", "model_provider")
 _loaded: dict[tuple, str] = {}        # (section, root) -> "" (none named / loaded) or the error
 
 

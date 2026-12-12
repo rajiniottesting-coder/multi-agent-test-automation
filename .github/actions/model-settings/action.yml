@@ -1,0 +1,33 @@
+# The configured model provider's settings for the job's later steps
+# (scripts/model_settings.py): every variable the model-provider adapter
+# declares (integrations.model_provider required_env / optional_env - the
+# built-in openai_compatible provider's OPENAI_API_KEY and OPENAI_API_BASE),
+# taken from the repository's secrets, else its variables. A workflow
+# therefore names no model provider: another provider's adapter declares its
+# own names, and a client project's synced copy of the workflows needs no edit.
+#
+# Call it after the dependencies are installed (it reads the project's config
+# to know the provider), and - in a job that runs a pull request's test code -
+# only after that code has run, so the provider's key never reaches it. The
+# job runner (core/job_runner.py) gives the key only to the agents' own steps:
+#   secrets: ${{ toJSON(secrets) }}
+#   vars: ${{ toJSON(vars) }}
+name: Model settings
+description: Hands the configured model provider's settings (from secrets and variables) to the job's later steps.
+inputs:
+  secrets:
+    description: The repository's secrets as JSON - toJSON(secrets)
+    required: true
+  vars:
+    description: The repository's variables as JSON - toJSON(vars)
+    required: true
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        MODEL_SECRETS_JSON: ${{ inputs.secrets }}
+        MODEL_VARS_JSON: ${{ inputs.vars }}
+      # By its path: a job may check the framework out into a folder, not at
+      # the workspace's root.
+      run: python3 "${QA_FRAMEWORK_ROOT:-$GITHUB_WORKSPACE}/scripts/model_settings.py"

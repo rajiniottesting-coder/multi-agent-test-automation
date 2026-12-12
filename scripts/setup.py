@@ -19,8 +19,8 @@ One list of what the agents need, each line OK, WARN or FAIL with what to do:
   2. settings     every secret and variable the workflows read is set, on the
                   right tab - names only: GitHub never returns a value, and
                   this script never prints one
-  3. identity     the agents' GitHub App (GH_APP_CLIENT_ID, GH_APP_PRIVATE_KEY),
-                  else a personal token (GH_PAT)
+  3. identity     which identity the agents act as - the repository host
+                  adapter's own check (GitHub: the agents' App, else GH_PAT)
   4. labels       the repository labels a person adds to a pull request
                   (defects.raise_label, the Agent 4 full_label)
   5. tracker      the credentials work; every issue type and link type the
@@ -57,8 +57,6 @@ HOST_LABELS = (
      "Run every browser test on this pull request, not a selection (X1)"),
 )
 
-_REF = re.compile(r"\$\{\{\s*(secrets|vars)\.([A-Za-z0-9_]+)\s*\}\}")
-_ENV_REF = re.compile(r"^\s*([A-Z][A-Z0-9_]*):\s*\$\{\{\s*(secrets|vars)\.([A-Za-z0-9_]+)")
 
 
 def _tab(kind: str) -> str:
@@ -70,28 +68,41 @@ def _tab(kind: str) -> str:
 # What the workflows read
 # ─────────────────────────────────────────────────────────────
 
-def workflows_dir(root: Path = PROJECT_ROOT) -> Path:
-    """The workflows of the repository the project lives in: its own
-    .github/workflows, else the framework's (a project folder inside it)."""
-    own = Path(root) / ".github" / "workflows"
-    return own if own.is_dir() else FRAMEWORK_ROOT / ".github" / "workflows"
+def pipeline_system() -> str:
+    """The CI system whose pipeline files are read: the one running this,
+    else the configured repository host's own."""
+    from core import ci_env
+    if ci_env.in_ci():
+        return ci_env.system()
+    from integrations.repo_host import configured_type
+    return configured_type()
 
 
-def workflow_references(directory: Path) -> tuple[dict, dict]:
-    """({(kind, name): [workflow files]}, {ENV_NAME: (kind, name)}) for every
-    `${{ secrets.X }}` / `${{ vars.X }}` the workflows read. GITHUB_TOKEN is
-    GitHub's own and left out."""
+def workflow_files(root: Path = PROJECT_ROOT, system_: str | None = None) -> list:
+    """The pipeline files of the repository the project lives in: its own,
+    else the framework's (a project folder inside it) - core.ci_env knows
+    where each CI system keeps them."""
+    from core import ci_env
+    system_ = system_ or pipeline_system()
+    return ci_env.pipeline_files(root, system_) or ci_env.pipeline_files(FRAMEWORK_ROOT, system_)
+
+
+def workflow_references(files, system_: str | None = None) -> tuple[dict, dict]:
+    """({(kind, name): [pipeline files]}, {ENV_NAME: (kind, name)}) for every
+    setting the pipeline files read (core.ci_env.setting_references). The CI
+    system's own token is left out. `files` may be a folder (its *.yml)."""
+    from core import ci_env
+    system_ = system_ or pipeline_system()
+    if isinstance(files, (str, Path)) and Path(files).is_dir():
+        files = sorted(Path(files).glob("*.y*ml"))
     refs: dict = {}
     env: dict = {}
-    for path in sorted(Path(directory).glob("*.y*ml")):
-        text = path.read_text(encoding="utf-8")
-        for kind, name in _REF.findall(text):
-            if name != "GITHUB_TOKEN":
-                refs.setdefault((kind, name), set()).add(path.name)
-        for line in text.splitlines():
-            m = _ENV_REF.match(line)
-            if m and m.group(3) != "GITHUB_TOKEN":
-                env.setdefault(m.group(1), (m.group(2), m.group(3)))
+    for path in files:
+        found, envs = ci_env.setting_references(Path(path).read_text(encoding="utf-8"), system_)
+        for kind, name in found:
+            refs.setdefault((kind, name), set()).add(Path(path).name)
+        for env_name, kind, name in envs:
+            env.setdefault(env_name, (kind, name))
     return {k: sorted(v) for k, v in refs.items()}, env
 
 
@@ -101,8 +112,8 @@ def required_settings(env: dict) -> set:
     (config.tracker_env_vars / host_env_vars) and the model's, as the
     workflows fill them (GITHUB_REPO from vars.GH_REPO, say). GITHUB_TOKEN is
     the identity's."""
-    from config import REQUIRED_LLM_ENV_VARS, host_env_vars, tracker_env_vars
-    names = tracker_env_vars() + REQUIRED_LLM_ENV_VARS + host_env_vars()
+    from config import model_env_vars, host_env_vars, tracker_env_vars
+    names = tracker_env_vars() + model_env_vars() + host_env_vars()
     return {env[n] for n in names if n in env}
 
 
@@ -126,6 +137,7 @@ def settings_checks(refs: dict, env: dict, present: dict | None,
                       "'Variables: read'), or compare them with GUIDE.md 'CI secrets' by hand.")]
     have = {"secrets": set(present.get("secrets", [])), "vars": set(present.get("variables", []))}
     required = required_settings(env)
+    identity = identity_settings()
     out = []
     for (kind, name), files in sorted(refs.items(), key=lambda kv: (kv[0][0], kv[0][1])):
         if name in _CLIENT_ONLY and not client:
@@ -145,7 +157,7 @@ def settings_checks(refs: dict, env: dict, present: dict | None,
                                           and "QA_IMAGE" not in have["vars"]):
             out.append(Check(label, FAIL, f"not set - the agents stop without it ({used})",
                              f"Add {name} on the {_tab(kind)} tab (GUIDE.md 'CI secrets')."))
-        elif name in ("GH_APP_CLIENT_ID", "GH_APP_PRIVATE_KEY", "GH_PAT"):
+        elif name in identity:
             continue                                   # the identity check says what is needed
         else:
             out.append(Check(label, WARN, f"not set - optional, read by {used}",
@@ -201,7 +213,26 @@ def tracker_settings_check(present: dict | None, environ=os.environ,
     them - .github/actions/tracker-settings hands on whichever the adapter
     declares, from the secrets or the variables - so either tab will do."""
     from integrations import tracker
+    return adapter_settings_check(tracker, present, environ, from_environment)
+
+
+def model_settings_check(present: dict | None, environ=os.environ,
+                         from_environment: bool = False) -> list[Check]:
+    """The variables the configured model provider declares
+    (integrations.model_provider required_env / optional_env), handed on by
+    .github/actions/model-settings the same way as the tracker's."""
+    from integrations import model_provider
+    return adapter_settings_check(model_provider, present, environ, from_environment,
+                                  what="model provider")
+
+
+def adapter_settings_check(adapter, present: dict | None, environ=os.environ,
+                           from_environment: bool = False, what: str = "") -> list[Check]:
+    """One check per variable an adapter module declares (required_env,
+    optional_env): set on either tab, or - in CI - handed to this step."""
+    tracker = adapter
     kind = tracker.configured_type()
+    label = f"{kind} {what}".strip()
     if not from_environment and present is None:
         return [Check(f"settings: {kind}", WARN, "the repository's secrets could not be listed",
                       f"Check by hand that {', '.join(tracker.required_env())} are set.")]
@@ -212,38 +243,47 @@ def tracker_settings_check(present: dict | None, environ=os.environ,
     out = []
     for name in tracker.required_env():
         out.append(Check(f"settings: {name}", OK if is_set(name) else FAIL,
-                         f"the {kind} adapter needs it" + ("" if is_set(name) else " - not set"),
+                         f"the {label} adapter needs it" + ("" if is_set(name) else " - not set"),
                          "" if is_set(name) else
                          f"Add {name} on the secrets tab (a token) or the variables tab."))
     for name in tracker.optional_env():
         out.append(Check(f"settings: {name}", OK if is_set(name) else WARN,
-                         f"optional for the {kind} adapter" + ("" if is_set(name) else " - not set"),
+                         f"optional for the {label} adapter" + ("" if is_set(name) else " - not set"),
                          "" if is_set(name) else f"Set {name} when a feature needs it (GUIDE.md)."))
     return out
 
 
+_LEVELS = {"ok": OK, "warn": WARN, "fail": FAIL}
+
+
+def _host_light():
+    try:
+        from integrations.repo_host import light
+        return light()
+    except Exception:                                              # noqa: BLE001
+        return None
+
+
+def identity_settings() -> tuple:
+    """The settings the host adapter's identity check reads (its
+    IDENTITY_SETTINGS): the settings check leaves them to it."""
+    return tuple(getattr(_host_light(), "IDENTITY_SETTINGS", ()) or ())
+
+
 def identity_check(present: dict | None) -> Check:
+    """Which identity the agents act as - the repository host's own check
+    (its light module's identity_status), from the settings' names."""
     from integrations.repo_host import configured_type
     host = configured_type()
-    if host != "github":
+    status = getattr(_host_light(), "identity_status", None)
+    if not callable(status):
         return Check("identity", WARN,
-                     f"not checked - the agents' identity on {host!r} is its adapter's",
+                     f"not checked - the {host!r} adapter has no identity check",
                      "See REUSE_FOR_NEW_PROJECT.md 'Another repository host'.")
     if present is None:
         return Check("identity", WARN, "not checked - the settings could not be listed")
-    secrets, variables = set(present.get("secrets", [])), set(present.get("variables", []))
-    if "GH_APP_CLIENT_ID" in variables and "GH_APP_PRIVATE_KEY" in secrets:
-        return Check("identity", OK, "the agents' GitHub App (GH_APP_CLIENT_ID, GH_APP_PRIVATE_KEY)")
-    if "GH_PAT" in secrets:
-        return Check("identity", WARN,
-                     "a personal token (GH_PAT): the agents act as a person, and the "
-                     "token expires",
-                     "Set up the agents' GitHub App (GUIDE.md 'Agent identity') and add "
-                     "GH_APP_CLIENT_ID (variable) and GH_APP_PRIVATE_KEY (secret).")
-    return Check("identity", FAIL,
-                 "neither the GitHub App nor GH_PAT is set: no agent can push a branch, "
-                 "open a pull request or start another workflow",
-                 "Set up the agents' GitHub App (GUIDE.md 'Agent identity').")
+    level, detail, fix = status(present.get("secrets", []), present.get("variables", []))
+    return Check("identity", _LEVELS.get(level, WARN), detail, fix)
 
 
 # ─────────────────────────────────────────────────────────────
@@ -376,6 +416,15 @@ def _connect(kind: str):
         return None, f"{type(exc).__name__}: {str(exc)[:160]}"
 
 
+def _tracker_names() -> list:
+    """The variables the configured tracker adapter needs."""
+    try:
+        from config import tracker_env_vars
+        return tracker_env_vars()
+    except Exception:                                              # noqa: BLE001
+        return ["the tracker adapter's settings"]
+
+
 def _call(obj, name: str, *args):
     fn = getattr(obj, name, None) if obj is not None else None
     if not callable(fn):
@@ -395,7 +444,7 @@ def run(root: Path, *, apply: bool = False, crawl: bool = False,
         config = {}                       # the project check says what is missing
     sections = [("1. Project", run_checks(root))]
 
-    refs, env = workflow_references(workflows_dir(root))
+    refs, env = workflow_references(workflow_files(root))
     host, host_why = _connect("repo host")
     if from_environment:
         present, why = present_in_environment(refs), ""
@@ -404,6 +453,7 @@ def run(root: Path, *, apply: bool = False, crawl: bool = False,
     client = (Path(root) / ".framework-version").is_file() and (Path(root) / ".github").is_dir()
     sections.append(("2. Secrets and variables", settings_checks(refs, env, present, why, client)
                      + tracker_settings_check(present, from_environment=from_environment)
+                     + model_settings_check(present, from_environment=from_environment)
                      + [login_check(present, from_environment=from_environment)]))
     sections.append(("3. Agent identity", [identity_check(present)]))
 
@@ -417,7 +467,7 @@ def run(root: Path, *, apply: bool = False, crawl: bool = False,
     tracker_part = [Check("tracker: credentials", OK, f"accepted ({access.get('who')})")
                     if access else
                     Check("tracker: credentials", FAIL, f"refused or missing ({awhy})",
-                          "Set JIRA_URL, JIRA_EMAIL, JIRA_API_TOKEN, JIRA_PROJECT_KEY "
+                          f"Set {', '.join(_tracker_names())} "
                           "(GUIDE.md 'Environment variables').")]
     facts, fwhy = (None, awhy) if not access else _call(tracker, "setup_facts")
     sections.append(("5. Tracker", tracker_part + tracker_checks(config, facts, fwhy)))

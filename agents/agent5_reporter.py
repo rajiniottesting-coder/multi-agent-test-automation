@@ -56,7 +56,7 @@ from core.llm_client import LLMClient
 from core.schemas import RunReport, StoryCommentDraft, TestResult
 from config import (
     tracker_env_vars,
-    REQUIRED_LLM_ENV_VARS,
+    model_env_vars,
     validate_required_env,
 )
 from config.paths import PROMPTS_DIR, PROJECT_ROOT
@@ -1003,7 +1003,7 @@ def main():
     enforce()            # a misspelt or mistyped key in config.yaml stops the run here (P0-6)
 
     # Fast-fail on missing config
-    validate_required_env(tracker_env_vars() + REQUIRED_LLM_ENV_VARS)
+    validate_required_env(tracker_env_vars() + model_env_vars())
 
     reports_dir = Path(args.reports_dir).resolve()
 

@@ -12,7 +12,10 @@ Usage:
     python scripts/gateway_probe.py
     python scripts/gateway_probe.py --model claude-sonnet-4-5   # probe a specific model
 
-Reads OPENAI_API_BASE / OPENAI_API_KEY / LLM_MODEL from the environment (.env).
+A probe of the built-in `openai_compatible` model provider's endpoint
+(integrations/openai_compatible.py): it speaks that protocol and reads that
+provider's variables, plus LLM_MODEL (else model_provider.default_model). With
+another provider configured it says so and stops.
 
 FULL FLAG REFERENCE
 -------------------
@@ -45,9 +48,15 @@ try:
 except ImportError:
     pass
 
-BASE = (os.getenv("OPENAI_API_BASE") or "").rstrip("/")
-KEY = os.getenv("OPENAI_API_KEY") or ""
-DEFAULT_MODEL = os.getenv("LLM_MODEL", "claude-opus-4-6")
+ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from integrations import model_provider                                 # noqa: E402
+from integrations.openai_compatible import BASE as BASE_VAR, KEY as KEY_VAR  # noqa: E402
+
+BASE = (os.getenv(BASE_VAR) or "").rstrip("/")
+KEY = os.getenv(KEY_VAR) or ""
+DEFAULT_MODEL = (os.getenv("LLM_MODEL") or "").strip() or model_provider.default_model()
 
 # Anthropic's minimum cacheable prefix is 1024 tokens (2048 for Haiku-class).
 # ~40 chars/sentence * 260 ≈ 10k chars ≈ 2.5k tokens — comfortably over.
@@ -62,7 +71,12 @@ def _headers() -> dict:
 
 
 def check_env() -> None:
-    missing = [n for n, v in [("OPENAI_API_BASE", BASE), ("OPENAI_API_KEY", KEY)] if not v]
+    kind = model_provider.configured_type()
+    if kind != "openai_compatible":
+        print(f"❌ The configured model provider is {kind!r}: this probe speaks the "
+              "openai_compatible provider's protocol only.")
+        sys.exit(1)
+    missing = [n for n, v in [(BASE_VAR, BASE), (KEY_VAR, KEY)] if not v]
     if missing:
         print(f"❌ Missing env var(s): {', '.join(missing)}")
         print("   Set them in .env (see .env.example) and re-run.")

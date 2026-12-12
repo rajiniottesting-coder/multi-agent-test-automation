@@ -20,6 +20,8 @@ pipeline {
   parameters { string(name: 'AGENT', defaultValue: 'agent1') }
   environment {
     QA_PROJECT_ROOT = "${WORKSPACE}"
+    // The adapters' credentials: here the default Jira tracker's and
+    // openai_compatible model provider's (another adapter declares its own).
     JIRA_API_TOKEN = credentials('jira-api-token')
     OPENAI_API_KEY = credentials('openai-api-key')
   }
