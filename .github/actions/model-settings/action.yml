@@ -12,6 +12,10 @@
 # job runner (core/job_runner.py) gives the key only to the agents' own steps:
 #   secrets: ${{ toJSON(secrets) }}
 #   vars: ${{ toJSON(vars) }}
+#
+# Every LATER step of the job gets them (GITHUB_ENV): after this action only
+# the framework's own steps and GitHub's own pinned actions (actions/*) may
+# run - tests/unit/test_model_provider.py fails on any other.
 name: Model settings
 description: Hands the configured model provider's settings (from secrets and variables) to the job's later steps.
 inputs:

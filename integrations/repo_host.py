@@ -360,7 +360,9 @@ def register_adapter(name: str, factory, required_env: Optional[list] = None,
     pr_url(). `light_module`: the dotted name of its dependency-free module
     (light()). `credentials`: (token variable, repository variable) among
     them - a pipeline job gives each step the token of its role (credentials())."""
+    global GENERATION
     key = name.strip().lower()
+    GENERATION += 1
     _ADAPTERS[key] = factory
     if required_env is not None:
         _REQUIRED_ENV[key] = list(required_env)
@@ -371,6 +373,10 @@ def register_adapter(name: str, factory, required_env: Optional[list] = None,
     if credentials is not None:
         _CREDENTIALS[key] = tuple(credentials)
 
+
+# Bumped by every registration: a reader that caches the declared names
+# (core/redaction.adapter_credentials) knows they changed.
+GENERATION = 0
 
 # The variables each built-in adapter reads; a registered one names its own.
 _REQUIRED_ENV: dict[str, list] = {"github": ["GITHUB_TOKEN", "GITHUB_REPO"]}

@@ -65,6 +65,9 @@ def _openai_compatible() -> ModelProvider:
 
 
 _FACTORIES[DEFAULT_TYPE] = _openai_compatible
+# Bumped by every registration: a reader that caches the declared names
+# (core/redaction.adapter_credentials) knows they changed.
+GENERATION = 0
 
 
 def register_provider(name: str, factory: Callable[[], ModelProvider],
@@ -77,7 +80,9 @@ def register_provider(name: str, factory: Callable[[], ModelProvider],
     agent before it starts); `optional_env`: the ones it reads when set;
     `credentials`: the secret ones among them (handed only to `llm` steps,
     removed from every log)."""
+    global GENERATION
     key = name.strip().lower()
+    GENERATION += 1
     _FACTORIES[key] = factory
     _REQUIRED_ENV[key] = list(required_env or [])
     _OPTIONAL_ENV[key] = list(optional_env or [])

@@ -10,6 +10,7 @@ redaction, the setup check and the support bundle all ask it.
 from __future__ import annotations
 
 import json
+import re
 from types import SimpleNamespace
 
 import pytest
@@ -156,9 +157,71 @@ def test_no_pipeline_names_the_providers_variables():
     for path in sorted((root / ".github" / "workflows").glob("*.yml")):
         text = path.read_text(encoding="utf-8")
         assert "secrets.OPENAI_" not in text and "vars.OPENAI_" not in text, path.name
-        assert "'claude-" not in text, f"{path.name}: the default model is config.yaml's"
+        assert not re.search(r"\b(claude|gpt|gemini|llama|mistral)-[\w.-]*\d", text), \
+            f"{path.name}: names a model - the default model is config.yaml's"
     action = (root / ".github" / "actions" / "model-settings" / "action.yml").read_text()
     assert "scripts/model_settings.py" in action
+
+
+def test_after_a_settings_action_only_trusted_steps_run():
+    """tracker-settings and model-settings hand their values to the job's
+    LATER steps (GITHUB_ENV, as a secret where it is one). A step after them
+    may only be the framework's own (a qa job step, a local action) or
+    GitHub's own pinned actions (actions/*) - no other third-party action
+    ever runs beside a tracker token or a model key. Inside `qa job` the job
+    runner gives each credential only to the steps of its role."""
+    import yaml
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[2]
+    seen = 0
+    for path in sorted((root / ".github" / "workflows").glob("*.yml")):
+        for name, job in (yaml.safe_load(path.read_text(encoding="utf-8"))["jobs"] or {}).items():
+            steps = job.get("steps") or []
+            first = next((i for i, st in enumerate(steps)
+                          if re.search(r"/actions/(tracker|model)-settings$", str(st.get("uses", "")))),
+                         None)
+            if first is None:
+                continue
+            seen += 1
+            for st in steps[first + 1:]:
+                use = str(st.get("uses", ""))
+                assert not use or use.startswith(("./", "actions/")), \
+                    f"{path.name} {name}: {use} runs after an adapter's settings were handed on"
+    assert seen >= 10
+
+
+def test_the_declared_names_are_read_once_per_configuration(providers, monkeypatch):
+    """Redaction asks the adapters for their credentials on every log record:
+    they are read once per configuration and registration, and a project
+    module that logs while it loads does not load again."""
+    from core import redaction
+    from integrations import model_provider as mp
+    root = providers("model_provider:\n  type: acme\n  adapter_module: adapters/acme_log.py\n")
+    (root / "adapters").mkdir()
+    (root / "adapters" / "acme_log.py").write_text(
+        "import logging\n"
+        "from integrations.model_provider import register_provider\n"
+        "import builtins\n"
+        "builtins.ACME_LOADS = getattr(builtins, 'ACME_LOADS', 0) + 1\n"
+        "logging.getLogger('acme').warning('loading the acme provider')\n"
+        "register_provider('acme', object, required_env=['ACME_AUTH'], credentials=('ACME_AUTH',))\n",
+        encoding="utf-8")
+    reads = []
+    real = redaction._read_adapter_credentials
+    monkeypatch.setattr(redaction, "_read_adapter_credentials",
+                        lambda: reads.append(1) or real())
+    import builtins
+    monkeypatch.setattr(builtins, "ACME_LOADS", 0, raising=False)
+    redaction.redact_log_records()           # its log line comes back to redaction
+    assert "ACME_AUTH" in redaction.adapter_credentials()
+    assert builtins.ACME_LOADS == 1, "the module loaded once"
+    loaded = reads[:]
+    for _ in range(50):
+        assert "ACME_AUTH" in redaction.adapter_credentials()
+    assert reads == loaded, "read again with nothing changed"
+    mp.register_provider("other", object, credentials=("OTHER_AUTH",))
+    redaction.adapter_credentials()
+    assert len(reads) == len(loaded) + 1, "a registration is seen"
 
 
 def test_run_events_are_the_frameworks_words():

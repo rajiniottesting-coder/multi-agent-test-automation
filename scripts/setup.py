@@ -230,23 +230,22 @@ def adapter_settings_check(adapter, present: dict | None, environ=os.environ,
                            from_environment: bool = False, what: str = "") -> list[Check]:
     """One check per variable an adapter module declares (required_env,
     optional_env): set on either tab, or - in CI - handed to this step."""
-    tracker = adapter
-    kind = tracker.configured_type()
+    kind = adapter.configured_type()
     label = f"{kind} {what}".strip()
     if not from_environment and present is None:
-        return [Check(f"settings: {kind}", WARN, "the repository's secrets could not be listed",
-                      f"Check by hand that {', '.join(tracker.required_env())} are set.")]
+        return [Check(f"settings: {label}", WARN, "the repository's secrets could not be listed",
+                      f"Check by hand that {', '.join(adapter.required_env())} are set.")]
     def is_set(name):
         if from_environment:
             return bool((environ.get(name) or "").strip())
         return name in present.get("secrets", []) or name in present.get("variables", [])
     out = []
-    for name in tracker.required_env():
+    for name in adapter.required_env():
         out.append(Check(f"settings: {name}", OK if is_set(name) else FAIL,
                          f"the {label} adapter needs it" + ("" if is_set(name) else " - not set"),
                          "" if is_set(name) else
                          f"Add {name} on the secrets tab (a token) or the variables tab."))
-    for name in tracker.optional_env():
+    for name in adapter.optional_env():
         out.append(Check(f"settings: {name}", OK if is_set(name) else WARN,
                          f"optional for the {label} adapter" + ("" if is_set(name) else " - not set"),
                          "" if is_set(name) else f"Set {name} when a feature needs it (GUIDE.md)."))
