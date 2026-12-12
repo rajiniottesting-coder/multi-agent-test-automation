@@ -430,14 +430,31 @@ def test_a_step_running_the_pull_requests_code_never_starts_beside_a_foreign_cre
 
 
 def test_a_step_stopped_at_its_timeout_takes_what_it_started_with_it(ci, tmp_path):
-    late = tmp_path / "late.txt"
-    child = f"import time; time.sleep(2); open({str(late)!r}, 'w').write('x')"
-    job = _job(Step("s", "S", _py(f"import subprocess, sys; subprocess.Popen([sys.executable, '-c', "
-                                  f"{child!r}]); import time; time.sleep(30)"), timeout_s=1))
-    import time
+    """The step's child is gone when run() returns - checked by its process
+    id, with no fixed wait."""
+    pid_file = tmp_path / "child.pid"
+    job = _job(Step("s", "S", _py(
+        "import subprocess, sys, time; "
+        "p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)']); "
+        f"open({str(pid_file)!r}, 'w').write(str(p.pid)); time.sleep(30)"), timeout_s=1))
     assert jr.run(job) == 1
-    time.sleep(2.5)
-    assert not late.exists(), "the step's own child was stopped with it"
+    pid = int(pid_file.read_text())
+    import time
+    deadline = time.monotonic() + 5            # the kill is sent; the kernel reaps at once
+    while time.monotonic() < deadline:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            break
+        try:
+            with open(f"/proc/{pid}/stat", encoding="utf-8") as stat:   # a zombie is gone too
+                if stat.read().split()[2] == "Z":
+                    break
+        except FileNotFoundError:
+            break
+        time.sleep(0.05)
+    else:
+        raise AssertionError("the step's own child outlived it")
 
 
 def test_in_every_workflow_the_pull_requests_code_runs_in_a_step_with_no_token():
