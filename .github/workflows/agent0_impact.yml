@@ -155,8 +155,12 @@ jobs:
         with:
           python-version: "3.13"
           cache: "pip"
-      - if: env.QA_IN_IMAGE != 'true'
+      - name: Install Python dependencies
+        id: deps
         run: |
+          # Image mode: the step succeeds (the job's step reads its outcome);
+          # the framework's image has them already.
+          if [ "${QA_IN_IMAGE:-}" = "true" ]; then echo "The framework's image has them already."; exit 0; fi
           python -m pip install --upgrade pip
           if [ -f "$QA_FRAMEWORK_ROOT/requirements.lock" ]; then
             pip install --require-hashes -r "$QA_FRAMEWORK_ROOT/requirements.lock"
@@ -175,6 +179,10 @@ jobs:
         # The nightly drift report (through the repository host), Agent 0 on
         # a story or a scan, then Agent 1 started when a story waits for it -
         # the framework's steps (scripts/qa_job.py).
+        # Its always-steps run after a failed earlier step too, as the
+        # workflow's always() steps did; not when the dependencies are missing
+        # (there would be no script to start).
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         env:
           QA_JOB_STATUS: ${{ job.status }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}

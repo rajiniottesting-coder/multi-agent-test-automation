@@ -213,7 +213,7 @@ def _review_fix_env(c: Ctx) -> dict:
 
 AGENT2_FIX = Job("agent2-fix", "Agent 2: the fix a pull request's reviewer asked for", [
     Step("refuse", "Refuse a run that names no review", None,
-         when=lambda c: not _fix_asked(c), do=_refuse("Give a review id or a /fix comment id.")),
+         when=lambda c: SUCCESS(c) and not _fix_asked(c), do=_refuse("Give a review id or a /fix comment id.")),
     Step("fix", "Run Agent 2 (review fix)", _review_fix, creds=("llm", "agent"),
          when=lambda c: SUCCESS(c) and _fix_asked(c),
          env=_review_fix_env),
@@ -269,7 +269,7 @@ def _coverage(c: Ctx) -> Optional[list]:
 
 
 COVERAGE = Job("agent1-coverage", "Agent 1: the coverage map for existing test cases", [
-    Step("refuse", "Refuse a run that names no story", None, when=lambda c: not _coverage_asked(c),
+    Step("refuse", "Refuse a run that names no story", None, when=lambda c: SUCCESS(c) and not _coverage_asked(c),
          do=_refuse("Name the stories, or tick 'all'.")),
     Step("map", "Map the stories", _coverage, creds=("llm",), env=LIGHT,
          when=lambda c: SUCCESS(c) and _coverage_asked(c)),

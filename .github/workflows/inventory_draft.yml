@@ -73,9 +73,12 @@ jobs:
           python-version: "3.13"
           cache: "pip"
 
-      - if: env.QA_IN_IMAGE != 'true'
-        name: Install Python dependencies
+      - name: Install Python dependencies
+        id: deps
         run: |
+          # Image mode: the step succeeds (the job's step reads its outcome);
+          # the framework's image has them already.
+          if [ "${QA_IN_IMAGE:-}" = "true" ]; then echo "The framework's image has them already."; exit 0; fi
           python -m pip install --upgrade pip
           pip install --require-hashes -r "$QA_FRAMEWORK_ROOT/requirements.lock"
 
@@ -88,6 +91,10 @@ jobs:
         # The browser (unless the image has it), the crawl with the
         # application's logins, the draft on the summary page - the
         # framework's steps (scripts/qa_job.py).
+        # Its always-steps run after a failed earlier step too, as the
+        # workflow's always() steps did; not when the dependencies are missing
+        # (there would be no script to start).
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         id: draft
         env:
           QA_JOB_STATUS: ${{ job.status }}
