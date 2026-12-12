@@ -338,7 +338,7 @@ def _job_with_the_check() -> tuple:
     raise AssertionError("no Agent 4 job runs the code safety check")
 
 
-def test_agent4_checks_before_any_step_that_has_the_login():
+def test_agent4_checks_before_any_step_that_has_the_login(monkeypatch):
     from core import job_runner as jr
     from scripts.qa_job import JOBS
     job = JOBS["agent4-test"]
@@ -353,15 +353,13 @@ def test_agent4_checks_before_any_step_that_has_the_login():
     import scripts.check_code_safety as ccs
     import sys as _sys
     seen = []
-    orig = ccs.main
-    ccs.main = lambda argv: seen.append((argv, _sys.stdin.read() if "--stdin" in argv else "")) or 0
-    try:
-        agent4_steps.pr_files, real = (lambda pr, without_removed=False: ["pages/a.py", "tests/b.py"]), agent4_steps.pr_files
-        assert agent4_steps.safety(1) == 0
-        agent4_steps.pr_files = lambda pr, without_removed=False: None
-        assert agent4_steps.safety(1) == 0
-    finally:
-        ccs.main, agent4_steps.pr_files = orig, real
+    monkeypatch.setattr(ccs, "main", lambda argv: seen.append(
+        (argv, _sys.stdin.read() if "--stdin" in argv else "")) or 0)
+    monkeypatch.setattr(agent4_steps, "pr_files",
+                        lambda pr, without_removed=False: ["pages/a.py", "tests/b.py"])
+    assert agent4_steps.safety(1) == 0
+    monkeypatch.setattr(agent4_steps, "pr_files", lambda pr, without_removed=False: None)
+    assert agent4_steps.safety(1) == 0
     assert seen == [(["--stdin"], "pages/a.py\ntests/b.py"), (["--all"], "")]
     assert [e for e in ("pull_request", "push", "schedule") if check.when(jr.Ctx(e, {}))] == \
         ["pull_request"]
