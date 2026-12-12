@@ -126,6 +126,11 @@ setting below that is missing, and what each one is for.
 | `JIRA_URL`, `JIRA_PROJECT_KEY`, `JIRA_BOARD_ID`, `OPENAI_API_BASE`, `LLM_MODEL`, `LLM_MODEL_LIGHT` | variable | the agents |
 | `JIRA_EMAIL`, `JIRA_API_TOKEN`, `OPENAI_API_KEY` | secret | the agents |
 
+`JIRA_*` and `OPENAI_*` are the default adapters' names (the Jira tracker, the
+openai_compatible model provider). Another tracker or model provider declares
+its own; the workflows hand on whichever the configured adapter declares
+(`tracker-settings`, `model-settings`), so they need no edit.
+
 The full list, with what each one does, is the framework's GUIDE ("CI
 secrets"); the Setup check reads it from the workflows themselves.
 

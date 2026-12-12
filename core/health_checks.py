@@ -327,7 +327,8 @@ def check_model(mode: str, models=None) -> Finding | None:
         return Finding(alert, True, "The model endpoint refused the pipeline's request",
                        "; ".join(refused)[:800] + ". Agents that call the model stop until "
                        "this is fixed: check the key, its spend limit at the provider (per "
-                       "model, if the provider sets one), and OPENAI_API_BASE.")
+                       "model, if the provider sets one), and the provider's settings ("
+                       + ", ".join(_provider_settings()) + ").")
     if unknown == len(names):
         return None
     return Finding(alert, False, "The model endpoint answers")
@@ -338,13 +339,16 @@ def _probe_model(mode: str, name: str | None):
     when nothing is known (the pipeline's own budget stopped the probe)."""
     try:
         if mode == "models":
-            import requests
-            base = (os.getenv("OPENAI_API_BASE") or _client_default_base()).rstrip("/")
-            resp = requests.get(f"{base}/models", timeout=30,
-                                headers={"Authorization": f"Bearer {os.getenv('OPENAI_API_KEY', '')}"})
-            if resp.status_code >= 400:
-                raise RuntimeError(f"HTTP {resp.status_code}")
-        else:
+            # The provider's own no-cost check of the key (the built-in
+            # openai_compatible lists the endpoint's models); a provider
+            # without one is checked with a call, as in `call` mode.
+            from integrations import model_provider
+            check = getattr(model_provider.get_provider(), "check_endpoint", None)
+            if callable(check):
+                check()
+                return ""
+            mode = "call"
+        if mode != "models":
             from core import llm_client
             saved = os.environ.get("LLM_MODEL")
             if name:
@@ -381,12 +385,13 @@ def _probe_model(mode: str, name: str | None):
     return ""
 
 
-def _client_default_base() -> str:
-    """The endpoint the model client itself uses when OPENAI_API_BASE is unset
-    - owned by the client library, the same one LLMClient talks to, so the
-    check never names a provider of its own."""
-    from openai import OpenAI
-    return str(OpenAI(api_key="unused").base_url)
+def _provider_settings() -> list:
+    """The configured model provider's variables, for a message."""
+    try:
+        from integrations import model_provider
+        return model_provider.required_env() + model_provider.optional_env() or ["its variables"]
+    except Exception:                                              # noqa: BLE001
+        return ["its variables"]
 
 
 def _redact(text: str) -> str:

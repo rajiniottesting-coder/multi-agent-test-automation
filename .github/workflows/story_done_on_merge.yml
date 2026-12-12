@@ -105,6 +105,15 @@ jobs:
           secrets: ${{ toJSON(secrets) }}
           vars: ${{ toJSON(vars) }}
 
+      - name: The model provider's settings (the ones its adapter declares)
+        # Every later step of the job has them; the job runner (core/job_runner.py)
+        # gives the provider's key to the agents' own steps only.
+        if: ${{ !cancelled() }}
+        uses: ./.github/actions/model-settings
+        with:
+          secrets: ${{ toJSON(secrets) }}
+          vars: ${{ toJSON(vars) }}
+
       - name: Story Done (qa job story-done)
         # Move the story to Done, propose the notes it adds, resume a story
         # whose page was added - the framework's steps (scripts/qa_job.py).
@@ -112,8 +121,6 @@ jobs:
         # from the event (core.ci_env); a run by hand gives the branch.
         env:
           QA_JOB_STATUS: ${{ job.status }}
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-          OPENAI_API_BASE: ${{ vars.OPENAI_API_BASE }}
           LLM_MODEL: ${{ vars.LLM_MODEL }}
           LLM_MODEL_LIGHT: ${{ vars.LLM_MODEL_LIGHT }}
           LLM_MODEL_FALLBACK: ${{ vars.LLM_MODEL_FALLBACK }}

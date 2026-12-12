@@ -108,8 +108,9 @@ def test_a_short_value_is_not_redacted_everywhere():
 
 
 def test_every_secret_a_workflow_passes_is_on_the_list():
-    """A new secret in a workflow must be named in SECRET_ENV, or its value
-    could reach a PR comment or an alert unredacted."""
+    """A new secret in a workflow must be a credential to redaction (a role,
+    an adapter's declared credential, or named like one), or its value could
+    reach a PR comment or an alert unredacted."""
     missing = set()
     for wf in sorted((ROOT / ".github" / "workflows").glob("*.yml")):
         data = yaml.safe_load(wf.read_text(encoding="utf-8"))
@@ -120,7 +121,7 @@ def test_every_secret_a_workflow_passes_is_on_the_list():
                     if re.fullmatch(r"\$\{\{ (secrets|vars)\.\w+ != '' \}\}", str(value)):
                         continue        # whether it is set (the setup check): no value
                     if re.search(r"secrets\.|steps\.identity\.outputs\.token", str(value)):
-                        if name not in redaction.SECRET_ENV:
+                        if not redaction.is_credential_name(name):
                             missing.add(f"{wf.name}: {name}")
     assert not missing, f"credentials passed but not redacted: {sorted(missing)}"
 

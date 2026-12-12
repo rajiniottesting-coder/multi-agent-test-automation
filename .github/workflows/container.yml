@@ -245,13 +245,21 @@ jobs:
           secrets: ${{ toJSON(secrets) }}
           vars: ${{ toJSON(vars) }}
 
+      - name: The model provider's settings (the ones its adapter declares)
+        # For the dry run below only (a run by hand with a story key).
+        if: github.event_name == 'workflow_dispatch' && github.event.inputs.story_key != ''
+        env:
+          QA_PROJECT_ROOT: ${{ github.workspace }}/${{ github.event.inputs.project }}
+        uses: ./.github/actions/model-settings
+        with:
+          secrets: ${{ toJSON(secrets) }}
+          vars: ${{ toJSON(vars) }}
+
       - name: Agent 1 from the image, dry run (by hand, with a story key)
         if: github.event_name == 'workflow_dispatch' && github.event.inputs.story_key != ''
         env:
           IN_STORY_KEY: ${{ github.event.inputs.story_key }}
           IN_PROJECT: ${{ github.event.inputs.project }}
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-          OPENAI_API_BASE: ${{ vars.OPENAI_API_BASE }}
           LLM_MODEL: ${{ vars.LLM_MODEL_LIGHT || vars.LLM_MODEL }}
           LLM_PRICE_INPUT_PER_1M: ${{ vars.LLM_PRICE_INPUT_PER_1M }}
           LLM_PRICE_OUTPUT_PER_1M: ${{ vars.LLM_PRICE_OUTPUT_PER_1M }}
@@ -259,11 +267,12 @@ jobs:
           python3 scripts/qa_project.py --project "$IN_PROJECT" >/dev/null   # a project folder, or refused
           SRC="$GITHUB_WORKSPACE/${IN_PROJECT:-.}"
           chmod -R a+rwX "$SRC"
-          # The tracker's settings by name (the step above handed them on).
+          # The tracker's and the model provider's settings by name (the
+          # steps above handed them on).
           TRACKER_ENV=()
-          for name in ${TRACKER_ENV_NAMES//,/ }; do TRACKER_ENV+=(-e "$name"); done
+          for name in ${TRACKER_ENV_NAMES//,/ } ${MODEL_ENV_NAMES//,/ }; do TRACKER_ENV+=(-e "$name"); done
           docker run --rm -v "$SRC:/project" \
-            -e OPENAI_API_KEY -e OPENAI_API_BASE -e LLM_MODEL -e LLM_PRICE_INPUT_PER_1M \
+            -e LLM_MODEL -e LLM_PRICE_INPUT_PER_1M \
             -e LLM_PRICE_OUTPUT_PER_1M "${TRACKER_ENV[@]}" -e CI=true \
             qa-agents-framework:check agent1 --story "$IN_STORY_KEY" --dry-run
 
