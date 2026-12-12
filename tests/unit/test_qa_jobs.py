@@ -340,11 +340,11 @@ def test_a_step_can_log_record_its_code_and_remove_a_file_first(ci, tmp_path, mo
 def test_a_step_that_keeps_its_output_still_stops_at_its_timeout(ci, tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     import time
-    job = _job(Step("slow", "Slow", _py("import time; print('started', flush=True); time.sleep(8)"),
+    job = _job(Step("slow", "Slow", _py("import time; print('started', flush=True); time.sleep(30)"),
                     log="slow.txt", timeout_s=1))
     began = time.monotonic()
     assert jr.run(job) == 1, "a step stopped at its timeout fails"
-    assert time.monotonic() - began < 7, "stopped at its timeout, not when it ended"
+    assert time.monotonic() - began < 15, "stopped at its timeout, not when it ended"
     assert (tmp_path / "slow.txt").read_text() == "started\n"
 
 
@@ -398,6 +398,17 @@ def test_a_step_running_the_pull_requests_code_never_starts_beside_a_foreign_cre
     assert jr.run(job) == 1 and not mark.exists(), "refused: the run's token is in reach"
     monkeypatch.delenv("QA_RUN_TOKEN")
     assert jr.run(job) == 0 and mark.exists(), "its own role's login is fine"
+
+
+def test_a_step_stopped_at_its_timeout_takes_what_it_started_with_it(ci, tmp_path):
+    late = tmp_path / "late.txt"
+    child = f"import time; time.sleep(2); open({str(late)!r}, 'w').write('x')"
+    job = _job(Step("s", "S", _py(f"import subprocess, sys; subprocess.Popen([sys.executable, '-c', "
+                                  f"{child!r}]); import time; time.sleep(30)"), timeout_s=1))
+    import time
+    assert jr.run(job) == 1
+    time.sleep(2.5)
+    assert not late.exists(), "the step's own child was stopped with it"
 
 
 def test_in_every_workflow_the_pull_requests_code_runs_in_a_step_with_no_token():

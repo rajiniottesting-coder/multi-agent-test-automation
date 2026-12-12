@@ -377,6 +377,29 @@ def _read_dotenv(path: Path) -> dict:
     return values
 
 
+def _kill_group(proc) -> None:
+    """Stop the step and everything it started (pytest-xdist's workers, say):
+    each step runs in a process group of its own."""
+    import signal
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except (OSError, AttributeError):          # gone already, or no process groups
+        proc.kill()
+
+
+def _run_plain(argv: list, env: dict, cwd, timeout: Optional[int] = None) -> int:
+    """subprocess.run's exit code, with the step's whole process group
+    stopped at its timeout (subprocess.TimeoutExpired raised) or when the job
+    itself is interrupted."""
+    proc = subprocess.Popen(argv, env=env, cwd=cwd, start_new_session=True)
+    try:
+        return proc.wait(timeout=timeout)
+    except BaseException:
+        _kill_group(proc)
+        proc.wait()
+        raise
+
+
 def _tee(argv: list, env: dict, cwd, log: Optional[Path] = None,
          timeout: Optional[int] = None) -> tuple:
     """Run argv, printing its output as it comes (and writing it to `log`);
@@ -388,10 +411,11 @@ def _tee(argv: list, env: dict, cwd, log: Optional[Path] = None,
     out = open(log, "w", encoding="utf-8") if log else None
     try:
         with subprocess.Popen(argv, env=env, cwd=cwd, stdout=subprocess.PIPE,
-                              stderr=subprocess.STDOUT, text=True, bufsize=1) as proc:
+                              stderr=subprocess.STDOUT, text=True, bufsize=1,
+                              start_new_session=True) as proc:
             def _stop():
                 stopped.set()
-                proc.kill()
+                _kill_group(proc)
             watchdog = threading.Timer(timeout, _stop) if timeout else None
             if watchdog:
                 watchdog.daemon = True
@@ -403,6 +427,9 @@ def _tee(argv: list, env: dict, cwd, log: Optional[Path] = None,
                     if out:
                         out.write(line)
                 proc.wait()
+            except BaseException:
+                _kill_group(proc)
+                raise
             finally:
                 if watchdog:
                     watchdog.cancel()
@@ -492,7 +519,7 @@ def run(job: Job, phase: Optional[str] = None, base_env: Optional[dict] = None) 
                     if step.summary:
                         ci_env.add_summary(text)
                 else:
-                    code = subprocess.run(real, env=env, cwd=cwd, timeout=step.timeout_s).returncode
+                    code = _run_plain(real, env, cwd, step.timeout_s)
             except subprocess.TimeoutExpired:
                 print(f"{step.name}: stopped after {step.timeout_s} s", flush=True)
                 code = 124
