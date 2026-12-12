@@ -409,7 +409,7 @@ def test_agent4_checks_before_any_step_that_has_the_login(monkeypatch):
     names = [s.get("name") or "" for s in steps]
     login = next(i for i, s in enumerate(steps)
                  if str(s.get("uses", "")).endswith("/actions/app-secrets"))
-    assert steps[login]["if"] == "always() && steps.prepare.outputs.logins == 'true'"
+    assert steps[login]["if"] == "always() && steps.selftest.outputs.logins == 'true'"
     assert next(i for i, n in enumerate(names) if "--phase prepare" in n) < login
 
 

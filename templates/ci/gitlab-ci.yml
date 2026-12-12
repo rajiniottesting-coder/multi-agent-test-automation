@@ -44,16 +44,15 @@ agent4-merge-request:
   resource_group: live-application        # one browser run at a time
   script:
     - cd "$CI_PROJECT_DIR" && touch agent4.env
-    # selftest and run start the pull request's code: they get no token (the
-    # runner refuses them otherwise). The job's shell still holds the tokens
-    # GitLab gave it - rc.5 moves these phases to a job whose `variables:`
-    # blank QA_RUN_TOKEN / QA_AGENT_TOKEN (KNOWN_LIMITATIONS L74).
+    # selftest and run start the pull request's code: the runner refuses them
+    # beside any credential their steps do not hold (tokens, the model's key,
+    # the tracker's settings ...); the framework names those variables
+    # (--names-to-drop) and they are left out of that phase's process. The
+    # job's shell still holds what GitLab gave it - rc.5 moves these phases to
+    # a job whose `variables:` blank them (KNOWN_LIMITATIONS L74).
     - for phase in detect prepare selftest wait run report summary verdict; do
-        case "$phase" in
-          selftest|run) env -u QA_RUN_TOKEN -u QA_AGENT_TOKEN
-                          python -m scripts.qa job agent4-test --phase "$phase" || status=$? ;;
-          *) python -m scripts.qa job agent4-test --phase "$phase" || status=$? ;;
-        esac;
+        drop=$(python -m scripts.qa job agent4-test --phase "$phase" --names-to-drop | sed 's/^/-u /');
+        env $drop python -m scripts.qa job agent4-test --phase "$phase" || status=$?;
       done; exit ${status:-0}
   cache:
     key: allure-history

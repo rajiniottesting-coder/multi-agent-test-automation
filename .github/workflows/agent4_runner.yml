@@ -287,6 +287,7 @@ jobs:
           key: playwright-${{ runner.os }}-${{ hashFiles('requirements.lock', '.qa-framework/requirements.lock') }}
 
       - name: The browser and the framework's self-test (qa job agent4-test --phase selftest)
+        id: selftest
         # The pull request's own code (the unit tests) runs here: before the
         # job holds the logins, and with no token in this step - a process can
         # read its parent's environment, so none may hold one (the runner
@@ -296,10 +297,11 @@ jobs:
           QA_JOB_STATUS: ${{ job.status }}
         run: python -m scripts.qa job agent4-test --phase selftest
 
-      # The logins reach the job only when its code was checked; the job
+      # The logins reach the job only when its code was checked and the
+      # browser installed (`logins`, set by selftest); the job
       # hands them to the browser runs alone (core/job_runner.py, role app).
       - name: The application's login secrets (APP_USER_*, APP_PASSWORD*)
-        if: always() && steps.prepare.outputs.logins == 'true'
+        if: always() && steps.selftest.outputs.logins == 'true'
         uses: ./.github/actions/app-secrets
         with:
           secrets: ${{ toJSON(secrets) }}

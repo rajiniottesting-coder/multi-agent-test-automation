@@ -591,8 +591,12 @@ def run(job: Job, phase: Optional[str] = None, base_env: Optional[dict] = None) 
     for name, fn in job.exports.items():
         try:
             known[name] = fn(c)
-        except Exception:   # a value a later phase decides
-            continue
+        except Exception as e:                                     # noqa: BLE001
+            # A value the pipeline file reads that cannot be told (a broken
+            # setting, say) fails the job visibly - never a silent default.
+            print(ci_env.annotation("error", f"qa job {job.name}: the value '{name}' could not "
+                                    f"be read ({type(e).__name__}: {e})"), flush=True)
+            failed_here = c.failed = True
     ci_env.set_outputs({k: v for k, v in known.items() if v is not None})
     forwarded = {k: c.env[k] for k in job.forward_env if k in c.env}
     if forwarded:

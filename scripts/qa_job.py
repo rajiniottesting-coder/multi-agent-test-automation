@@ -666,7 +666,9 @@ AGENT4_TEST = Job("agent4-test", "Agent 4: run the tests", [
     "e2e": lambda c: c.out("pr_changes", "e2e"),
     "push_e2e": lambda c: c.out("changes", "inventory"),
     "browser_due": lambda c: "true" if _gate(c) else "false",
-    "logins": lambda c: "true" if _gate(c) and _safe(c) else "false",
+    # The logins reach the job only for a browser run that can follow: the
+    # code checked, the browser installed (set by the `selftest` phase).
+    "logins": lambda c: "true" if _gate(c) and _safe(c) and _browser_ok(c) else "false",
     "upload": lambda c: "true" if (not _push(c) or c.out("changes", "inventory") != "false")
               else "false",
 })
@@ -939,6 +941,10 @@ def main(argv=None) -> int:
     ap.add_argument("--input", action="append", help="--plan: an input, name=value")
     ap.add_argument("--assume", action="append",
                     help="--plan: an earlier step's result: step=failure or step.output=value")
+    ap.add_argument("--names-to-drop", action="store_true",
+                    help="print the variables this environment holds that a step of the job "
+                         "(or --phase) running the pull request's code must not be beside - for "
+                         "a pipeline that starts it with `env -u`")
     args = ap.parse_args(argv)
     if args.list or not args.name:
         for job in JOBS.values():
@@ -949,6 +955,14 @@ def main(argv=None) -> int:
     if job is None:
         print(f"qa job: no job {args.name!r} (qa job --list)", file=sys.stderr)
         return 2
+    if args.names_to_drop:
+        import os
+        names = set()
+        for step in job.steps:
+            if args.phase in (None, step.phase):
+                names.update(job_runner.untrusted_exposure(step, dict(os.environ)))
+        print("\n".join(sorted(names)))
+        return 0
     if args.plan:
         for step_id, step_argv in job_runner.plan(
                 job, args.event, _pairs(args.input, "--input"), args.branch,
