@@ -162,6 +162,17 @@ def test_a_failure_before_the_job_counts(ci, monkeypatch, tmp_path):
     assert jr.run(job) == 0 and not mark.exists(), "only the always steps run"
 
 
+def test_a_step_cannot_replace_a_credential_of_a_role_it_does_not_hold(ci, monkeypatch, tmp_path):
+    seen = tmp_path / "env.txt"
+    monkeypatch.setenv("APP_PASSWORD", "real")                    # pragma: allowlist secret
+    fake = "ci_env.export_env({'APP_PASSWORD': 'fake', 'OTHER': 'x'})"  # pragma: allowlist secret
+    job = _job(Step("tests", "Tests", _py(SET + fake)),
+               Step("login", "Login", _py("import os; open(%r, 'w').write(os.environ['APP_PASSWORD']"
+                                          " + os.environ['OTHER'])" % str(seen)), creds=("app",)))
+    assert jr.run(job) == 0
+    assert seen.read_text() == "realx", "only a step holding the role may set its credentials"
+
+
 def test_a_step_runs_without_the_credentials_it_does_not_name(ci, monkeypatch, tmp_path):
     seen = tmp_path / "env.txt"
     monkeypatch.setenv("OPENAI_API_KEY", "k")                     # pragma: allowlist secret
