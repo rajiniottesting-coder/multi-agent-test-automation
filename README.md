@@ -77,7 +77,7 @@ The pipeline never merges its own code. Agents propose; people decide.
 
 Add one call per repair attempt and per corrective retry, and one light call when the gate refuses a story for a method a reserved page object lacks (only when that refusal is new). Every push to an open PR runs Agents 3 and 5 again (one call each). A story that waits for another open PR (see below) has spent its plan call and spends it again on the retry. The measured total is on the story, in its cost comment - except Agent 3's review of the context-update PR, whose branch carries no story key, so its cost appears only in that run's log.
 
-> **Why is Agent 4 only a workflow?** It is pure CI: run pytest, collect junit.xml, screenshots, videos and traces, upload the reports. No model calls and no decisions. Agents 4 and 5 share one workflow. See [GUIDE.md → Agent 4](./docs/GUIDE.md#agent-4-runner).
+> **Why has Agent 4 no agent module?** It runs no model and makes no decisions: run pytest, collect junit.xml, screenshots, videos and traces, keep the reports. Its steps are the framework's job `agent4-test` (`python -m scripts.qa job agent4-test`, `scripts/qa_job.py`), the same on any CI system; Agents 4 and 5 share one workflow. See [GUIDE.md → Agent 4](./docs/GUIDE.md#agent-4-runner).
 
 ---
 

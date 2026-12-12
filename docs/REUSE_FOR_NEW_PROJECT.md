@@ -595,6 +595,16 @@ outputs (`browser_due`, `logins`, `upload`, ...). A port writes the triggers
 and runs the same jobs - `templates/ci/` shows GitLab CI, Azure Pipelines and
 Jenkins.
 
+Two more forms serve the steps between jobs, through the repository host's
+adapter: `qa job --start-pipeline <name> [--ref main] [--input k=v]` starts
+another pipeline (`RepoHost.dispatch_workflow`; the hand-off to Agent 0, the
+agents restarting themselves), and `qa job --fetch-artifact <artifact> <file>
+--to <path>` takes a file from the newest artifact any run kept
+(`get_latest_artifact_file`; Agent 0's scan reads the night's drift report).
+And `qa job <name> [--phase p] --names-to-drop` prints the variables a pipeline
+must leave out of a phase that runs the pull request's code (KNOWN_LIMITATIONS
+L74; the GitLab template starts those phases with `env -u` of them).
+
 What a job reads of its run, the same on every system (`core/ci_env.py`):
 what started it (`event_name()`: pull_request, push, schedule, manual,
 dispatch, review, comment, deployment), its inputs (`inputs()`: GitHub's
