@@ -247,15 +247,30 @@ def credential_roles(name: str, token_var: str = "") -> tuple:
     return ()
 
 
+def _tracker_vars() -> set:
+    """Every variable the configured tracker's adapter declares (its URL and
+    account as well as its token): no step holds them by role, so none may be
+    in reach of the pull request's code. Said in the log when unknown."""
+    try:
+        from integrations import tracker
+        return set(tracker.required_env()) | set(tracker.optional_env())
+    except Exception as e:                                         # noqa: BLE001
+        print(f"qa job: the tracker's variables could not be read ({type(e).__name__}: {e})",
+              file=sys.stderr, flush=True)
+        return set()
+
+
 def untrusted_exposure(step: "Step", env: dict) -> list:
-    """The credentials of a role `step` does not hold that the job's process -
-    and so the pipeline step that started it - holds, when the step runs the
-    pull request's code ([] otherwise)."""
+    """The credentials of a role `step` does not hold - and the tracker's
+    settings - that the job's process, and so the pipeline step that started
+    it, holds, when the step runs the pull request's code ([] otherwise)."""
     if not step.untrusted:
         return []
     token_var = _host_vars()[0]
-    return sorted(k for k, v in env.items() if v and (roles := credential_roles(k, token_var))
-                  and not set(roles) & set(step.creds))
+    tracker = _tracker_vars()
+    return sorted(k for k, v in env.items() if v and (
+        k in tracker or ((roles := credential_roles(k, token_var))
+                         and not set(roles) & set(step.creds))))
 
 
 def _refuse_foreign_credentials(step: "Step", exported: dict) -> dict:
@@ -360,8 +375,11 @@ def plan(job: Job, event: str, inputs: Optional[dict] = None, branch: str = "",
 # ── running ─────────────────────────────────────────────────────
 
 def _state_path(job: Job) -> Path:
+    """One run attempt's phase state: a re-run on a reused runner keeps the
+    run id, never the attempt."""
     run = ci_env.run_id() or "local"
-    return Path(tempfile.gettempdir()) / f"qa-job-{job.name}-{run}.json"
+    attempt = ci_env.run_attempt() or "1"
+    return Path(tempfile.gettempdir()) / f"qa-job-{job.name}-{run}-{attempt}.json"
 
 
 def _read_dotenv(path: Path) -> dict:
@@ -452,7 +470,9 @@ def run(job: Job, phase: Optional[str] = None, base_env: Optional[dict] = None) 
     state_file = _state_path(job)
     first = phase is None or phase == phases[0]
     saved = {}
-    if not first:
+    if first:
+        state_file.unlink(missing_ok=True)      # a run that stopped before its end left it
+    else:
         try:
             saved = json.loads(state_file.read_text(encoding="utf-8"))
         except (OSError, ValueError):

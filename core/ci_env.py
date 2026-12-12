@@ -9,7 +9,7 @@ own variables: the build fails when something does
 
     system()              github | gitlab | azure | jenkins | local
     in_ci()               True inside any of the four
-    run_id(), run_number(), run_url(), workflow(), job()
+    run_id(), run_attempt(), run_number(), run_url(), workflow(), job()
     commit_sha(), repository(), branch(), pr_head_branch(), pull_request_number()
     workspace(), event()  (event: GitHub's event payload; {} elsewhere)
     event_name()          what started the run, the same word on every system
@@ -44,6 +44,10 @@ from pathlib import Path
 _VARS = {
     "run_id": {"github": "GITHUB_RUN_ID", "gitlab": "CI_PIPELINE_ID", "azure": "BUILD_BUILDID",
                "jenkins": "BUILD_ID"},
+    # Which attempt of the run this is: a re-run keeps run_id (GitLab: a
+    # retried job is a new job). Jenkins builds anew, so it has none.
+    "run_attempt": {"github": "GITHUB_RUN_ATTEMPT", "gitlab": "CI_JOB_ID",
+                    "azure": "SYSTEM_JOBATTEMPT"},
     "run_number": {"github": "GITHUB_RUN_NUMBER", "gitlab": "CI_PIPELINE_IID",
                    "azure": "BUILD_BUILDNUMBER", "jenkins": "BUILD_NUMBER"},
     "run_url": {"gitlab": "CI_PIPELINE_URL", "jenkins": "BUILD_URL"},
@@ -113,6 +117,10 @@ def _fact(name: str) -> str:
 
 def run_id() -> str:
     return _fact("run_id")
+
+
+def run_attempt() -> str:
+    return _fact("run_attempt")
 
 
 def run_number() -> str:
