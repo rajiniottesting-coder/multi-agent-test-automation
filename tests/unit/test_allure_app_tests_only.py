@@ -89,9 +89,11 @@ def test_no_results_never_empty_the_history(tmp_path):
 
 
 def test_agent4_prunes_before_generating():
-    wf = (ROOT / ".github/workflows/agent4_runner.yml").read_text()
-    step = wf[wf.index("- name: Generate the Allure report"):wf.index("- name: Upload test report")]
-    assert "agent4_steps allure" in step
+    from scripts.qa_job import JOBS
+    allure = next(s for s in JOBS["agent4-test"].steps if s.id == "allure")
+    from core import job_runner as jr
+    assert jr.argv_of(allure, jr.Ctx("push", {"run_id": "1"}, files={}))[2:4] == \
+        ["scripts.agent4_steps", "allure"]
     import os
     import tempfile
     from types import SimpleNamespace as NS

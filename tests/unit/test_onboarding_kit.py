@@ -795,7 +795,13 @@ def test_every_tool_a_synced_workflow_calls_is_in_the_image():
                              if re.search(rf"(^|[\s|;&(`$]){re.escape(t)}(\s|$)", line.strip())}
     used.discard("docker")              # only named in an error message's advice
     assert used <= in_image, sorted(used - in_image)
-    assert {"gh", "unzip", "git"} <= used           # what the pipeline calls today
+    # what the pipeline calls today: gh (GitHub Pages' check); the jobs' own
+    # steps call git from Python (scripts/reports_store.py), bash (the
+    # browser install) and pytest (the unit gate)
+    assert {"gh"} <= used
+    jobs = (REPO / "scripts" / "qa_job.py").read_text(encoding="utf-8")
+    assert set(re.findall(r'\["(bash|pytest|git)"', jobs)) == {"bash", "pytest"}
+    assert "git" in apt
 
 
 def test_every_flow_a_synced_workflow_runs_is_a_qa_command():
@@ -845,13 +851,16 @@ def test_every_local_action_is_used_from_a_checkout_the_job_has():
 
 
 def test_the_unit_gate_and_the_copy_check_know_which_repository_they_run_in():
-    import yaml
-    steps = {s.get("name"): s for s in yaml.safe_load(
-        (REPO / ".github/workflows/agent4_runner.yml").read_text())["jobs"]["test"]["steps"]}
-    assert steps["Framework self-test (unit tests)"]["if"] == "env.QA_FRAMEWORK_SELF == 'true'"
-    check = steps["A client project's framework files match its release"]
-    assert check["if"] == "env.QA_FRAMEWORK_SELF == 'false'"
-    assert "scripts.client_sync" in check["run"] and "--check" in check["run"]
+    from core import job_runner as jr
+    from scripts.qa_job import JOBS
+    by = {s.id: s for s in JOBS["agent4-test"].steps}
+    for self_, unit, check in (("true", True, False), ("false", False, True)):
+        c = jr.Ctx("push", {}, base_env={"QA_FRAMEWORK_SELF": self_, "QA_PROJECT_ROOT": "/p"},
+                   files={})
+        assert by["unit"].when(c) is unit and by["sync_check"].when(c) is check
+    argv = jr.argv_of(by["sync_check"], jr.Ctx("push", {}, base_env={"QA_PROJECT_ROOT": "/p"}))
+    assert argv[2:] == ["scripts.client_sync", "--root", "/p", "--check"]
+    assert by["unit"].creds == (), "the unit gate runs the pull request's code: no credential"
     action = (REPO / ".github/actions/qa-framework/action.yml").read_text()
     assert ".framework-version" in action and "path: .qa-framework" in action
     assert "ref: ${{ steps.where.outputs.ref }}" in action
@@ -1202,7 +1211,13 @@ def test_the_setup_workflow_passes_every_setting_the_workflows_read():
         sample, {"SET_LLM_MODEL": "true", "SET_OPENAI_API_KEY": "false", "OPENAI_API_KEY": "x"})  # pragma: allowlist secret
     assert present == {"secrets": [], "variables": ["LLM_MODEL"]}
     assert "uses: ./.github/actions/tracker-settings" in text
-    assert "--from-environment" in text and '--apply' in text
+    assert "python -m scripts.qa job setup" in text
+    from core import job_runner
+    from scripts.qa_job import JOBS
+    planned = dict(job_runner.plan(JOBS["setup"], "manual", {"apply": "true"}))["check"]
+    assert planned[3:] == ["--from-environment", "--apply"]
+    assert dict(job_runner.plan(JOBS["setup"], "manual", {}))["check"][3:] == \
+        ["--from-environment"]
 
 
 def test_crawl_drafts_an_inventory_only_when_there_is_none(tmp_path):

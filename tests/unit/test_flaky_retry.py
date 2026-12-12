@@ -206,29 +206,33 @@ def _named(steps, fragment):
 
 
 def test_the_workflow_runs_retries_merges_and_decides_in_that_order():
-    job, steps = _steps()
-    names = [s.get("name") or "" for s in steps]
-    order = ["Run app tests", "Keep only the final attempt", "Retry failed tests once",
-             "Mark what the run learned", "Write test summary", "Decide the E2E result"]
-    idx = [next(i for i, n in enumerate(names) if frag in n) for frag in order]
-    assert idx == sorted(idx)
-    assert names[-1].startswith("Decide the E2E result"), "the result is decided last"
-    run = _named(steps, "Run app tests")
-    assert run["id"] == "e2e" and run["run"] == "python -m scripts.agent4_steps run"
-    retry = _named(steps, "Retry failed tests once")
-    assert "steps.e2e.outputs.exit_code == '1'" in retry["if"]
-    assert retry["run"] == "python -m scripts.agent4_steps retry"
-    assert set(_named(steps, "Run app tests")["env"]) <= set(retry["env"]), \
-        "the retry logs in like the run"
-    assert "--retry reports/junit-retry.xml" in _named(steps, "Mark what the run learned")["run"]
-    decide = _named(steps, "Decide the E2E result")
-    assert "--verdict" in decide["run"] and "steps.e2e.outputs.exit_code" in decide["run"]
-    assert int(job["timeout-minutes"]) >= 40
+    from core import job_runner as jr
+    from scripts.qa_job import JOBS
+    job = JOBS["agent4-test"]
+    by = {s.id: s for s in job.steps}
+    ids = [s.id for s in job.steps]
+    order = ["e2e", "collapse", "retry", "mark", "summary", "verdict"]
+    assert [ids.index(i) for i in order] == sorted(ids.index(i) for i in order)
+    assert ids[-1] == "verdict", "the result is decided last"
+    failed = {"e2e": {"outputs": {"exit_code": "1"}}}
+    planned = dict(jr.plan(job, "push", assume=failed))
+    assert planned["e2e"][2:] == ["scripts.agent4_steps", "run"]
+    assert planned["retry"][2:] == ["scripts.agent4_steps", "retry"]
+    assert "retry" not in dict(jr.plan(job, "push"))
+    c = jr.Ctx("push", {})
+    assert set(by["e2e"].env(c)) <= set(by["retry"].env(c)) and \
+        by["e2e"].creds == by["retry"].creds, "the retry logs in like the run"
+    assert "reports/junit-retry.xml" in planned["mark"]
+    verdict = dict(jr.plan(job, "push", assume={"e2e": {"outputs": {"exit_code": "7"}}}))["verdict"]
+    assert "--verdict" in verdict and verdict[verdict.index("--exit-code") + 1] == "7"
+    wf_job, _ = _steps()
+    assert int(wf_job["timeout-minutes"]) >= 40
 
 
 def test_the_summary_names_flakes(tmp_path):
-    step = _named(_steps()[1], "Write test summary")
-    assert step["run"].strip() == "python3 -m scripts.run_summary"
+    from scripts.qa_job import JOBS
+    step = next(s for s in JOBS["agent4-test"].steps if s.id == "summary")
+    assert step.run[2:] == ["scripts.run_summary"]
     p = _file(tmp_path, _junit(_case("a", props={"flaky": "1", "first_failure": "boom once"}),
                                _case("b")))
     root = ET.parse(p).getroot()

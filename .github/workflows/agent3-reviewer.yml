@@ -125,27 +125,20 @@ jobs:
           secrets: ${{ toJSON(secrets) }}
           vars: ${{ toJSON(vars) }}
 
-      - name: Run Agent 3 (Reviewer)
-        working-directory: ${{ env.QA_DIR || '.' }}
+      - name: Agent 3 (qa job agent3)
+        # The review step is the framework's (scripts/qa_job.py), the same on
+        # every CI system: its model routing and the credentials it gets.
         env:
-          # Map GitHub-provided + repo secrets into the env Agent 3 expects.
-          # IMPORTANT: secret names on GitHub differ from env var names because
-          # GitHub reserves GITHUB_* prefix for its own use:
-          #   GitHub Secret: GH_REPO  →  Env Var: GITHUB_REPO  (what code reads)
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          QA_JOB_STATUS: ${{ job.status }}
+          # The run's own token: Agent 3 reviews as the workflow, not as the
+          # agents who wrote the code (its approval would be their own).
+          QA_RUN_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_REPO: ${{ vars.GH_REPO || github.repository }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           OPENAI_API_BASE: ${{ vars.OPENAI_API_BASE }}
-          LLM_MODEL: ${{ vars.LLM_MODEL || 'claude-opus-4-6' }}
-          # A provider outage (5xx, timeout) falls back once to this model;
-          # the run says so where it posts (core/llm_client.py).
-          LLM_MODEL_FALLBACK: ${{ vars.LLM_MODEL_FALLBACK || vars.LLM_MODEL_LIGHT }}
-          # Optional pricing (USD per 1M tokens) for cost tracking
+          LLM_MODEL: ${{ vars.LLM_MODEL }}
+          LLM_MODEL_LIGHT: ${{ vars.LLM_MODEL_LIGHT }}
+          LLM_MODEL_FALLBACK: ${{ vars.LLM_MODEL_FALLBACK }}
           LLM_PRICE_INPUT_PER_1M: ${{ vars.LLM_PRICE_INPUT_PER_1M }}
           LLM_PRICE_OUTPUT_PER_1M: ${{ vars.LLM_PRICE_OUTPUT_PER_1M }}
-          # PR_NUMBER auto-detected from event in Agent 3 code, but
-          # for manual workflow_dispatch we override it here:
-          PR_NUMBER: ${{ github.event.inputs.pr_number }}
-          # Jira creds — kept here for forward-compat (Agent 5 will need these)
-        run: |
-          python -m agents.agent3_reviewer
+        run: python -m scripts.qa job agent3

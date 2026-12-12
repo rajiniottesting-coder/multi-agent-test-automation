@@ -282,15 +282,14 @@ def test_ci_renders_the_report_rather_than_shipping_raw_results():
 
 
 def test_the_report_is_generated_before_it_is_uploaded():
-    """Ordering, because a report generated after the upload ships nothing."""
-    workflow = _runner_workflow()
-
-    generate_at = workflow.index("Generate the Allure report")
-    upload_at = workflow.index("Upload test report")
-    assert generate_at < upload_at, (
+    """Ordering, because a report generated after the upload ships nothing:
+    the workflow uploads after the job's report phase, which generates it."""
+    workflow = (_PROJECT / ".github" / "workflows" / "agent4_runner.yml").read_text(encoding="utf-8")
+    from scripts.qa_job import JOBS
+    assert next(s for s in JOBS["agent4-test"].steps if s.id == "allure").phase == "report"
+    assert workflow.index("qa job agent4-test --phase report") < workflow.index("Upload test report"), (
         "the report is generated after the artifact is uploaded, so the "
-        "artifact contains raw results only"
-    )
+        "artifact contains raw results only")
 
 
 def test_ci_carries_the_trend_between_runs():
@@ -308,16 +307,13 @@ def test_ci_carries_the_trend_between_runs():
 def test_report_generation_runs_even_when_tests_failed():
     """A report is most wanted on the run that failed. A step that only runs
     on success produces one exactly when nobody needs it."""
-    import re
-
-    workflow = _runner_workflow()
-    block = workflow[workflow.index("Generate the Allure report"):]
-    block = block[:block.index("Upload test report")]
-
-    assert re.search(r"if:\s*always\(\)", block), (
+    from core import job_runner as jr
+    from scripts.qa_job import JOBS
+    ran = [i for i, _ in jr.plan(JOBS["agent4-test"], "pull_request", {"pr_number": "1"},
+                                 assume={"e2e": {"outcome": "failure"}})]
+    assert "allure" in ran, (
         "the report is skipped when tests fail - which is the run somebody "
-        "will actually want to look at"
-    )
+        "will actually want to look at")
 
 # ─────────────────────────────────────────────────────────────────────────
 # Evidence is attached at TEARDOWN, not at the call-phase report

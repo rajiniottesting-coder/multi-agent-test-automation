@@ -130,33 +130,19 @@ jobs:
           secrets: ${{ toJSON(secrets) }}
           vars: ${{ toJSON(vars) }}
 
-      - name: Run Agent 2 (review fix)
+      - name: Agent 2 (qa job agent2-fix)
+        # The review or /fix comment, its pull request and text are read from
+        # the event by the framework (core.ci_env.review_request) - data,
+        # never spliced into a command (scripts/qa_job.py).
         env:
+          QA_JOB_STATUS: ${{ job.status }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           OPENAI_API_BASE: ${{ vars.OPENAI_API_BASE }}
-          LLM_MODEL: ${{ vars.LLM_MODEL || 'claude-opus-4-6' }}
-          # A provider outage (5xx, timeout) falls back once to this model;
-          # the run says so where it posts (core/llm_client.py).
-          LLM_MODEL_FALLBACK: ${{ vars.LLM_MODEL_FALLBACK || vars.LLM_MODEL_LIGHT }}
+          LLM_MODEL: ${{ vars.LLM_MODEL }}
+          LLM_MODEL_LIGHT: ${{ vars.LLM_MODEL_LIGHT }}
+          LLM_MODEL_FALLBACK: ${{ vars.LLM_MODEL_FALLBACK }}
           LLM_PRICE_INPUT_PER_1M: ${{ vars.LLM_PRICE_INPUT_PER_1M }}
           LLM_PRICE_OUTPUT_PER_1M: ${{ vars.LLM_PRICE_OUTPUT_PER_1M }}
-          GITHUB_TOKEN: ${{ steps.identity.outputs.token }}
+          QA_AGENT_TOKEN: ${{ steps.identity.outputs.token }}
           GITHUB_REPO: ${{ vars.GH_REPO || github.repository }}
-          EVENT_NAME: ${{ github.event_name }}
-          PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number || github.event.inputs.pr_number }}
-          REVIEW_ID: ${{ github.event.review.id || github.event.inputs.review_id }}
-          COMMENT_ID: ${{ github.event.comment.id || github.event.inputs.comment_id }}
-          REVIEW_FIX_TEXT: ${{ github.event.review.body || github.event.comment.body || github.event.inputs.text }}
-          DRY_RUN: ${{ github.event.inputs.dry_run }}
-        run: |
-          set --
-          if [ "$DRY_RUN" = "true" ]; then set -- "$@" --dry-run; fi
-          if [ -z "$REVIEW_ID" ] && [ -z "$COMMENT_ID" ]; then
-            echo "::error::Give a review id or a /fix comment id."
-            exit 1
-          fi
-          if [ -n "$REVIEW_ID" ]; then
-            python -m agents.agent2_review_fix --pr "$PR_NUMBER" --review-id "$REVIEW_ID" "$@"
-          else
-            python -m agents.agent2_review_fix --pr "$PR_NUMBER" --comment-id "$COMMENT_ID" "$@"
-          fi
+        run: python -m scripts.qa job agent2-fix

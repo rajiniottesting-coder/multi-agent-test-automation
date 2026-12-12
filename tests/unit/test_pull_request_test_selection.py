@@ -141,16 +141,24 @@ def test_agent3_reads_a_selected_green_run_scenario_by_scenario():
 
 
 def test_the_workflow_chooses_on_pull_requests_only_and_fails_open():
-    wf = (Path(__file__).resolve().parents[2] / ".github" / "workflows"
-          / "agent4_runner.yml").read_text()
-    step = wf[wf.index("- name: Choose the tests for this pull request"):]
-    step = step[:step.index("- name: Cache Playwright browsers")]
-    assert "github.event_name == 'pull_request'" in step and "continue-on-error: true" in step
-    assert "agent4_steps select" in step
+    from core import job_runner as jr
+    from scripts.qa_job import JOBS
+    job = JOBS["agent4-test"]
+    select = next(s for s in job.steps if s.id == "select")
+    assert select.allow_failure
+    assert "select" in dict(jr.plan(job, "pull_request", {"pr_number": "3"}))
+    for event in ("push", "schedule", "manual"):
+        assert "select" not in dict(jr.plan(job, event))
+    assert dict(jr.plan(job, "pull_request", {"pr_number": "3"}))["select"][2:5] == \
+        ["scripts.agent4_steps", "select", "--pr"]
     from scripts import agent4_steps
     import inspect
     assert "pr_labels(pr)" in inspect.getsource(agent4_steps.select), "labels read live, for a re-run"
-    assert wf.count("AGENT4_SELECTION: ${{ steps.select.outputs.file }}") == 2
+    chosen = {"select": {"outputs": {"file": "reports/selection.json"}}}
+    for sid in ("e2e", "retry"):
+        step = next(s for s in job.steps if s.id == sid)
+        assert step.env(jr.Ctx("pull_request", {}, steps=chosen))["AGENT4_SELECTION"] == \
+            "reports/selection.json"
 
 
 def test_the_project_turns_it_on_with_its_smoke_tag():

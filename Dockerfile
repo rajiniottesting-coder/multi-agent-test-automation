@@ -22,9 +22,10 @@ ARG VERSION=dev
 # image runs its tests in each it names (a narrower image: --build-arg
 # BROWSERS=chromium).
 ARG BROWSERS="chromium firefox webkit"
-# The synced GitHub Actions pipeline's own command-line tools, for a client's
+# The synced GitHub Actions pipeline's own command-line tool, for a client's
 # jobs run in this image (image mode): the GitHub CLI (pinned, checked against
-# its SHA-256 - like the Python packages and the Allure CLI) and unzip.
+# its SHA-256 - like the Python packages and the Allure CLI). The jobs' steps
+# themselves are the framework's Python (scripts/qa_job.py).
 ARG GH_VERSION=2.89.0
 ARG GH_SHA256=b2cc730479ed4895eea4a42530157df75b7bc4bf310e54441c20c24a417c6929
 LABEL org.opencontainers.image.title="qa-agents-framework" \
@@ -49,7 +50,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 COPY requirements.txt requirements.lock scripts/runtime_lock.py /tmp/deps/
 RUN apt-get update \
  && mkdir -p /usr/share/man/man1 \
- && apt-get install -y --no-install-recommends git openjdk-17-jre-headless unzip \
+ && apt-get install -y --no-install-recommends git openjdk-17-jre-headless \
  && python -c "import hashlib, sys, urllib.request; url = 'https://github.com/cli/cli/releases/download/v${GH_VERSION}/gh_${GH_VERSION}_linux_amd64.deb'; data = urllib.request.urlopen(url).read(); digest = hashlib.sha256(data).hexdigest(); sys.exit(f'gh {url}: SHA-256 {digest}, not the pinned ${GH_SHA256}') if digest != '${GH_SHA256}' else open('/tmp/deps/gh.deb', 'wb').write(data)" \
  && dpkg -i /tmp/deps/gh.deb \
  && python /tmp/deps/runtime_lock.py /tmp/deps/requirements.txt /tmp/deps/requirements.lock > /tmp/deps/runtime.lock \

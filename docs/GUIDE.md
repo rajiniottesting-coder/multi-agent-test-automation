@@ -2392,6 +2392,16 @@ reads. `--stage` names the step; otherwise the story's labels choose it.
   their own repository-host adapter or CI wiring). Instead of cron, a tracker
   rule starts an agent: `repository_dispatch` on GitHub (event type = the
   agent), a pipeline trigger elsewhere.
+- **One job, any CI system.** `python -m scripts.qa job <name>` runs a whole
+  pipeline job - its steps, their order and conditions, the arguments from the
+  run's inputs and each step's credentials by role (scripts/qa_job.py,
+  core/job_runner.py): `agent1`, `agent2`, `agent3`, `agent2-fix`,
+  `agent4-test`, `agent5`, `agent4-triage`, `agent0-scan` ... (`qa job
+  --list`; `--plan` prints what a run would do). The workflows keep only
+  GitHub's own steps between a job's phases; another CI system writes its
+  triggers and runs the same jobs. Credentials: `QA_AGENT_TOKEN` (the agents'
+  identity), `QA_RUN_TOKEN` / `QA_RUN_REPO` (the run's own), the model's key
+  and the application's logins - each step gets only the roles it names.
 - **Onboarding from CI.** *Inventory draft* (`inventory_draft.yml`, by hand)
   crawls a project's application from a runner and keeps the draft inventory
   as the run's artifact, for a person to curate and commit.

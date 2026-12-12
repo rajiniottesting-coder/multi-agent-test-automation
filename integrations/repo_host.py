@@ -95,6 +95,11 @@ OPTIONAL CAPABILITIES (scripts/setup.py, P2-16): `actions_setting_names() ->
 [name]` and `create_label(name, description)`. A host without them: setup says
 those checks were not run.
 
+OPTIONAL CAPABILITY: `get_latest_artifact_file(artifact_name, filename) ->
+bytes | None` - one file of the newest artifact of that name any CI run kept
+(Agent 0's scan reads the nightly drift report, scripts/qa_job.py). Without it
+the scan runs without the report, as when none was kept.
+
 OPTIONAL CAPABILITY: `remove_pr_label(pr_number, label) -> bool` takes a label
 off a pull request (scripts/raise_pr_defects.py, D6: the one-shot
 `raise-defect` label). Without it the label stays and a person removes it.
@@ -342,14 +347,16 @@ def _configured_type() -> str:
 
 
 def register_adapter(name: str, factory, required_env: Optional[list] = None,
-                     pr_url: Optional[tuple] = None, light_module: Optional[str] = None) -> None:
+                     pr_url: Optional[tuple] = None, light_module: Optional[str] = None,
+                     credentials: Optional[tuple] = None) -> None:
     """Register a repo-host adapter at runtime, for a client shipping their own.
 
     `required_env`: the variables the adapter reads (its credentials and
     repository), checked by every agent before it starts. `pr_url`: (variable
     holding the repository, link template with {repo} and {number}) for
     pr_url(). `light_module`: the dotted name of its dependency-free module
-    (light())."""
+    (light()). `credentials`: (token variable, repository variable) among
+    them - a pipeline job gives each step the token of its role (credentials())."""
     key = name.strip().lower()
     _ADAPTERS[key] = factory
     if required_env is not None:
@@ -358,11 +365,17 @@ def register_adapter(name: str, factory, required_env: Optional[list] = None,
         _PR_URLS[key] = tuple(pr_url)
     if light_module is not None:
         _LIGHT[key] = light_module
+    if credentials is not None:
+        _CREDENTIALS[key] = tuple(credentials)
 
 
 # The variables each built-in adapter reads; a registered one names its own.
 _REQUIRED_ENV: dict[str, list] = {"github": ["GITHUB_TOKEN", "GITHUB_REPO"]}
 _PR_URLS: dict[str, tuple] = {"github": ("GITHUB_REPO", "https://github.com/{repo}/pull/{number}")}
+# (token variable, repository variable) each adapter reads: the job runner
+# (core/job_runner.py) sets them per step from the role's token - the agents'
+# identity or the CI run's own - so no pipeline names a host's variables.
+_CREDENTIALS: dict[str, tuple] = {"github": ("GITHUB_TOKEN", "GITHUB_REPO")}
 
 
 # Each host's dependency-free module (integrations/github_rest.py): the
@@ -386,6 +399,13 @@ def required_env(host_type: Optional[str] = None) -> list:
     declared none)."""
     _project_adapter()
     return list(_REQUIRED_ENV.get((host_type or _configured_type()).strip().lower(), []))
+
+
+def credentials(host_type: Optional[str] = None) -> tuple:
+    """(token variable, repository variable) of the configured adapter;
+    ("", "") when it declared none."""
+    _project_adapter()
+    return _CREDENTIALS.get((host_type or _configured_type()).strip().lower(), ("", ""))
 
 
 def pr_url(number, host_type: Optional[str] = None) -> Optional[str]:

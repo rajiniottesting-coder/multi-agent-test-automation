@@ -20,8 +20,10 @@ def _yaml(path):
 
 
 def test_the_wait_is_the_turn_cap_plus_one_run():
-    turn = int(re.search(r'MAX_WAIT_SECONDS:\s*"(\d+)"',
-                         _yaml(".github/workflows/agent4_runner.yml")).group(1))
+    from core import job_runner as jr
+    from scripts.qa_job import JOBS
+    wait = next(st for st in JOBS["agent4-test"].steps if st.id == "wait")
+    turn = int(wait.env(jr.Ctx("schedule", {}))["MAX_WAIT_SECONDS"])
     assert a3.E2E_TURN_CAP_SECONDS == turn
     assert a3.RUNNER_WAIT_SECONDS == turn + a3.E2E_RUN_SECONDS
     assert a3.E2E_RUN_SECONDS >= 7 * 60, "a run measured at the 90th percentile fits"

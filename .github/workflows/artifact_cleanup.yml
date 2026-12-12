@@ -56,13 +56,10 @@ jobs:
         with:
           python-version: "3.13"
       - run: pip install "requests>=2.32" --quiet
-      - name: Delete old artifacts
+      - name: Delete old artifacts (qa job cleanup-artifacts)
+        # older_than_days is read as data (core.ci_env.inputs); 2 when blank.
         env:
-          IN_OLDER_THAN_DAYS: ${{ github.event.inputs.older_than_days }}   # a variable, never spliced into the script
-          GITHUB_TOKEN: ${{ github.token }}
-          GITHUB_REPO: ${{ github.repository }}
-        run: |
-          YES=(--yes)
-          if [ "${{ github.event.inputs.dry_run }}" = "true" ]; then YES=(); fi
-          python -m scripts.cleanup_artifacts \
-            --older-than-days "${IN_OLDER_THAN_DAYS:-2}" "${YES[@]}"
+          QA_JOB_STATUS: ${{ job.status }}
+          QA_RUN_TOKEN: ${{ github.token }}
+          QA_RUN_REPO: ${{ github.repository }}
+        run: python -m scripts.qa job cleanup-artifacts

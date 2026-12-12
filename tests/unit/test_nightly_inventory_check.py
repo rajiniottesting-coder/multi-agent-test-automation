@@ -324,30 +324,39 @@ def _health_steps():
 
 
 def test_inventory_health_runs_the_one_check_and_hands_its_report_to_agent0():
+    from core import job_runner as jr
+    from scripts.qa_job import JOBS
     wf, steps = _health_steps()
     assert wf["permissions"] == {"contents": "read", "actions": "write"}
+    job = JOBS["inventory-health"]
+    failed = {"verify": {"outputs": {"code": "1"}}}
+    up = {"reports/app_probe.json": {"available": True}, "reports/drift.json": True}
+    for sid in ("verify", "retry"):
+        argv = dict(jr.plan(job, "schedule", {"page": "home"}, assume=failed, files=up))[sid]
+        assert argv[2:6] == ["scripts.check_inventory_staleness", "--compare",
+                             "--fail-on-breakage", "--json"]
+        assert "reports/drift.json" in argv and "verify_locators" not in argv
+        assert argv[-2:] == ["--page", "home"], "the page key is one argument, never shell text"
+    ids = [s.id for s in job.steps]
+    assert ids.index("retry") < ids.index("keep") < ids.index("handoff") < ids.index("report")
     by = {s.get("id") or s.get("name"): s for s in steps}
     names = list(by)
-    for sid in ("verify", "retry"):
-        run = by[sid]["run"]
-        assert "check_inventory_staleness --compare --fail-on-breakage" in run
-        assert "--json reports/drift.json" in run and "verify_locators" not in run
-        assert by[sid]["env"]["PAGE_KEY"] == "${{ github.event.inputs.page }}"
-        assert "${{" not in run, "the page key reaches the shell through env only"
-    drop = by["Keep the report only when the application was up"]
     keep = by["Keep the drift report for Agent 0"]
-    hand = by["Hand the report to Agent 0"]
-    assert names.index("retry") < names.index(drop["name"]) < names.index(keep["name"]) \
-        < names.index(hand["name"]) < names.index("Report")
-    assert "d.get('available') is False" in drop["run"] and "rm -f reports/drift.json" in drop["run"]
-    assert keep["if"] == hand["if"] == "always() && !github.event.inputs.page", \
+    assert names.index("check") < names.index(keep["name"]) < next(
+        i for i, n in enumerate(names) if "--phase handoff" in str(by[n].get("run")))
+    assert keep["if"] == "always() && steps.check.outputs.whole == 'true'", \
         "a one-page report does not describe the inventory"
+    assert job.exports["whole"](jr.Ctx("schedule", {"page": "home"})) == "false"
     assert keep["with"] == {"name": "inventory-drift-report", "path": "reports/drift.json",
                             "retention-days": 7, "if-no-files-found": "ignore"}
-    assert hand["env"] == {"GH_TOKEN": "${{ github.token }}"}
-    assert "impact_settings()['enabled']" in hand["run"]
-    assert "gh workflow run agent0_impact.yml" in hand["run"]
-    assert '-f mode=drift -f drift_report_run="${{ github.run_id }}"' in hand["run"]
+    one_page = [i for i, _ in jr.plan(job, "manual", {"page": "home"}, files=up)]
+    assert "handoff" not in one_page
+    hand = dict(jr.plan(job, "schedule", {"run_id": "55"}, files=up))["handoff"]
+    assert hand[2:] == ["scripts.qa_job", "--start-pipeline", "agent0_impact.yml", "--ref",
+                        "main", "--input", "mode=drift", "--input", "drift_report_run=55",
+                        "--if-agent0-enabled"]
+    assert dict(jr.plan(job, "schedule", files={}))["handoff"] is None, "no report, no hand-off"
+    assert {s.id: s.creds for s in job.steps}["handoff"] == ("run",)
 
 
 def test_the_summary_quotes_the_first_problem_of_the_check():

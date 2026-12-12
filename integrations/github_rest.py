@@ -29,6 +29,7 @@ import json
 import os
 import re
 import subprocess
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -135,3 +136,51 @@ def delete_artifact(artifact_id) -> None:
     repo = repository()
     with _request(f"/repos/{repo}/actions/artifacts/{int(artifact_id)}", method="DELETE"):
         pass
+
+
+# ── the results store's git branch, and a run's whole artifact (Reports) ──
+
+def git_http_auth(token: str) -> tuple:
+    """(git config key, value) that lets git fetch and push this host's
+    repositories over HTTPS with `token` (scripts/reports_store.py)."""
+    import base64
+    auth = base64.b64encode(f"x-access-token:{token}".encode()).decode()
+    return "http.https://github.com/.extraheader", f"AUTHORIZATION: basic {auth}"
+
+
+def git_identity() -> tuple:
+    """(name, email) the pipeline's own commits are made as."""
+    return "github-actions[bot]", "41898282+github-actions[bot]@users.noreply.github.com"
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: D401, ARG002
+        return None
+
+
+def run_artifact_zip(run_id, name: str) -> bytes | None:
+    """The zip of the newest unexpired artifact `name` of run `run_id`, or
+    None. The download redirects to storage, which is fetched without the
+    token (the signed link is its own credential)."""
+    repo = repository()
+    found = [a for a in _json(f"/repos/{repo}/actions/runs/{int(run_id)}/artifacts",
+                              {"name": name, "per_page": 10}).get("artifacts", [])
+             if not a.get("expired")]
+    if not found:
+        return None
+    newest = max(found, key=lambda a: str(a.get("created_at") or ""))
+    req = urllib.request.Request(newest["archive_download_url"],
+                                 headers={"Accept": "application/vnd.github+json",
+                                          "User-Agent": "qa-agents-framework"})
+    token = (os.getenv("GITHUB_TOKEN") or os.getenv("GH_TOKEN") or "").strip()
+    if token:
+        req.add_header("Authorization", f"Bearer {token}")
+    try:
+        with urllib.request.build_opener(_NoRedirect).open(req, timeout=60) as resp:
+            return resp.read()
+    except urllib.error.HTTPError as e:
+        if e.code in (301, 302, 303, 307, 308) and e.headers.get("Location"):
+            with urllib.request.urlopen(e.headers["Location"], timeout=120) as resp:
+                return resp.read()
+        raise
+

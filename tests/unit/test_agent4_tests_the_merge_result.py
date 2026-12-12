@@ -65,9 +65,12 @@ def test_the_defect_triage_still_reads_main():
 
 
 def test_the_branch_name_still_comes_from_the_event():
-    steps = _jobs()["test"]["steps"]
-    wait = next(s for s in steps if "Wait for earlier pull requests" in (s.get("name") or ""))
-    assert wait["env"]["BRANCH"] == "${{ github.head_ref || github.ref_name }}"
+    from core import job_runner as jr
+    from scripts.qa_job import JOBS
+    planned = dict(jr.plan(JOBS["agent4-test"], "pull_request",
+                           {"pr_number": "4", "pr_branch": "auto/S-1"}))["wait"]
+    assert planned[-2:] == ["--branch", "auto/S-1"], "the pull request's own branch"
+    assert dict(jr.plan(JOBS["agent4-test"], "schedule", {"branch": "main"}))["wait"][-1] == "main"
     reporter = (ROOT / "agents" / "agent5_reporter.py").read_text(encoding="utf-8")
     assert "ci_env.pr_head_branch()" in reporter          # the CI's own name for it
     ci_env = (ROOT / "core" / "ci_env.py").read_text(encoding="utf-8")

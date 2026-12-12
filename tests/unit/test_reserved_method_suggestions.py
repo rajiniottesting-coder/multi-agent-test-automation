@@ -484,13 +484,23 @@ def test_a_client_can_name_its_own_model(monkeypatch):
 
 
 def test_the_workflow_gives_agent_2_the_light_model_beside_its_own():
+    """Agent 2 runs on LLM_MODEL and has LLM_MODEL_LIGHT beside it (its
+    suggestions use the light one): the workflow hands both to `qa job
+    agent2`, whose step routes them (scripts/qa_job.py)."""
     import yaml
+    from core import job_runner
+    from scripts.qa_job import JOBS
     wf = yaml.safe_load((ROOT / ".github" / "workflows" / "agent2_coder.yml")
                         .read_text(encoding="utf-8"))
-    step = next(s for job in wf["jobs"].values() for s in job["steps"]
-                if s.get("name") == "Run Agent 2")
-    assert step["env"]["LLM_MODEL"].startswith("${{ vars.LLM_MODEL ||")
+    step = next(s for job in wf["jobs"].values() for s in job["steps"] if s.get("id") == "code")
+    assert step["env"]["LLM_MODEL"] == "${{ vars.LLM_MODEL }}"
     assert step["env"]["LLM_MODEL_LIGHT"] == "${{ vars.LLM_MODEL_LIGHT }}"
+    agent = next(s for s in JOBS["agent2"].steps if s.id == "agent2")
+    env = agent.env(job_runner.Ctx("manual", {}, base_env={"LLM_MODEL_LIGHT": "small"}))
+    assert env["LLM_MODEL"] == "claude-opus-4-6" and env["LLM_MODEL_FALLBACK"] == "small"
+    whole = job_runner.step_env(agent, job_runner.Ctx("manual", {}, base_env={
+        "LLM_MODEL": "big", "LLM_MODEL_LIGHT": "small"}), host_vars=("T", "R"))
+    assert whole["LLM_MODEL"] == "big" and whole["LLM_MODEL_LIGHT"] == "small"
 
 
 def test_the_draft_is_told_the_generator_s_own_page_object_rules(tmp_path):
