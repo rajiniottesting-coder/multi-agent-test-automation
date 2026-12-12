@@ -493,7 +493,20 @@ def run(job: Job, phase: Optional[str] = None, base_env: Optional[dict] = None) 
     for step in job.steps:
         if phase is not None and step.phase != phase:
             continue
-        if not step.when(c):
+        try:
+            wanted = step.when(c)
+            argv = None if step.do or not wanted else argv_of(step, c)
+            note = (step.say(c) if step.say else "") if wanted else ""
+        except Exception as e:                                     # noqa: BLE001
+            # One step's setup failing fails that step, as GitHub failed one
+            # step: the always-steps, the exports and the state still happen.
+            print(ci_env.annotation("error", f"qa job {job.name}: '{step.name}' could not be "
+                                    f"prepared ({type(e).__name__}: {e})"), flush=True)
+            c.steps[step.id] = {"outcome": "failure", "outputs": {}}
+            if not step.allow_failure:
+                failed_here = c.failed = True
+            continue
+        if not wanted:
             c.steps[step.id] = {"outcome": "skipped", "outputs": {}}
             continue
         exposed = untrusted_exposure(step, {**dict(env_now), **c.env})
@@ -505,9 +518,7 @@ def run(job: Job, phase: Optional[str] = None, base_env: Optional[dict] = None) 
             c.steps[step.id] = {"outcome": "failure", "outputs": {}}
             failed_here = c.failed = True
             continue
-        argv = None if step.do else argv_of(step, c)
         print(ci_env.group_start(step.name), flush=True)
-        note = step.say(c) if step.say else ""
         if note:
             print(note, flush=True)
         outcome, outputs, exported = "success", {}, {}
@@ -519,8 +530,21 @@ def run(job: Job, phase: Optional[str] = None, base_env: Optional[dict] = None) 
                 outcome = "failure"
         elif argv is not None:
             out_file, env_file = workdir / f"{step.id}.out", workdir / f"{step.id}.env"
-            env = {**step_env(step, c), OUTPUT_FILE: str(out_file),
-                   ENV_FILE: str(env_file)}
+            try:
+                env = {**step_env(step, c), OUTPUT_FILE: str(out_file), ENV_FILE: str(env_file)}
+            except Exception as e:                                 # noqa: BLE001
+                print(f"{step.name}: could not be prepared ({type(e).__name__}: {e})", flush=True)
+                env = None
+            if env is not None and step.untrusted:
+                # The pull request's code hands nothing on: no environment for
+                # later steps, none of the CI system's channels (a variable it
+                # set - LD_PRELOAD, PYTHONPATH - would reach steps that hold a
+                # token). Its outputs (the framework's own, e.g. exit_code) stay.
+                for name in (ENV_FILE, *ci_env.write_channels()):
+                    env.pop(name, None)
+        if argv is not None and env is None:
+            outcome = "failure"
+        elif argv is not None:
             real = [sys.executable if argv[0] == PYTHON else argv[0], *argv[1:]]
             print(f"$ {show(argv)}", flush=True)
             cwd = (step.cwd(c) if step.cwd else None) or None
@@ -548,7 +572,8 @@ def run(job: Job, phase: Optional[str] = None, base_env: Optional[dict] = None) 
                 code = 127
             outcome = "success" if code == 0 or step.record_code else "failure"
             outputs = _read_dotenv(out_file)
-            exported = _refuse_foreign_credentials(step, _read_dotenv(env_file))
+            exported = ({} if step.untrusted
+                        else _refuse_foreign_credentials(step, _read_dotenv(env_file)))
             if step.record_code:
                 outputs["code"] = str(code)
         print(ci_env.group_end(), flush=True)

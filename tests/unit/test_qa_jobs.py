@@ -491,6 +491,41 @@ def test_the_trackers_settings_reach_a_job_only_after_the_pull_requests_code():
                     assert i < tracker_at, f"{path.name} {name}: {step.get('name')}"
 
 
+def test_the_pull_requests_code_hands_nothing_on_to_later_steps(ci, monkeypatch, tmp_path):
+    seen = tmp_path / "seen.txt"
+    for name in list(os.environ):
+        if jr.credential_roles(name, jr._host_vars()[0]):
+            monkeypatch.delenv(name)
+    monkeypatch.setattr(jr, "_tracker_vars", lambda: set())
+    gh_env = tmp_path / "github_env"
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    monkeypatch.setenv("GITHUB_ENV", str(gh_env))
+    job = _job(Step("tests", "Tests", _py(
+                   SET + "import os; ci_env.export_env({'LD_PRELOAD': '/x.so'}); "
+                   "ci_env.set_outputs({'exit_code': '0'}); "
+                   "open(%r, 'w').write(str('GITHUB_ENV' in os.environ))" % str(seen)),
+                    untrusted=True),
+               Step("later", "Later", lambda c: _py(
+                   "import os, sys; sys.exit(0 if 'LD_PRELOAD' not in os.environ "
+                   "and %r == '0' else 1)" % c.out("tests", "exit_code"))))
+    assert jr.run(job) == 0, "its output stays; its environment does not reach the next step"
+    assert seen.read_text() == "False", "nor does it get the CI system's channels"
+    assert not gh_env.exists() or "LD_PRELOAD" not in gh_env.read_text()
+
+
+def test_a_step_that_cannot_be_prepared_fails_alone(ci, tmp_path):
+    mark = tmp_path / "always.txt"
+    def broken(c):
+        raise KeyError("agent4_report")
+    job = _job(Step("bad", "Bad", broken),
+               Step("next", "Next", _py("raise SystemExit('must not run')")),
+               Step("tidy", "Tidy", _py(f"open({str(mark)!r}, 'w').write('ran')"), when=ALWAYS),
+               exports={"seen": lambda c: c.outcome("bad")})
+    assert jr.run(job) == 1
+    assert mark.read_text() == "ran", "the always-steps still run"
+    assert "seen=failure" in ci.read_text(), "and the exports are still set"
+
+
 def _pipeline_files():
     return [*sorted((ROOT / ".github" / "workflows").glob("*.yml")),
             *sorted((ROOT / "templates" / "ci").iterdir())]
