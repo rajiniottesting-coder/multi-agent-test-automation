@@ -423,6 +423,28 @@ def test_in_every_workflow_the_pull_requests_code_runs_in_a_step_with_no_token()
     assert {"unit", "e2e", "retry"} <= set(checked)
 
 
+def test_a_phase_with_always_steps_is_not_skipped_by_its_pipeline_step():
+    """A job's always-steps run after an earlier failure (QA_JOB_STATUS), so
+    the pipeline step that starts the phase must run then too."""
+    import yaml
+    from scripts.qa_job import JOBS
+    late = []
+    for path in sorted((ROOT / ".github" / "workflows").glob("*.yml")):
+        for name, job in (yaml.safe_load(path.read_text(encoding="utf-8")).get("jobs") or {}).items():
+            for step in job.get("steps") or []:
+                m = re.search(r"qa job ([a-z0-9-]+)(?: --phase ([a-z0-9-]+))?", step.get("run") or "")
+                if not m:
+                    continue
+                after_failure = jr.Ctx("manual", {}, base_env={})
+                after_failure.failed = True
+                always = [s.id for s in JOBS[m.group(1)].steps
+                          if m.group(2) in (None, s.phase) and s.when(after_failure)]
+                cond = str(step.get("if", ""))
+                if always and "always()" not in cond and "!cancelled()" not in cond:
+                    late.append(f"{path.name} {name}: {m.group(0)} {always}")
+    assert not late, late
+
+
 def _pipeline_files():
     return [*sorted((ROOT / ".github" / "workflows").glob("*.yml")),
             *sorted((ROOT / "templates" / "ci").iterdir())]
