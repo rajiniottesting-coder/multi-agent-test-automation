@@ -598,7 +598,7 @@ Jenkins.
 What a job reads of its run, the same on every system (`core/ci_env.py`):
 what started it (`event_name()`: pull_request, push, schedule, manual,
 dispatch, review, comment, deployment), its inputs (`inputs()`: GitHub's
-workflow inputs, elsewhere `QA_IN_<NAME>` variables), a tracker rule's payload
+workflow inputs, elsewhere `QA_INPUT_<NAME>` variables), a tracker rule's payload
 (`payload()`, elsewhere `QA_PAYLOAD_JSON`), a review or `/fix` comment
 (`review_request()`), whether a closed pull request merged (`pr_merged()`).
 `QA_EVENT` names the event where a system has no variable for it.
