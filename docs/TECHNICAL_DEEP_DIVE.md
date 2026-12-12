@@ -1454,9 +1454,16 @@ bound to `os` (`import os as o`, `import os.path`), `DENY_OS_ANYWHERE`
 (`environ`, `getenv`, `popen`, `exec*` ...) on any base, `DENY_MODULE_ATTRS` (a
 module reached as an attribute, `os.path.os`); `DENY_BUILTINS` as calls;
 `getattr`/`setattr`/`delattr`/`hasattr` with a non-literal name or a denied
-literal (`_denied_attr_name`); `DENY_DUNDERS`; `DENY_ATTRS` (Playwright's
+literal (`_denied_attr_name`); any of these (`_GUARDED_BUILTINS`) loaded other
+than as a call's function, or bound by the code (assignment, parameter, `def`,
+import alias - a class body's own members excepted, `_members`); `.format` /
+`.format_map` (`_FORMAT_CALLS`) on anything but a string literal - called,
+taken as a value, or fetched by `getattr` - and every string constant whose
+replacement fields, nested format specs included, reach a dunder or a denied
+name (`_format_reach`, `string.Formatter().parse`); `DENY_DUNDERS`; `DENY_ATTRS` (Playwright's
 JavaScript, request, session and navigation methods, file reads and writes,
-frames, `attrgetter`); `.open` on a path - a name bound from `pathlib`, or a
+frames, `attrgetter`, `vformat`, `Formatter`, logging's `basicConfig` /
+`setFormatter` / styles / `dictConfig`; a `{` or computed `style=` keyword); `.open` on a path - a name bound from `pathlib`, or a
 name, attribute (`self.x`), `with` target, loop variable or parameter a path
 was assigned or annotated to (`_pathish`, `_bind`). `allow` (config) exempts
 by name. `validate_code_safety` formats `Unsafe code error in '<path>': line N
