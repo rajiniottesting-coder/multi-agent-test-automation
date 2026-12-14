@@ -60,7 +60,7 @@ def click_api_testing(nav_page: NavPage) -> None:
 @then("I should be on the APIs List page URL")
 def assert_on_api_list_url(api_list_page: ApiListPage) -> None:
     """The browser address is the APIs List page path (/api_list)."""
-    assert api_list_page.is_on_api_list_page(), "Expected the browser to be on the /api_list page"
+    assert api_list_page.is_at_api_list_url(), "Expected the browser to be on the /api_list page"
 
 
 @then(parsers.parse('I should see the heading "{expected_heading}"'))
