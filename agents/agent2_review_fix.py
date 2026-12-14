@@ -106,6 +106,9 @@ class Outcome:
     action: str
     reason: str
     files: list = field(default_factory=list)
+    # The comment asks to change comments or docstrings alone (the triage's
+    # documentation_only): a change that touches nothing else is its fix.
+    documentation: bool = False
 
 
 def settings() -> dict:
@@ -358,6 +361,32 @@ def _drops_an_approved_assertion(new: str, prior: str, path: str, test_cases, a2
     return "; ".join(sorted(e.split(": ", 1)[-1][:200] for e in added))
 
 
+def _code_of(text: str):
+    """A Python file's code without its comments and docstrings, or None
+    when it does not parse."""
+    try:
+        tree = ast.parse(text)
+    except SyntaxError:
+        return None
+    for node in ast.walk(tree):
+        body = getattr(node, "body", None)
+        if (isinstance(body, list) and body and isinstance(body[0], ast.Expr)
+                and isinstance(body[0].value, ast.Constant) and isinstance(body[0].value.value, str)):
+            node.body = body[1:] or [ast.Pass()]
+    return ast.dump(tree)
+
+
+def documentation_only(new: str, prior: str, path: str) -> bool:
+    """True when a regenerated Python file differs from the prior one in its
+    comments or docstrings only. On PR #737 (14 Dec 2026) a `/fix` asking for a
+    raw locator in a step definition came back as a docstring saying it was not
+    applied - pushed, and answered as if the code had changed."""
+    if not path.endswith(".py") or new == prior:
+        return False
+    code = _code_of(new)
+    return code is not None and code == _code_of(prior)
+
+
 def degraded(new: str, prior: str, path: str) -> bool:
     """Stage 2's degraded-output test, without its absolute size floor for a
     file that was already below it: a short page object is not a stub."""
@@ -415,7 +444,8 @@ def enforce(plan, items: list[Item], editable: dict, protected: dict) -> list[Ou
             out.append(Outcome(item, "decline", "The change needs a file this pull request may not "
                                                 f"change here. {d.reason}"))
             continue
-        out.append(Outcome(item, "fix", d.reason, files))
+        out.append(Outcome(item, "fix", d.reason, files,
+                           bool(getattr(d, "documentation_only", False))))
     return out
 
 
@@ -755,6 +785,11 @@ def _fix(host, pr_number, key, head, meta, contents, editable, protected, to_fix
             elif path.endswith(".feature") and scenario_identity(new) != scenario_identity(prior):
                 why_not = ("the change would alter the scenarios, titles or markers, which come "
                            "from the approved test cases")
+            elif (documentation_only(new, prior, path)
+                  and not all(o.documentation for o in about)):
+                why_not = ("the regenerated file changed only its comments or docstrings, not its "
+                           "code - the change asked for was not made, most often because it would "
+                           "break a rule every pull request is checked against")
             elif path.endswith(".feature"):
                 dropped = _drops_an_approved_assertion(new, prior, path, test_cases, a2)
                 if dropped:
