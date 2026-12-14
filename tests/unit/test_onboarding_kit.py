@@ -1107,7 +1107,11 @@ def test_the_framework_action_finds_this_repository_or_a_clients_release(tmp_pat
         out, env = ws / "out", ws / "env"
         out.touch()
         env.touch()
-        base = {k: v for k, v in os.environ.items() if k != "QA_FRAMEWORK_IMAGE"}
+        # Hermetic: a CI job's own PYTHONPATH (the qa-framework action's, for
+        # the job running these tests) would put the repository's real `core`
+        # ahead of the image's in the action's version check.
+        base = {k: v for k, v in os.environ.items()
+                if k not in ("QA_FRAMEWORK_IMAGE", "PYTHONPATH")}
         r = subprocess.run(["bash", "-c", where], capture_output=True, text=True,
                            env={**base, "GITHUB_WORKSPACE": str(ws), "PROJECT": "p",
                                 "GITHUB_OUTPUT": str(out), "GITHUB_ENV": str(env),
@@ -1121,9 +1125,8 @@ def test_the_framework_action_finds_this_repository_or_a_clients_release(tmp_pat
     # framework out into a folder runs `python -m scripts.qa` from the
     # workspace's root (Agent 0's pull-request job, base/ - run 49293751024
     # failed 'No module named scripts' without it).
-    assert env["PYTHONPATH"].split(":")[0] == str(ws / "p")
-    assert {k: v for k, v in env.items() if k != "PYTHONPATH"} == {
-        "QA_FRAMEWORK_ROOT": str(ws / "p"), "QA_FRAMEWORK_SELF": "true"}
+    assert env == {"QA_FRAMEWORK_ROOT": str(ws / "p"), "QA_FRAMEWORK_SELF": "true",
+                   "PYTHONPATH": str(ws / "p")}
     code, out, env, ws = run({"framework_version": "1.2.3"})
     assert code == 0 and out["ref"] == "v1.2.3" and out["root"] == str(ws / ".qa-framework")
     assert env == {}                        # set once the release is checked out
@@ -1135,6 +1138,7 @@ def test_the_framework_action_finds_this_repository_or_a_clients_release(tmp_pat
     # nothing checked out - if it is the version the project is synced to.
     image = tmp_path / "image"
     (image / "core").mkdir(parents=True)
+    (image / "core" / "__init__.py").write_text("")
     (image / "core" / "version.py").write_text('__version__ = "1.2.3"\n')
     code, out, env, ws = run({"framework_version": "1.2.3"}, image)
     assert code == 0 and out["mode"] == "image" and out["root"] == str(image)
