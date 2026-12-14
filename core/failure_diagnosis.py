@@ -643,12 +643,19 @@ def _differs_only_in_case(text: str) -> bool:
     return False
 
 
+# The failed comparison already ignored letter case (pytest's explanation
+# shows the casefold / lower / upper it made): case cannot be why it failed.
+_CASE_IGNORED = re.compile(r"\.(?:casefold|lower|upper)\b|built-in method (?:casefold|lower|upper) of str")
+
+
 def diagnose(error_text: str) -> Diagnosis:
     """Best reading of a failure message. Never raises, always returns one."""
     text = error_text or ""
     # 4 Nov 2026: "Expected heading 'Order History' in 'ORDER HISTORY'"
     # read as unclassified; the heading was uppercased by CSS.
-    if _differs_only_in_case(text):
+    # 14 Dec 2026 (SCRUM-568): a casefolded comparison of two different texts
+    # was read as letter case - pytest printed each text and its casefold.
+    if _differs_only_in_case(text) and not _CASE_IGNORED.search(text):
         return _LETTER_CASE
     for pattern, diagnosis in _SIGNATURES:
         if pattern.search(text):
