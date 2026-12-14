@@ -53,6 +53,9 @@ project must do, or "Nothing to change".
   which match apart from case. The letter-case reading now needs a comparison
   that did not ignore case.
 
+- A test case Agent 1 drafted for a throw-away story carried no throw-away
+  label; it now carries its story's, like the story's defects.
+
 - A defect raised for a throw-away story (the `cleanup.delete_label` label,
   `test-data`) carried only the triage's label (#737's raise-defect), so the
   clean-up and the reports treated it as a real defect. It now carries
