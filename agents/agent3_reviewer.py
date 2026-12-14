@@ -1280,7 +1280,13 @@ def pending_context_update(host, head_branch: str) -> tuple[dict, str]:
     except Exception as e:                                         # noqa: BLE001
         logger.warning("Context update of %s not read: %s", m.group(1), e)
         return {}, ""
-    if not files:
+    # Only the inventory reaches the review: without it applied there is
+    # nothing to show "as it will be", and the note would claim otherwise.
+    inventory = AppContext.load().inventory_file
+    if inventory not in files:
+        if files:
+            logger.info("Context update #%s: the inventory is unchanged or its change does not "
+                        "apply to this checkout - reviewed against today's", pr["number"])
         return {}, ""
     note = (f"(This story's context-update pull request #{pr['number']} - merged once the "
             f"change is deployed - changes {', '.join(sorted(files))}. The inventory below is "

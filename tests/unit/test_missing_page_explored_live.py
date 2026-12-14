@@ -680,6 +680,10 @@ def test_any_wording_that_denies_the_inventory_has_it_counts():
     assert not blocked.says_not_in_inventory("the step needs a wait before the click")
     assert not blocked.says_not_in_inventory(              # no "on <page>": not the form
         "PRJ-9: no scenario of its own - the plan's notes: needs a method NavPage lacks")
+    assert not blocked.says_not_in_inventory(              # a method on a page object class
+        "PRJ-9: no scenario of its own - the plan's notes: needs a click method on NavPage")
+    assert not blocked.says_not_in_inventory(
+        "PRJ-9: no scenario of its own - the plan's notes: needs a reader on NavPage")
 
 
 def test_a_paraphrased_refusal_is_requested_and_gets_the_inventory_advice(monkeypatch):

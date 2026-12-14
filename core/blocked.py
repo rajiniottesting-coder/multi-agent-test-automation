@@ -241,7 +241,8 @@ _DENIES_INVENTORY = re.compile(
 # says the inventory lacks it (14 Dec 2026, a story needing a category page
 # the inventory lacks was refused as "change the test case", and nothing was
 # explored).
-_PLAN_SKIP_FORM = re.compile(r"the plan's notes: (needs)\b[^;.]*?\bon\s+\S", re.I)
+_PLAN_SKIP_FORM = re.compile(
+    r"the plan's notes: (needs)\b(?![^;.]*\bmethods?\b)[^;.]*?\bon\s+(?![A-Z][a-z]+[A-Z])\S")
 
 # The validators' own wording for an unknown page or element: each has its own
 # reading (pages_missing_from_inventory / elements_missing_from_inventory, which
