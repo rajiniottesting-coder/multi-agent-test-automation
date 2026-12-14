@@ -785,11 +785,6 @@ def _fix(host, pr_number, key, head, meta, contents, editable, protected, to_fix
             elif path.endswith(".feature") and scenario_identity(new) != scenario_identity(prior):
                 why_not = ("the change would alter the scenarios, titles or markers, which come "
                            "from the approved test cases")
-            elif (documentation_only(new, prior, path)
-                  and not all(o.documentation for o in about)):
-                why_not = ("the regenerated file changed only its comments or docstrings, not its "
-                           "code - the change asked for was not made, most often because it would "
-                           "break a rule every pull request is checked against")
             elif path.endswith(".feature"):
                 dropped = _drops_an_approved_assertion(new, prior, path, test_cases, a2)
                 if dropped:
@@ -800,6 +795,19 @@ def _fix(host, pr_number, key, head, meta, contents, editable, protected, to_fix
                 for o in about:
                     o.action, o.reason = "decline", f"Not changed: {why_not}."
                 continue
+            if documentation_only(new, prior, path):
+                # Only a comment that asked for documentation is answered by it;
+                # each other comment on the file is declined, and the file is
+                # kept only when one of the first kind remains.
+                for o in about:
+                    if not o.documentation:
+                        o.action, o.reason = "decline", (
+                            "Not changed: the regenerated file changed only its comments or "
+                            "docstrings, not its code - the change asked for was not made, most "
+                            "often because it would break a rule every pull request is checked "
+                            "against.")
+                if not any(o.documentation for o in about):
+                    continue
             files[path] = files[path].model_copy(update={"content": new})
 
         # A file is pushed only for a comment still being fixed: when one file of

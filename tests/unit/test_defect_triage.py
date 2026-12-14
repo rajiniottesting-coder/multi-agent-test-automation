@@ -114,6 +114,10 @@ def test_a_defect_of_a_throw_away_story_is_throw_away_too(world, tmp_path):
     fake.issues["SBX-1"]["labels"] = [throwaway]
     (key,) = _triage(world, tmp_path, _case("test_add_an_item", "failed"))["raised"]
     assert fake.issues[key]["labels"] == ["ai-defect", throwaway]
+    # an open defect raised before its story was throw-away gets it on update
+    fake.issues[key]["labels"] = ["ai-defect"]
+    out = _triage(world, tmp_path, _case("test_add_an_item", "failed"), n=2)
+    assert out["updated"] == [key] and throwaway in fake.issues[key]["labels"]
 
 
 def test_a_repeat_updates_without_a_comment(world, tmp_path):
