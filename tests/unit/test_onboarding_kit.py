@@ -1151,6 +1151,9 @@ def test_the_framework_action_finds_this_repository_or_a_clients_release(tmp_pat
     # ...whose checkout runs on the image's Python: nothing is set up again
     # (Sweeper 49311095525: setup-python in the container, 'lsb_release' not found).
     assert env["QA_IN_IMAGE"] == "true" and env["PYTHONPATH"].split(":")[0] == str(ws / "p")
+    # ...and is the project, not the image's /project (Agent 3 49313624387:
+    # '/project/config/config.yaml' not found).
+    assert env["QA_PROJECT_ROOT"] == str(ws / "p")
 
 
 def test_the_required_settings_are_the_agents_own_as_the_workflows_fill_them():
