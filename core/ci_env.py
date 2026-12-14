@@ -13,6 +13,7 @@ own variables: the build fails when something does
     commit_sha(), repository(), branch(), pr_head_branch(), pull_request_number()
     workspace(), event()  (event: GitHub's event payload; {} elsewhere)
     event_name()          what started the run, the same word on every system
+    neutral_event(raw, system)   a system's own word for it, as that word
     inputs(), payload()   a run's inputs (by hand) and payload (a tracker rule's)
     review_request()      a review asking for changes, or a /fix comment
     pr_merged()           whether the closed pull request was merged
@@ -219,6 +220,15 @@ _EVENT_VARS = {"github": "GITHUB_EVENT_NAME", "gitlab": "CI_PIPELINE_SOURCE",
                "azure": "BUILD_REASON"}
 
 
+def neutral_event(raw, system_: str) -> str:
+    """`raw`, a CI system's own word for what started a run, as the
+    framework's word (_EVENTS) - for a repository-host adapter that lists
+    runs, so no caller compares a CI system's word. Unknown words pass
+    through; None stays ""."""
+    raw = "" if raw is None else str(raw).strip()
+    return _EVENTS.get(system_, {}).get(raw, raw)
+
+
 def event_name() -> str:
     """What started the run: pull_request, push, schedule, manual, dispatch,
     review, comment, deployment or pipeline; QA_EVENT when set (a system
@@ -228,7 +238,7 @@ def event_name() -> str:
         return given
     sys_ = system()
     raw = (os.environ.get(_EVENT_VARS.get(sys_, "")) or "").strip() if sys_ in _EVENT_VARS else ""
-    return _EVENTS.get(sys_, {}).get(raw, raw)
+    return neutral_event(raw, sys_)
 
 
 def _scalar(v) -> str:
@@ -487,3 +497,43 @@ def untrusted_block(title: str, text: str) -> list[str]:
                          for line in text.split("\n"))
         return [group_start(title), safe, group_end()]
     return [group_start(title), text, group_end()]
+
+
+# ── the pipeline files' settings (scripts/setup.py) ────────────
+# Where a CI system keeps a repository's pipeline files, and how a file reads
+# a setting: (kind, NAME) with kind "secrets" or "vars". Only GitHub Actions
+# names settings in its files this way; another system's pipeline reads none
+# here, and the setup check says so.
+_PIPELINE_FILES = {"github": (".github/workflows", "*.y*ml")}
+_SETTING_REF = {"github": r"\$\{\{\s*(secrets|vars)\.([A-Za-z0-9_]+)\s*\}\}"}
+_SETTING_ENV_REF = {"github": r"^\s*([A-Z][A-Z0-9_]*):\s*\$\{\{\s*(secrets|vars)\.([A-Za-z0-9_]+)"}
+# The system's own token, which no project sets.
+_OWN_TOKEN = {"github": "GITHUB_TOKEN"}
+
+
+def pipeline_files(root, system_: str) -> list:
+    """The pipeline files of the repository at `root` for `system_`, sorted;
+    [] when the system keeps none there."""
+    where = _PIPELINE_FILES.get(system_)
+    if not where:
+        return []
+    folder = Path(root) / where[0]
+    return sorted(folder.glob(where[1])) if folder.is_dir() else []
+
+
+def setting_references(text: str, system_: str) -> tuple[list, list]:
+    """([(kind, NAME)], [(ENV_NAME, kind, NAME)]) - every setting a pipeline
+    file reads, and the environment variables set from one. The system's own
+    token is left out."""
+    import re
+    ref, env_ref = _SETTING_REF.get(system_), _SETTING_ENV_REF.get(system_)
+    own = _OWN_TOKEN.get(system_)
+    if not ref:
+        return [], []
+    refs = [(k, n) for k, n in re.findall(ref, text) if n != own]
+    envs = []
+    for line in text.splitlines():
+        m = re.match(env_ref, line)
+        if m and m.group(3) != own:
+            envs.append((m.group(1), m.group(2), m.group(3)))
+    return refs, envs

@@ -60,6 +60,8 @@ are contractual but the VALUES are not. scripts/sweep_stalled_prs.py compares
 them against GitHub Actions vocabulary (_SETTLED_CONCLUSIONS, _ACTIVE_STATUSES).
 A non-GitHub adapter must map its own statuses onto those strings, or the
 sweeper will treat every pipeline as unsettled and re-trigger it forever.
+"event", where given, is the framework's word (core.ci_env.neutral_event),
+never the CI system's own.
 
 OPTIONAL CAPABILITY: `list_closed_prs(branch_prefix, limit=100) -> [{"number",
 "head_ref", "url", "merged", "body"}]` - closed pull requests on a prefix, newest
@@ -238,8 +240,9 @@ class RepoHost(Protocol):
     def get_workflow_runs(self, workflow_file: str, branch: str,
                           limit: int = 20, strict: bool = False) -> list[dict]:
         """Recent CI runs as [{"id","status","conclusion","head_sha"}, ...],
-        newest first. An adapter may add "event" (what started the run:
-        "schedule", "push", "pull_request", ...), "created_at" (ISO time) and
+        newest first. An adapter may add "event" (what started the run, in
+        the framework's words - core.ci_env.neutral_event: "schedule", "push",
+        "pull_request", "manual", ...), "created_at" (ISO time) and
         "url"; the pipeline health check needs "event" to find scheduled runs
         and treats a run without it as not scheduled.
 
@@ -357,7 +360,9 @@ def register_adapter(name: str, factory, required_env: Optional[list] = None,
     pr_url(). `light_module`: the dotted name of its dependency-free module
     (light()). `credentials`: (token variable, repository variable) among
     them - a pipeline job gives each step the token of its role (credentials())."""
+    global GENERATION
     key = name.strip().lower()
+    GENERATION += 1
     _ADAPTERS[key] = factory
     if required_env is not None:
         _REQUIRED_ENV[key] = list(required_env)
@@ -368,6 +373,10 @@ def register_adapter(name: str, factory, required_env: Optional[list] = None,
     if credentials is not None:
         _CREDENTIALS[key] = tuple(credentials)
 
+
+# Bumped by every registration: a reader that caches the declared names
+# (core/redaction.adapter_credentials) knows they changed.
+GENERATION = 0
 
 # The variables each built-in adapter reads; a registered one names its own.
 _REQUIRED_ENV: dict[str, list] = {"github": ["GITHUB_TOKEN", "GITHUB_REPO"]}

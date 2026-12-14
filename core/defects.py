@@ -213,7 +213,8 @@ def _traced_line(state: dict) -> str:
     if state.get("owner"):
         return (f"none for this scenario - its story {state['owner']} is traced by the "
                 f"{state.get('traced_by') or 'feature file'}")
-    return ("NOT TRACED - no `# JIRA:` marker on the scenario, no story shared by the "
+    from integrations.tracker import marker_label
+    return (f"NOT TRACED - no `# {marker_label()}:` marker on the scenario, no story shared by the "
             "marked scenarios of its feature file, and no `defects.trace_owners` entry "
             "for the file. Add one; until then the defect is labelled "
             f"`{settings().get('unmapped_label')}`")

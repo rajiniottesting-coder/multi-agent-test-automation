@@ -494,13 +494,13 @@ vote, and "is a bot" to its bot-user flag, in the trigger.
 
 ---
 
-## Another tracker or repository host
+## Another tracker, repository host or model provider
 
 A golden rule keeps this possible: nothing outside `integrations/` names a
 tool - no query language, no API call, no markup. The agents and `core/` talk
-to the `Tracker` and `RepoHost` Protocols; the build fails when something
-bypasses them (`tests/unit/test_tracker_abstraction.py`,
-`tests/unit/test_repo_host_abstraction.py`).
+to the `Tracker`, `RepoHost` and `ModelProvider` Protocols; the build fails
+when something bypasses them (`tests/unit/test_tracker_abstraction.py`,
+`tests/unit/test_repo_host_abstraction.py`, `tests/unit/test_model_provider.py`).
 
 ### Another tracker (Azure Boards, Linear, YouTrack, ...)
 
@@ -566,7 +566,45 @@ an in-memory tracker with no query language, no issue types and no
 3. Credentials named like one (`*_TOKEN`, `*_PAT`, `*_SECRET`, `*_PASSWORD`,
    `*_API_KEY`, `*_PRIVATE_KEY`) are redacted from every comment, log excerpt
    and support bundle with no change (`core/redaction.py`).
-4. The agents' identity on that host: see above.
+4. The agents' identity on that host: see above. The setup check asks the
+   host's dependency-free module (`identity_status(secrets, variables)` and
+   the `IDENTITY_SETTINGS` it reads); a module without one is reported as
+   "not checked".
+5. The runs it lists (`get_workflow_runs`, the light module's
+   `pipeline_runs`) carry what started each in the framework's words
+   (`core.ci_env.neutral_event`: `manual`, `schedule`, `push`,
+   `pull_request`), never the CI system's own.
+
+### Another model provider (Azure OpenAI, Bedrock, Vertex, a local server)
+
+Every model call goes through `core/llm_client.LLMClient`, which asks the
+configured provider for its chat model (`integrations/model_provider.py`):
+
+```yaml
+model_provider:
+  type: "openai_compatible"         # the built-in provider (default)
+  default_model: "claude-opus-4-6"  # when LLM_MODEL is not set
+  adapter_module: ""                # a project's own provider
+```
+
+1. An endpoint that serves the OpenAI `/v1/chat/completions` protocol
+   (OpenAI, Azure OpenAI's v1 endpoint, LiteLLM and most gateways and
+   self-hosted servers) needs no code: keep `openai_compatible` and set its
+   `OPENAI_API_BASE` and `OPENAI_API_KEY`.
+2. Another protocol: write a provider with `chat_model(model=,
+   temperature=, max_tokens=, max_retries=, timeout=)` returning a LangChain
+   chat model, and `is_transient(exc)` (an outage, so the call may go to
+   the fallback model), in a module of YOUR project. Its import calls
+   `register_provider("<name>", factory, required_env=[...],
+   optional_env=[...], credentials=(...))`; name the module in
+   `model_provider.adapter_module` and set `model_provider.type`.
+3. The variables it declares are what the agents check before they start,
+   what the workflows hand the jobs (`.github/actions/model-settings`, from
+   the secrets, else the variables), what the job runner gives only to the
+   steps of the `llm` role, and what redaction removes - no workflow names
+   a provider's settings, so none needs editing.
+4. Check it: `python -m scripts.setup` (the provider's settings) and
+   `python scripts/smoke_test.py` (one real model call through the provider).
 
 ### Another CI system (GitLab CI, Azure Pipelines, Jenkins)
 
@@ -615,7 +653,8 @@ workflow inputs, elsewhere `QA_INPUT_<NAME>` variables), a tracker rule's payloa
 
 Credentials reach a step by role, never by a tool's name. The pipeline file
 hands the job `QA_AGENT_TOKEN` (the agents' identity), `QA_RUN_TOKEN` and
-`QA_RUN_REPO` (the run's own token and repository), `OPENAI_API_KEY` and the
+`QA_RUN_REPO` (the run's own token and repository), the model provider's
+credentials (`model_provider.credentials()`) and the
 application's logins (`APP_USER_*`, `APP_PASSWORD*`); each step gets only the
 roles it names (`agent`, `run`, `llm`, `app`), set as the variables the
 configured repository host's adapter reads (`repo_host.credentials()`). The

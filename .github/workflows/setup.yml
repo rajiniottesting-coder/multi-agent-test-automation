@@ -81,6 +81,14 @@ jobs:
           secrets: ${{ toJSON(secrets) }}
           vars: ${{ toJSON(vars) }}
 
+      - name: The model provider's settings (the ones its adapter declares)
+        # Whichever provider config.yaml names: its adapter's variables, from
+        # the secrets or the variables - the check below reports each one.
+        uses: ./.github/actions/model-settings
+        with:
+          secrets: ${{ toJSON(secrets) }}
+          vars: ${{ toJSON(vars) }}
+
       - name: Which application login secrets are set (names only)
         # APP_USER_<ROLE> / APP_PASSWORD: the roles are the application's, so
         # no workflow lists them; this hands on their NAMES (APP_SECRET_NAMES),
@@ -100,7 +108,6 @@ jobs:
           QA_RUN_REPO: ${{ github.repository }}
           SET_GH_APP_PRIVATE_KEY: ${{ secrets.GH_APP_PRIVATE_KEY != '' }}
           SET_GH_PAT: ${{ secrets.GH_PAT != '' }}
-          SET_OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY != '' }}
           SET_GH_APP_CLIENT_ID: ${{ vars.GH_APP_CLIENT_ID != '' }}
           SET_GH_REPO: ${{ vars.GH_REPO != '' }}
           SET_LLM_MODEL: ${{ vars.LLM_MODEL != '' }}
@@ -108,7 +115,6 @@ jobs:
           SET_LLM_MODEL_LIGHT: ${{ vars.LLM_MODEL_LIGHT != '' }}
           SET_LLM_PRICE_INPUT_PER_1M: ${{ vars.LLM_PRICE_INPUT_PER_1M != '' }}
           SET_LLM_PRICE_OUTPUT_PER_1M: ${{ vars.LLM_PRICE_OUTPUT_PER_1M != '' }}
-          SET_OPENAI_API_BASE: ${{ vars.OPENAI_API_BASE != '' }}
           SET_QA_ENV: ${{ vars.QA_ENV != '' }}
           SET_QA_FRAMEWORK_REPO: ${{ vars.QA_FRAMEWORK_REPO != '' }}
           SET_QA_FRAMEWORK_TOKEN: ${{ secrets.QA_FRAMEWORK_TOKEN != '' }}

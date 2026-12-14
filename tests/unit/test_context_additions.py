@@ -365,7 +365,7 @@ def test_the_merge_workflow_proposes_the_notes_after_done():
     steps = wf["jobs"]["mark-done"]["steps"]
     (job_step,) = [s for s in steps if "qa job story-done" in str(s.get("run", ""))]
     assert job_step["env"]["QA_AGENT_TOKEN"] == "${{ steps.identity.outputs.token }}"
-    assert "OPENAI_API_KEY" in job_step["env"] and _tracker_settings_before(steps, job_step)
+    assert _settings_before(steps, job_step, "model-settings") and _tracker_settings_before(steps, job_step)
     job = JOBS["story-done"]
     ids = [s.id for s in job.steps]
     assert ids.index("notes") > ids.index("done")
@@ -427,5 +427,11 @@ def test_a_new_section_with_its_own_heading_gets_no_second_heading():
 def _tracker_settings_before(steps, step) -> bool:
     """The tracker's settings reach `step`: a tracker-settings step (the
     adapter's own names, no tracker named in the workflow) comes before it."""
+    return _settings_before(steps, step, "tracker-settings")
+
+
+def _settings_before(steps, step, action: str) -> bool:
+    """An adapter's settings action (tracker-settings, model-settings) comes
+    before `step`: the workflow names no tool."""
     i = steps.index(step)
-    return any(str(s.get("uses", "")).endswith("/actions/tracker-settings") for s in steps[:i])
+    return any(str(s.get("uses", "")).endswith(f"/actions/{action}") for s in steps[:i])

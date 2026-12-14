@@ -1,4 +1,4 @@
-"""A project's own tracker or repository-host adapter, loaded by configuration.
+"""A project's own tracker, repository-host or model-provider adapter, loaded by configuration.
 
 The framework ships one adapter per kind (Jira, GitHub). A project on another
 tool writes an adapter (the `Tracker` / `RepoHost` Protocol) and registers it
@@ -34,7 +34,7 @@ from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
-SECTIONS = ("tracker", "repo_host")
+SECTIONS = ("tracker", "repo_host", "model_provider")
 _loaded: dict[tuple, str] = {}        # (section, root) -> "" (none named / loaded) or the error
 
 
@@ -114,15 +114,21 @@ def ensure(section: str, root: Path | str | None = None) -> str:
     if key in _loaded:
         return _loaded[key]
     spec = configured_module(section, base if root is not None else None)
+    # Marked before the import and the log line: logging runs redaction, which
+    # asks the adapters for their names - a call made meanwhile returns at
+    # once instead of importing the module again.
+    _loaded[key] = ""
     why = ""
     if spec:
         try:
             _import(spec, base)
-            logger.info("%s adapter module loaded: %s", section, spec)
         except Exception as e:                                     # noqa: BLE001
             why = f"{section}.adapter_module {spec!r} did not load: {type(e).__name__}: {e}"
+        _loaded[key] = why
+        if why:
             logger.error(why)
-    _loaded[key] = why
+        else:
+            logger.info("%s adapter module loaded: %s", section, spec)
     return why
 
 

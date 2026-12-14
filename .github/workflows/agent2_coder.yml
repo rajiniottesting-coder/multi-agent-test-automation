@@ -172,6 +172,15 @@ jobs:
           secrets: ${{ toJSON(secrets) }}
           vars: ${{ toJSON(vars) }}
 
+      - name: The model provider's settings (the ones its adapter declares)
+        # Every later step of the job has them; the job runner (core/job_runner.py)
+        # gives the provider's key to the agents' own steps only.
+        if: ${{ !cancelled() }}
+        uses: ./.github/actions/model-settings
+        with:
+          secrets: ${{ toJSON(secrets) }}
+          vars: ${{ toJSON(vars) }}
+
       - name: Agent 2 (qa job agent2 --phase code)
         # The job's steps - record the stories waiting, run Agent 2 (a story
         # or a scan) - are the framework's (scripts/qa_job.py), the same on
@@ -183,8 +192,6 @@ jobs:
           QA_JOB_STATUS: ${{ job.status }}
           # The model: its key (only the agents' own steps get it) and routing
           # (scripts/qa_job.py: which of these each step uses).
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-          OPENAI_API_BASE: ${{ vars.OPENAI_API_BASE }}
           LLM_MODEL: ${{ vars.LLM_MODEL }}
           LLM_MODEL_LIGHT: ${{ vars.LLM_MODEL_LIGHT }}
           LLM_MODEL_FALLBACK: ${{ vars.LLM_MODEL_FALLBACK }}
@@ -221,8 +228,6 @@ jobs:
           QA_JOB_STATUS: ${{ job.status }}
           # The model: its key (only the agents' own steps get it) and routing
           # (scripts/qa_job.py: which of these each step uses).
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-          OPENAI_API_BASE: ${{ vars.OPENAI_API_BASE }}
           LLM_MODEL: ${{ vars.LLM_MODEL }}
           LLM_MODEL_LIGHT: ${{ vars.LLM_MODEL_LIGHT }}
           LLM_MODEL_FALLBACK: ${{ vars.LLM_MODEL_FALLBACK }}

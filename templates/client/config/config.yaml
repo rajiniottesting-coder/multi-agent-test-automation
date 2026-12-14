@@ -56,6 +56,21 @@ repo_host:
   # adapter_module: "adapters/gitlab_host.py"
 
 # ────────────────────────────────────────────────────────────
+# The model provider - which model API the agents call
+# (integrations/model_provider.py). The built-in "openai_compatible" serves
+# any endpoint speaking the OpenAI /v1/chat/completions protocol (OpenAI,
+# Azure OpenAI, LiteLLM and other gateways, self-hosted servers) and reads
+# OPENAI_API_KEY (secret) and OPENAI_API_BASE (variable). Another API: the
+# project's own provider module, which registers itself and declares its
+# variables (docs/REUSE_FOR_NEW_PROJECT.md). default_model: the model when
+# LLM_MODEL is not set.
+# ────────────────────────────────────────────────────────────
+model_provider:
+  type: "openai_compatible"
+  default_model: "claude-opus-4-6"
+  # adapter_module: "adapters/my_model_provider.py"
+
+# ────────────────────────────────────────────────────────────
 # Board column automation  (optional)
 #
 # Labels drive the agents; STATUSES tell a human at a glance what is

@@ -206,7 +206,7 @@ class Job:
 #   agent  the agents' identity (QA_AGENT_TOKEN): the repository host's
 #          token variable is set to it
 #   run    the CI run's own token (QA_RUN_TOKEN) and repository (QA_RUN_REPO)
-#   llm    the model's key (OPENAI_API_KEY)
+#   llm    the model provider's secret variables (model_provider.credentials())
 #   app    the application's logins (APP_USER_*, APP_PASSWORD*) - never a
 #          step before the code it runs was checked
 #
@@ -222,7 +222,17 @@ OUTPUT_FILE, ENV_FILE, JOB_STATUS = "QA_STEP_OUTPUT_FILE", "QA_STEP_ENV_FILE", "
 # not one of the job's steps (a test suite a step starts, say) must not
 # inherit them as if it were.
 RUNNER_VARS = (AGENT_TOKEN, RUN_TOKEN, RUN_REPO, OUTPUT_FILE, ENV_FILE, JOB_STATUS)
-LLM_KEYS = ("OPENAI_API_KEY",)
+
+
+def _llm_keys() -> tuple:
+    """The model provider's secret variables - the `llm` role
+    (integrations.model_provider.credentials()); () when it cannot be read
+    (the guards then fall back to the credential naming rule)."""
+    try:
+        from integrations import model_provider
+        return tuple(model_provider.credentials())
+    except Exception:                                              # noqa: BLE001
+        return ()
 
 
 def _app_names(env: dict) -> list:
@@ -237,7 +247,7 @@ def credential_roles(name: str, token_var: str = "") -> tuple:
         return ("agent",)
     if name in (RUN_TOKEN, RUN_REPO):
         return ("run",)
-    if name in LLM_KEYS:
+    if name in _llm_keys():
         return ("llm",)
     if _app_names({name: ""}):
         return ("app",)
@@ -327,7 +337,7 @@ def step_env(step: Step, c: Ctx, host_vars: Optional[tuple] = None) -> dict:
     held = {AGENT_TOKEN: env.pop(AGENT_TOKEN, ""), RUN_TOKEN: env.pop(RUN_TOKEN, ""),
             RUN_REPO: env.pop(RUN_REPO, "")}
     host_token = env.pop(token_var, "") if token_var else ""
-    llm = {k: env.pop(k) for k in LLM_KEYS if k in env}
+    llm = {k: env.pop(k) for k in _llm_keys() if k in env}
     app = {k: env.pop(k) for k in _app_names(env)}
     if "llm" in step.creds:
         env.update(llm)

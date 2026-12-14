@@ -12,7 +12,8 @@ write and approve stories.
   ([Agent identity](./GUIDE.md#agent-identity-the-agents-github-app-f-30);
   a personal token, `GH_PAT`, only until the App is set up).
 - An OpenAI-compatible model endpoint and key (`OPENAI_API_BASE`,
-  `OPENAI_API_KEY`); prices per model in `pricing` ([TESTED_MODELS.md](./TESTED_MODELS.md)).
+  `OPENAI_API_KEY` - the default `model_provider`; another provider declares
+  its own); prices per model in `pricing` ([TESTED_MODELS.md](./TESTED_MODELS.md)).
 - Python 3.13 and a browser the tests can reach the application from.
 
 ## 1. Choose where the project lives

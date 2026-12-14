@@ -1329,9 +1329,9 @@ adding its key to the schema: the unit suite fails otherwise.
 | `LLM_PRICE_INPUT_PER_1M` | no | All LLM agents | USD per 1M **input** tokens (repo **Variable**, not secret — e.g. `3.00`). Enables real cost numbers in logs and the story cost ledger. Unset → tokens still logged, cost shows "n/a". |
 | `LLM_PRICE_OUTPUT_PER_1M` | no | All LLM agents | USD per 1M **output** tokens (e.g. `15.00`). Set both or neither. |
 | `pricing.models` (config.yaml, not an env var) | no | All LLM agents | Price per model, USD per 1M tokens: `{<model>: {input_per_1m, output_per_1m}}`. Each call is priced at the model that answered it (exact name, else the longest listed name it starts with); a model not listed uses the two variables above. List the light and fallback models so their calls are priced right (P1-14). Which models are proven: [TESTED_MODELS.md](./TESTED_MODELS.md) |
-| `OPENAI_API_KEY` | yes | All agents (LLM) | Your LLM provider's API key |
-| `OPENAI_API_BASE` | yes | Same | Base URL of your OpenAI-compatible API endpoint |
-| `LLM_MODEL` | no | Same | Model name sent to the endpoint. Set it explicitly; the code's fallback is only a placeholder |
+| `OPENAI_API_KEY` | yes* | All agents (LLM) | Your model endpoint's API key. *The built-in `openai_compatible` provider's names (config.yaml `model_provider.type`, the default); another provider declares its own (REUSE_FOR_NEW_PROJECT.md, "Another model provider") |
+| `OPENAI_API_BASE` | yes* | Same | Base URL of your OpenAI-compatible API endpoint (*as above) |
+| `LLM_MODEL` | no | Same | Model name sent to the provider. Unset: `model_provider.default_model` in config.yaml |
 | `GITHUB_TOKEN` | yes | Agents 0, 2, 3, 5 and the sweeper | Locally: a personal token with `repo` scope. In CI: the agents' identity - the GitHub App's per-job token, else `GH_PAT` ([Agent identity](#agent-identity-the-agents-github-app-f-30)) - for Agents 0 and 2 (its review fix included), Story Done on merge, the health check and the sweeper, so the PRs they open and the fixes they push trigger workflows; Agents 3 and 5 use the built-in token |
 | `REVIEW_FIX_TEXT` | no | Agent 2 review fix | The review's or `/fix` comment's text; the workflow passes the event's text here, never on a command line |
 | `GITHUB_REPO` | yes | Same | `<owner>/<repo>` format |
@@ -1493,6 +1493,12 @@ Finding your board ID: open your board in Jira; the URL contains
 For GitHub Actions, set the same names under repo Settings → Secrets and
 variables → Actions.
 
+The workflows name neither the tracker's nor the model provider's settings:
+`.github/actions/tracker-settings` and `.github/actions/model-settings` hand
+each job whatever the configured adapter declares, from the secrets, else
+the variables. The names below are the default adapters' (Jira,
+`openai_compatible`).
+
 **Credentials go on the Secrets tab; identifiers go on the Variables tab.**
 The split is not cosmetic. GitHub masks every occurrence of a secret's VALUE
 anywhere in a log, so a short or numeric identifier redacts itself everywhere
@@ -1518,12 +1524,13 @@ nothing is protected — a board id and a project key appear in every Jira URL.
 
 The workflows reference them as `${{ secrets.NAME }}` and `${{ vars.NAME }}`
 respectively; `tests/unit/test_workflow_secrets.py` fails if an identifier is
-moved back to Secrets. Two groups are not named in any workflow: the
+moved back to Secrets. Three groups are not named in any workflow: the
 tracker's settings (`JIRA_*` here) are the names its adapter declares, handed
-to each job by `.github/actions/tracker-settings` from either tab, and the
-login secrets (`APP_USER_<ROLE>`, `APP_PASSWORD...`) are handed to the
-browser runs by their names (`.github/actions/app-secrets`). Another tracker
-or another login role therefore needs no workflow edit.
+to each job by `.github/actions/tracker-settings` from either tab; the model
+provider's (`OPENAI_*` here) likewise by `.github/actions/model-settings`; and
+the login secrets (`APP_USER_<ROLE>`, `APP_PASSWORD...`) are handed to the
+browser runs by their names (`.github/actions/app-secrets`). Another tracker,
+model provider or login role therefore needs no workflow edit.
 
 ### Agent identity: the agents' GitHub App (F-30)
 

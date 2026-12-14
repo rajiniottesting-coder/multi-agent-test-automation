@@ -90,15 +90,22 @@ jobs:
           secrets: ${{ toJSON(secrets) }}
           vars: ${{ toJSON(vars) }}
 
+      - name: The model provider's settings (the ones its adapter declares)
+        # For the replays below. With no model set, the framework's default
+        # applies (config.yaml model_provider.default_model).
+        if: ${{ !cancelled() }}
+        uses: ./.github/actions/model-settings
+        with:
+          secrets: ${{ toJSON(secrets) }}
+          vars: ${{ toJSON(vars) }}
+
       - name: Replay Agent 1 (draft again, dry run)
         id: agent1
         if: contains(steps.plan.outputs.agents, 'agent1')
         continue-on-error: true
         env:
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-          OPENAI_API_BASE: ${{ vars.OPENAI_API_BASE }}
           # The model Agent 1 runs on (agent1_analyst.yml).
-          LLM_MODEL: ${{ github.event.inputs.model || vars.LLM_MODEL_LIGHT || vars.LLM_MODEL || 'claude-opus-4-6' }}
+          LLM_MODEL: ${{ github.event.inputs.model || vars.LLM_MODEL_LIGHT || vars.LLM_MODEL }}
           LLM_PRICE_INPUT_PER_1M: ${{ vars.LLM_PRICE_INPUT_PER_1M }}
           LLM_PRICE_OUTPUT_PER_1M: ${{ vars.LLM_PRICE_OUTPUT_PER_1M }}
         run: python -m scripts.prompt_regression --agents agent1 --report reports/prompt_regression_agent1.md
@@ -108,10 +115,8 @@ jobs:
         if: contains(steps.plan.outputs.agents, 'agent2')
         continue-on-error: true
         env:
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-          OPENAI_API_BASE: ${{ vars.OPENAI_API_BASE }}
           # The model Agent 2 runs on (agent2_coder.yml).
-          LLM_MODEL: ${{ github.event.inputs.model || vars.LLM_MODEL || 'claude-opus-4-6' }}
+          LLM_MODEL: ${{ github.event.inputs.model || vars.LLM_MODEL }}
           LLM_PRICE_INPUT_PER_1M: ${{ vars.LLM_PRICE_INPUT_PER_1M }}
           LLM_PRICE_OUTPUT_PER_1M: ${{ vars.LLM_PRICE_OUTPUT_PER_1M }}
           # Read only: a dry run opens no branch or pull request.
@@ -124,10 +129,8 @@ jobs:
         if: contains(steps.plan.outputs.agents, 'agent3')
         continue-on-error: true
         env:
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-          OPENAI_API_BASE: ${{ vars.OPENAI_API_BASE }}
           # The model Agent 3 runs on (agent3-reviewer.yml).
-          LLM_MODEL: ${{ github.event.inputs.model || vars.LLM_MODEL || 'claude-opus-4-6' }}
+          LLM_MODEL: ${{ github.event.inputs.model || vars.LLM_MODEL }}
           LLM_PRICE_INPUT_PER_1M: ${{ vars.LLM_PRICE_INPUT_PER_1M }}
           LLM_PRICE_OUTPUT_PER_1M: ${{ vars.LLM_PRICE_OUTPUT_PER_1M }}
           GITHUB_TOKEN: ${{ github.token }}

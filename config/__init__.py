@@ -5,9 +5,12 @@ Provides centralized utilities for project configuration, paths,
 environment-variable validation, and branch-name validation.
 
 Usage in agents:
-    from config import validate_required_env, extract_jira_key, is_valid_branch_for_pipeline
-    validate_required_env(["JIRA_URL", "JIRA_API_TOKEN", "OPENAI_API_KEY"])
-    key = extract_jira_key("auto/PROJ-123-feature")  # → "PROJ-123"
+    from config import validate_required_env, tracker_env_vars, model_env_vars
+    validate_required_env(tracker_env_vars() + model_env_vars())
+    key = extract_story_key("auto/PROJ-123-feature")  # → "PROJ-123"
+
+Every list of variables comes from the configured adapter - the tracker's,
+the repository host's, the model provider's - never from a tool's name here.
 """
 import os
 import re
@@ -32,16 +35,10 @@ import re
 # is the default shape only.
 JIRA_KEY_PATTERN = re.compile(r"\b([A-Z][A-Z0-9_]*-\d+)\b")
 
-# Required environment variables for the full pipeline (every agent).
-# Centralized here so individual agents don't drift on what they require.
-# The tracker's and the repository host's variables are the configured
-# ADAPTER's (integrations.tracker.required_env, integrations.repo_host.required_env):
-# another tool reads other names. The two lists below are the built-in Jira and
-# GitHub adapters', kept for older imports; agents call tracker_env_vars() and
-# host_env_vars().
-REQUIRED_JIRA_ENV_VARS = ["JIRA_URL", "JIRA_EMAIL", "JIRA_API_TOKEN", "JIRA_PROJECT_KEY"]
-REQUIRED_LLM_ENV_VARS = ["OPENAI_API_KEY", "OPENAI_API_BASE"]
-REQUIRED_GITHUB_ENV_VARS = ["GITHUB_TOKEN", "GITHUB_REPO"]
+# The variables each agent requires are the configured ADAPTERS' - the
+# tracker's (integrations.tracker.required_env), the repository host's
+# (integrations.repo_host.required_env) and the model provider's
+# (integrations.model_provider.required_env): another tool reads other names.
 
 
 def tracker_env_vars() -> list:
@@ -53,6 +50,12 @@ def tracker_env_vars() -> list:
 def host_env_vars() -> list:
     """The variables the configured repository-host adapter needs."""
     from integrations.repo_host import required_env
+    return required_env()
+
+
+def model_env_vars() -> list:
+    """The variables the configured model provider needs."""
+    from integrations.model_provider import required_env
     return required_env()
 
 
@@ -72,7 +75,7 @@ class MissingEnvVarError(RuntimeError):
 class InvalidBranchNameError(ValueError):
     """Raised when a branch name doesn't follow the Jira-key convention.
 
-    The pipeline assumes branches contain a Jira key like PROJ-123 so that
+    The pipeline assumes branches contain an issue key like PROJ-123 so that
     Agent 5 (Reporter) can map a CI run back to the correct Jira story.
     Branches without a key are valid for ad-hoc work but are skipped by
     the AI pipeline (no comment posted).
@@ -157,20 +160,21 @@ def validate_required_env(required_vars: list[str]) -> None:
 # Branch-name validation
 # ─────────────────────────────────────────────────────────────
 
-def extract_jira_key(branch_name: str | None) -> str | None:
-    """Find a Jira key in a branch name. Returns the key or None.
+def extract_story_key(branch_name: str | None) -> str | None:
+    """Find a tracker issue key (tracker.key_pattern) in a branch name.
+    Returns the key or None.
 
     Examples:
-        extract_jira_key("auto/PRJ-5-login")          → "PRJ-5"
-        extract_jira_key("feature/PROD-1234-foo")     → "PROD-1234"
-        extract_jira_key("PROJ-99-bare-key")          → "PROJ-99"
-        extract_jira_key("hotfix/MOBILE-42-urgent")   → "MOBILE-42"
-        extract_jira_key("feature/no-key-here")       → None
-        extract_jira_key("main")                      → None
-        extract_jira_key("")                          → None
-        extract_jira_key(None)                        → None
+        extract_story_key("auto/PRJ-5-login")          → "PRJ-5"
+        extract_story_key("feature/PROD-1234-foo")     → "PROD-1234"
+        extract_story_key("PROJ-99-bare-key")          → "PROJ-99"
+        extract_story_key("hotfix/MOBILE-42-urgent")   → "MOBILE-42"
+        extract_story_key("feature/no-key-here")       → None
+        extract_story_key("main")                      → None
+        extract_story_key("")                          → None
+        extract_story_key(None)                        → None
 
-    The Jira key can appear anywhere in the branch name; the regex finds
+    The key can appear anywhere in the branch name; the regex finds
     the FIRST match. This is permissive by design — teams have different
     branch-naming conventions (`auto/`, `feature/`, `bugfix/`, etc.) and
     we don't want to lock anyone in.
@@ -182,20 +186,24 @@ def extract_jira_key(branch_name: str | None) -> str | None:
     return match.group(1) if match else None
 
 
-def is_valid_branch_for_pipeline(branch_name: str | None) -> bool:
-    """Check whether a branch name has a Jira key embedded.
+# Its former name, kept so existing callers and client code still work.
+extract_jira_key = extract_story_key
 
-    Used by Agent 5 (Reporter) to decide whether to post results to Jira.
+
+def is_valid_branch_for_pipeline(branch_name: str | None) -> bool:
+    """Check whether a branch name has an issue key embedded.
+
+    Used by Agent 5 (Reporter) to decide whether to post results to the tracker.
     Branches without a key are treated as ad-hoc / non-pipeline work and
     are skipped (gracefully, with a log message — not as an error).
 
     See docs/GUIDE.md (§ Branch naming) for the recommended convention.
     """
-    return extract_jira_key(branch_name) is not None
+    return extract_story_key(branch_name) is not None
 
 
 def assert_valid_branch_for_pipeline(branch_name: str | None) -> str:
-    """Strict version: extract Jira key from branch or raise InvalidBranchNameError.
+    """Strict version: extract the issue key from branch or raise InvalidBranchNameError.
 
     Used by Agent 2 (Coder) when CREATING branches — it must produce a name
     that matches the convention so downstream agents can work with it. If
@@ -203,12 +211,12 @@ def assert_valid_branch_for_pipeline(branch_name: str | None) -> str:
     would catch it before the branch is pushed to GitHub.
 
     Returns:
-        The extracted Jira key.
+        The extracted issue key.
 
     Raises:
         InvalidBranchNameError: if no key is found.
     """
-    key = extract_jira_key(branch_name)
+    key = extract_story_key(branch_name)
     if not key:
         raise InvalidBranchNameError(
             f"Branch name {branch_name!r} does not contain a story key. "

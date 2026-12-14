@@ -58,7 +58,7 @@ from core.spend_budget import BudgetExceeded
 from core.schemas import ReviewReport, ReviewIssue
 from config import (
     host_env_vars,
-    REQUIRED_LLM_ENV_VARS,
+    model_env_vars,
     validate_required_env,
 )
 from config.paths import PROMPTS_DIR
@@ -1429,7 +1429,7 @@ def main():
     enforce()            # a misspelt or mistyped key in config.yaml stops the run here (P0-6)
 
     # Fast-fail on missing config
-    validate_required_env(REQUIRED_LLM_ENV_VARS + host_env_vars())
+    validate_required_env(model_env_vars() + host_env_vars())
 
     try:
         pr_number = resolve_pr_number(args.pr)

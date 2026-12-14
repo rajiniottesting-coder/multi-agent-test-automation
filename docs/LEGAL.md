@@ -50,7 +50,8 @@ their code in this repository. To review:
 ## The model provider's terms
 
 The prompts listed in `docs/DATA_HANDLING.md` go to the gateway and model
-provider configured in `OPENAI_API_BASE`. Their terms decide retention,
+provider configured (config.yaml `model_provider`; the default provider's
+endpoint is `OPENAI_API_BASE`). Their terms decide retention,
 training use and processing region; an adopting organisation accepts them for
 its own data.
 

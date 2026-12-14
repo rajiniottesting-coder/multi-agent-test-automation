@@ -247,12 +247,13 @@ def graph_checks(root: Path, language: str, inventory_file: str | None
 def marker_checks(graph) -> list[Check]:
     if graph is None or not graph.scenarios:
         return []
+    from integrations.tracker import marker_label
     unmarked = [s.title for s in graph.scenarios if not s.jira_key]
     if not unmarked:
         return [Check("markers", OK, f"all {len(graph.scenarios)} scenario(s) carry a marker")]
     return [Check("markers", WARN,
                   f"{len(unmarked)} of {len(graph.scenarios)} scenario(s) have no "
-                  f"# JIRA: marker, e.g. {unmarked[0]!r}. Agent 0 can find them but "
+                  f"# {marker_label()}: marker, e.g. {unmarked[0]!r}. Agent 0 can find them but "
                   f"cannot revise them or name an owner",
                   "Run `python scripts/backfill_markers.py propose`, review the "
                   "proposals, then `apply`.")]

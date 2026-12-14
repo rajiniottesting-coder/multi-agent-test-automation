@@ -32,22 +32,30 @@ if str(ROOT) not in sys.path:
 from core.job_runner import ALWAYS, PYTHON, SUCCESS, Ctx, Job, Step  # noqa: E402,F401
 from core import job_runner                                          # noqa: E402
 
-# The model a job's agent uses when the project names none (as the workflows did).
-DEFAULT_MODEL = "claude-opus-4-6"
+def _default_model() -> str:
+    """The model a job's agent uses when the project names none - the one
+    default, `model_provider.default_model` (integrations.model_provider)."""
+    from integrations.model_provider import default_model
+    return default_model()
 
 
 def _first(c: Ctx, names: tuple, default: str) -> str:
     return next((c.var(n) for n in names if c.var(n)), default)
 
 
+# `fallback_default` when it is the default model (resolved when the step runs).
+_DEFAULT = object()
+
+
 def _model(first=("LLM_MODEL",), fallback=("LLM_MODEL_FALLBACK", "LLM_MODEL"),
-           fallback_default: str = DEFAULT_MODEL):
+           fallback_default=_DEFAULT):
     """An agent's model routing, as its workflow step had it: LLM_MODEL is the
-    first of `first` that is set, else the default; LLM_MODEL_FALLBACK the
-    first of `fallback`, else `fallback_default`."""
+    first of `first` that is set, else the default model; LLM_MODEL_FALLBACK
+    the first of `fallback`, else `fallback_default` (the default model)."""
     def env(c: Ctx) -> dict:
-        return {"LLM_MODEL": _first(c, first, DEFAULT_MODEL),
-                "LLM_MODEL_FALLBACK": _first(c, fallback, fallback_default)}
+        other = _default_model() if fallback_default is _DEFAULT else fallback_default
+        return {"LLM_MODEL": _first(c, first, _default_model()),
+                "LLM_MODEL_FALLBACK": _first(c, fallback, other)}
     return env
 
 
@@ -326,7 +334,7 @@ def _models_to_check(c: Ctx) -> str:
     """The models the health check calls: the light one, the fallback, the
     main one (as its workflow listed them, empty entries included)."""
     return ",".join((c.var("LLM_MODEL_LIGHT"), c.var("LLM_MODEL_FALLBACK"),
-                     c.var("LLM_MODEL") or DEFAULT_MODEL))
+                     c.var("LLM_MODEL") or _default_model()))
 
 
 PIPELINE_HEALTH = Job("health", "The pipeline health check and the tracker watch", [
@@ -334,7 +342,7 @@ PIPELINE_HEALTH = Job("health", "The pipeline health check and the tracker watch
          lambda c: [PYTHON, "-m", "scripts.pipeline_health_check", *_dry(c)],
          creds=("agent", "llm"),
          # it calls each model itself: no fallback (its workflow set none)
-         env=lambda c: {"LLM_MODEL": _first(c, ("LLM_MODEL_LIGHT", "LLM_MODEL"), DEFAULT_MODEL),
+         env=lambda c: {"LLM_MODEL": _first(c, ("LLM_MODEL_LIGHT", "LLM_MODEL"), _default_model()),
                         "LLM_MODEL_FALLBACK": "",
                         "LLM_MODELS_TO_CHECK": _models_to_check(c)}),
     Step("watch", "Watch stories, test cases and agent PRs",

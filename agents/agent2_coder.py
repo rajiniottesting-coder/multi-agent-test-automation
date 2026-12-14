@@ -126,7 +126,7 @@ from validators.gherkin_analyzer import (
 from config import (
     host_env_vars,
     tracker_env_vars,
-    REQUIRED_LLM_ENV_VARS,
+    model_env_vars,
     assert_valid_branch_for_pipeline,
     validate_required_env,
 )
@@ -4087,7 +4087,7 @@ def main():
 
     # Fast-fail on missing config — much clearer than a 401 deep in a tool call
     validate_required_env(
-        tracker_env_vars() + REQUIRED_LLM_ENV_VARS + host_env_vars()
+        tracker_env_vars() + model_env_vars() + host_env_vars()
     )
 
     from core.spend_budget import BudgetExceeded

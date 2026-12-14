@@ -16,16 +16,17 @@
 #      - Posts the review as a comment on the PR
 #
 # REQUIRED REPO SECRETS (set under Settings -> Secrets and variables -> Actions):
-#   - OPENAI_API_KEY    : LLM API key / bearer token
+#   - the model provider's key (model_provider.type; the default
+#     openai_compatible provider: OPENAI_API_KEY) - .github/actions/model-settings
 #   - GH_REPO           : repo full name, "<owner>/<name>" (optional: the run's repository)
 #                         NOTE: NOT named GITHUB_REPO because GitHub reserves the
 #                         GITHUB_* prefix for itself and won't let you create such secrets.
 #                         We map it to env var GITHUB_REPO inside the runner.
-#   - JIRA_URL, JIRA_EMAIL, JIRA_API_TOKEN, JIRA_PROJECT_KEY (for Jira-using agents)
+#   - the tracker adapter's settings - .github/actions/tracker-settings
 #
 # REQUIRED REPO VARIABLES:
-#   - OPENAI_API_BASE   : LLM API base URL
-#   - LLM_MODEL         : model identifier (e.g., claude-opus-4-6)
+#   - the model provider's endpoint (openai_compatible: OPENAI_API_BASE)
+#   - LLM_MODEL         : model identifier (optional: model_provider.default_model)
 #
 # THE GITHUB_TOKEN — important:
 #   - GITHUB_TOKEN is built-in. GitHub Actions auto-provides it. Don't add as secret.
@@ -125,6 +126,15 @@ jobs:
           secrets: ${{ toJSON(secrets) }}
           vars: ${{ toJSON(vars) }}
 
+      - name: The model provider's settings (the ones its adapter declares)
+        # Every later step of the job has them; the job runner (core/job_runner.py)
+        # gives the provider's key to the agents' own steps only.
+        if: ${{ !cancelled() }}
+        uses: ./.github/actions/model-settings
+        with:
+          secrets: ${{ toJSON(secrets) }}
+          vars: ${{ toJSON(vars) }}
+
       - name: Agent 3 (qa job agent3)
         # The review step is the framework's (scripts/qa_job.py), the same on
         # every CI system: its model routing and the credentials it gets.
@@ -134,8 +144,6 @@ jobs:
           # agents who wrote the code (its approval would be their own).
           QA_RUN_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_REPO: ${{ vars.GH_REPO || github.repository }}
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-          OPENAI_API_BASE: ${{ vars.OPENAI_API_BASE }}
           LLM_MODEL: ${{ vars.LLM_MODEL }}
           LLM_MODEL_LIGHT: ${{ vars.LLM_MODEL_LIGHT }}
           LLM_MODEL_FALLBACK: ${{ vars.LLM_MODEL_FALLBACK }}

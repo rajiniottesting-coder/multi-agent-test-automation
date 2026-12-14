@@ -141,7 +141,7 @@ def _run(i, event="schedule", conclusion="success", status="completed"):
 def test_record_takes_full_runs_once(tmp_path, monkeypatch):
     from scripts import record_results as rr
     monkeypatch.setattr(rr, "_tracer", lambda features: (lambda t: {}))
-    host = FakeHost([_run(5, "pull_request"), _run(4, "push"), _run(3, "workflow_dispatch"),
+    host = FakeHost([_run(5, "pull_request"), _run(4, "push"), _run(3, "manual"),
                      _run(2, conclusion="cancelled"), _run(1, status="in_progress")],
                     {3: sample_xml()})
     c = rr.record(tmp_path, host, tmp_path, "main", 30)
