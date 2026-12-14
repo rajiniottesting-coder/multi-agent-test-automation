@@ -362,6 +362,11 @@ def test_a_change_storys_pull_request_is_reviewed_against_its_context_update():
                      "patch": "@@\n-  \"gone\": 1,\n+  \"gone\": 2,\n"}]
     assert pending_context_update(Stale(), "auto/AB-7-new-heading") == ({}, "")
 
+    class NotesOnly(Host):                   # nothing the review reads changes
+        def get_pr_changed_files(self, n):
+            return [{"filename": "prompts/app_context/x.md", "status": "added", "content": "x"}]
+    assert pending_context_update(NotesOnly(), "auto/AB-7-new-heading") == ({}, "")
+
     class NoUpdate(Host):
         def list_open_prs(self, prefix="", strict=False):
             return []
