@@ -53,6 +53,11 @@ project must do, or "Nothing to change".
   which match apart from case. The letter-case reading now needs a comparison
   that did not ignore case.
 
+- The tracker watcher told the owners of test cases a change story was
+  revising to add `ai-update` (Pipeline health 49373253869: three comments
+  while the change story's pull request was updating those scenarios). A
+  test case a change story still applies (`impact-applied`) is left to it.
+
 - A story whose test cases need a page the inventory lacks was refused as
   "change the test case" and nothing was explored, when the plan left them
   out in its own skip form ("needs <the element> on <page>") without the

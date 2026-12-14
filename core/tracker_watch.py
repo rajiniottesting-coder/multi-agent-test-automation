@@ -164,6 +164,22 @@ def _markers(features_dir: Path) -> list:
     return list(build_marker_index(Path(features_dir)).by_key.values())
 
 
+def _revised_by_a_change(tracker, key: str) -> list:
+    """The change stories still applying a revision of this test case (labelled
+    impact-applied: handed over, not merged or undone), [] when none or when
+    the tracker cannot say."""
+    try:
+        from core.impact_handover import _revised_elsewhere
+        from core.impact_settings import impact_settings
+        applied = impact_settings()["labels"]["applied"]
+        if not hasattr(tracker, "get_impacting_stories"):
+            return []
+        return _revised_elsewhere(tracker, "", [key], applied).get(key, [])
+    except Exception as e:                                         # noqa: BLE001
+        logger.warning("Change stories revising %s not read: %s", key, e)
+        return []
+
+
 def test_cases_changed(tracker, markers: list, cases: dict, result: dict, s: dict,
                        dry_run: bool) -> None:
     """R3. `cases` is {key: test case} for every live test case."""
@@ -177,6 +193,12 @@ def test_cases_changed(tracker, markers: list, cases: dict, result: dict, s: dic
         if m.key in cases:
             now_hash = compute_description_hash(cases[m.key].get("description", ""))
             if now_hash == (m.hash or "").lower() or not owner:
+                continue
+            if _revised_by_a_change(tracker, m.key):
+                # A change story revised it and its pull request brings the
+                # scenario: `ai-update` would only collide with that pull
+                # request (14 Dec 2026: three owners told to update scenarios
+                # an open change-story pull request was already updating).
                 continue
             body = (f"[watch:test-case-changed] Test case {m.key} was edited in the tracker "
                     f"after its scenario was coded ({where}): the scenario no longer matches "
