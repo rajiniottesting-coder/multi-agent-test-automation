@@ -60,7 +60,8 @@ class ApiListPage(BasePage):
                         default timeout, like the other readers on this page.
 
         Returned as the page shows it; CSS may change its letter case, so
-        callers should compare case-insensitively.
+        callers should compare case-insensitively. The heading's letter case
+        comes from CSS, not from the page source.
         """
         self.wait_visible(
             self.sel("apis_list_for_practice_heading"), timeout_ms=timeout_ms
