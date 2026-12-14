@@ -10,4 +10,4 @@ Feature: API list navigation
     Given I am on the home page
     When I click "API Testing" in the top navigation
     Then I should be on the APIs List page URL
-    And I should see the heading "APIs List for practice"
+    And I should see the heading "APIs List for practise (window)"
