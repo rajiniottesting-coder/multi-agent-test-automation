@@ -54,7 +54,7 @@ from core.llm_client import LLMClient
 from core.schemas import TestCaseList
 from config import (
     tracker_env_vars,
-    REQUIRED_LLM_ENV_VARS,
+    model_env_vars,
     validate_required_env,
 )
 from config.paths import APP_CONTEXT_DIR, PROMPTS_DIR, CONFIG_YAML
@@ -736,7 +736,7 @@ def main():
             parser.error(str(e))
 
     # Fast-fail on missing config
-    validate_required_env(tracker_env_vars() + REQUIRED_LLM_ENV_VARS)
+    validate_required_env(tracker_env_vars() + model_env_vars())
 
     clean = True
     from core.spend_budget import BudgetExceeded

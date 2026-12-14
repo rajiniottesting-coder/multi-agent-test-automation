@@ -156,7 +156,8 @@ DEFAULTS: dict = {
                 "pipeline_health", "raise_pr_defects", "reports", "revert_issue_writes",
                 "setup", "story_done_on_merge", "sweeper")),
             *(f".github/actions/{a}/action.yml" for a in (
-                "agent-identity", "app-secrets", "qa-framework", "qa-project", "tracker-settings")),
+                "agent-identity", "app-secrets", "model-settings", "qa-framework", "qa-project",
+                "tracker-settings")),
         ],
     },
     # Where a story's model-cost ledger is kept (F-31, core/usage_ledger.py):
@@ -187,6 +188,14 @@ DEFAULTS: dict = {
         "preflight_min_samples": 3,
         "estimates_usd": {"agent1": 0.15, "agent2_initial": 1.10, "agent2_regenerate": 1.10,
                           "agent2_update": 0.80, "agent3": 0.20, "agent5": 0.02},
+    },
+    # The model provider (integrations/model_provider.py): which API the
+    # agents call, and the model when LLM_MODEL is not set - the one default,
+    # read by the model client and the jobs' model routing (scripts/qa_job.py).
+    "model_provider": {
+        "type": "openai_compatible",
+        "default_model": "claude-opus-4-6",
+        "adapter_module": "",
     },
     # Agent 3's review (X7): the whole prompt is capped; a larger change is
     # reviewed in parts (more calls), at most `max_parts`; files beyond them

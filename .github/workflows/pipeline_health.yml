@@ -93,6 +93,15 @@ jobs:
           secrets: ${{ toJSON(secrets) }}
           vars: ${{ toJSON(vars) }}
 
+      - name: The model provider's settings (the ones its adapter declares)
+        # Every later step of the job has them; the job runner (core/job_runner.py)
+        # gives the provider's key to the agents' own steps only.
+        if: ${{ !cancelled() }}
+        uses: ./.github/actions/model-settings
+        with:
+          secrets: ${{ toJSON(secrets) }}
+          vars: ${{ toJSON(vars) }}
+
       - name: The health check and the tracker watch (qa job health)
         # The watch runs also when the health check failed (scripts/qa_job.py).
         # Its always-steps run after a failed earlier step too, as the
@@ -104,8 +113,6 @@ jobs:
           QA_AGENT_TOKEN: ${{ steps.identity.outputs.token }}
           REPO_HOST_TOKEN_PER_RUN: ${{ steps.identity.outputs.kind == 'app' }}
           GITHUB_REPO: ${{ vars.GH_REPO || github.repository }}
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-          OPENAI_API_BASE: ${{ vars.OPENAI_API_BASE }}
           LLM_MODEL: ${{ vars.LLM_MODEL }}
           LLM_MODEL_LIGHT: ${{ vars.LLM_MODEL_LIGHT }}
           LLM_MODEL_FALLBACK: ${{ vars.LLM_MODEL_FALLBACK }}

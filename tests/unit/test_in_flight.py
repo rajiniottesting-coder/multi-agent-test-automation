@@ -311,7 +311,7 @@ def _r(i, status="in_progress", branch="b", event="pull_request"):
     ([_r(10, branch="mine")], []),                             # our own PR: its own group
     ([_r(10, branch="other", event="push")], []),              # not a PR run
     ([_r(10, branch="main", event="schedule")], [10]),         # the nightly run on main (F-21)
-    ([_r(10, branch="main", event="workflow_dispatch")], [10]),  # a full run started by hand
+    ([_r(10, branch="main", event="manual")], [10]),           # a full run started by hand
     ([_r(10, branch="x"), _r(12, branch="y"), _r(5, status="completed", branch="z")], [10, 12]),
 ])
 def test_runs_ahead(runs, ahead):
@@ -332,11 +332,16 @@ def test_the_wait_lists_runs_of_every_event(monkeypatch):
     def fake(path, params=None):
         seen.update(path=path, params=params)
         return {"workflow_runs": [{"id": 3, "status": "queued", "event": "schedule",
-                                   "head_branch": "main", "extra": 1}]}
+                                   "head_branch": "main", "extra": 1},
+                                  {"id": 2, "status": "queued", "event": "workflow_dispatch",
+                                   "head_branch": "main"}]}
     monkeypatch.setattr(github_rest, "_json", fake)
     monkeypatch.setattr(github_rest, "repository", lambda repo=None: "o/r")
     assert github_rest.pipeline_runs("agent4_runner.yml") == [
-        {"id": 3, "status": "queued", "event": "schedule", "head_branch": "main"}]
+        {"id": 3, "status": "queued", "event": "schedule", "head_branch": "main"},
+        # GitHub's word for a run started by hand, as the framework's: no
+        # caller compares a CI system's own word (core.ci_env.neutral_event).
+        {"id": 2, "status": "queued", "event": "manual", "head_branch": "main"}]
     assert seen == {"path": "/repos/o/r/actions/workflows/agent4_runner.yml/runs",
                     "params": {"per_page": 100}}, "the scheduled run must be visible to pull requests"
     assert _wait_step().run is not None

@@ -48,7 +48,7 @@ agent4-merge-request:
     # beside any credential their steps do not hold (tokens, the model's key,
     # the tracker's settings ...); the framework names those variables
     # (--names-to-drop) and they are left out of that phase's process. The
-    # job's shell still holds what GitLab gave it - rc.5 moves these phases to
+    # job's shell still holds what GitLab gave it - rc.6 moves these phases to
     # a job whose `variables:` blank them (KNOWN_LIMITATIONS L74).
     - for phase in detect prepare selftest wait run report summary verdict; do
         drop=$(python -m scripts.qa job agent4-test --phase "$phase" --names-to-drop | sed 's/^/-u /');
