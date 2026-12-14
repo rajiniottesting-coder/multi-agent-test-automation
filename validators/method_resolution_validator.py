@@ -1496,12 +1496,18 @@ def _sel_keys_used(class_node: ast.ClassDef) -> list[str]:
     return keys
 
 
+def own_sel_receivers(class_name: str) -> set:
+    """How a page object names ITSELF when it calls sel(): the one definition
+    the gate and the committed-tree unit test share."""
+    return {"self", "cls", "type(self)", "self.__class__", "super()", "cls.__class__",
+            class_name}
+
+
 def _foreign_sel_calls(class_node: ast.ClassDef) -> list[tuple[str, int]]:
     """(receiver, lineno) for every `.sel(...)` call on something other than
-    the class itself (`self`, `cls`, `type(self)`, `self.__class__`, `super()`,
-    its own name) - another page object's class or instance."""
-    own = {"self", "cls", "type(self)", "self.__class__", "super()", "cls.__class__",
-           class_node.name}
+    the class itself (own_sel_receivers) - another page object's class or
+    instance."""
+    own = own_sel_receivers(class_node.name)
     out: list[tuple[str, int]] = []
     for node in ast.walk(class_node):
         if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
