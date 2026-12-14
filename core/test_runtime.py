@@ -38,3 +38,6 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+# Validation window E391 (never merged): a comment only, so this pull request
+# counts as one whose browser run is due.
