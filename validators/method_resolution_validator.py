@@ -1498,19 +1498,21 @@ def _sel_keys_used(class_node: ast.ClassDef) -> list[str]:
 
 def _foreign_sel_calls(class_node: ast.ClassDef) -> list[tuple[str, int]]:
     """(receiver, lineno) for every `.sel(...)` call on something other than
-    `self` / `cls` - another page object's class or instance."""
+    the class itself (`self`, `cls`, `type(self)`, `self.__class__`, `super()`,
+    its own name) - another page object's class or instance."""
+    own = {"self", "cls", "type(self)", "self.__class__", "super()", "cls.__class__",
+           class_node.name}
     out: list[tuple[str, int]] = []
     for node in ast.walk(class_node):
         if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
                 and node.func.attr == "sel"):
             continue
-        value = node.func.value
-        if isinstance(value, ast.Name) and value.id in {"self", "cls"}:
-            continue
         try:
-            receiver = ast.unparse(value)
+            receiver = ast.unparse(node.func.value)
         except Exception:                                          # noqa: BLE001
             receiver = "another object"
+        if receiver in own:
+            continue
         out.append((receiver, node.lineno))
     return out
 

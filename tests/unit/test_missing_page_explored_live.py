@@ -678,6 +678,8 @@ def test_any_wording_that_denies_the_inventory_has_it_counts():
     assert blocked.denial_start(skipped) == len(skipped)      # the clause's end
     assert pe.requested([skipped], INV)["reasons"] == [skipped]
     assert not blocked.says_not_in_inventory("the step needs a wait before the click")
+    assert not blocked.says_not_in_inventory(              # no "on <page>": not the form
+        "PRJ-9: no scenario of its own - the plan's notes: needs a method NavPage lacks")
 
 
 def test_a_paraphrased_refusal_is_requested_and_gets_the_inventory_advice(monkeypatch):

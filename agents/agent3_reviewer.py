@@ -1289,7 +1289,7 @@ def run(pr_number: int, dry_run: bool = False) -> dict:
              if f.get("status") == "added" and f.get("content") is not None}
     references = ctx.load_reference_files(pending=added)
     overlay, overlay_note = pending_context_update(gh, pr_metadata.get("head_branch") or "")
-    page_inventory = overlay_note + ctx.load_page_inventory_json(pending=added, overlay=overlay)
+    page_inventory = ctx.load_page_inventory_json(pending=added, overlay=overlay)
 
     # 3. REASON: build prompt and call LLM
     prompt_template = load_prompt()
@@ -1302,6 +1302,7 @@ def run(pr_number: int, dry_run: bool = False) -> dict:
         .replace("{reference_feature_content}", references["feature"])
         .replace("{reference_step_def_content}", references["step_def"])
         .replace("{reference_page_object_content}", references["page_object"])
+        .replace("{context_update_note}", overlay_note)
         .replace("{page_inventory_json}", page_inventory)
         .replace("{pr_number}", str(pr_metadata["number"]))
         .replace("{pr_title}", pr_metadata["title"])

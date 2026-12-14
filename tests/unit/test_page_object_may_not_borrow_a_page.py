@@ -63,3 +63,9 @@ def test_a_page_object_may_not_read_another_page_objects_element(menu_project):
         [_po("pages/reports_page.py", "ReportsPage", "reports", body)], root, inv)
     assert "reads another page object's element (MenuPage.sel(...))" in err
     assert "a person adds it there" in err
+    # its own page, however the class is named, is no other page object's
+    own = ("    def t(self) -> str:\n        return self.get_text(type(self).sel(\"title\"))\n\n"
+           "    def u(self) -> str:\n        return self.get_text(ReportsPage.sel(\"title\"))\n\n"
+           "    def v(self) -> str:\n        return self.get_text(super().sel(\"title\"))\n")
+    assert validate_page_object_selectors(
+        [_po("pages/reports_page.py", "ReportsPage", "reports", own)], root, inv) == []
