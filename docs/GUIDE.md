@@ -377,7 +377,7 @@ already cover the revision).
 
 **What it does:**
 1. Reads PR metadata + changed files through the repo host. The workflow checks out the BASE branch, so every PR is reviewed by the reviewer code, prompt and reference files on `main` — never by a stale copy on an old story branch.
-2. Calls the LLM with a rigorous review prompt (`prompts/agent3_reviewer.md`) plus the reference files for style baseline, returning a `ReviewReport`. Test code goes in whole; documentation, prompts and Markdown - nothing a test reads while it runs - go in as their diff, and the changed-files section has a size budget (the largest full contents fall back to their diffs first), so a PR that edits the big guides still fits the model's context. Agents 1 and 2 have an input cap of their own (X10, `agents.agent1_analyst.max_input_tokens` and `agents.agent2_coder.max_input_tokens`, 100k tokens, characters / 4): a prompt over it is refused before it is sent - nothing spent, nothing ever cut out of the prompt - with a message naming the key and the usual cause (a story with no Component, or a notes module grown too large); Agent 1 hands the story back with one `[agent1:stopped]` comment, Agent 2's run fails naming the key, as for an output truncation. The largest real prompts (last 100 runs to 7 Dec 2026) were 14,557 tokens for Agent 1 and about 31,800 per call for Agent 2. Agent 3's whole prompt is capped too (X7, `review.max_prompt_tokens`, default 100k tokens): a larger change is reviewed in parts - the same instructions and references, a share of the files, one model call each - merged into one review with the strictest verdict, at most `review.max_parts` (3); files beyond them are named on the review as not reviewed.
+2. Calls the LLM with a rigorous review prompt (`prompts/agent3_reviewer.md`) plus the reference files for style baseline, returning a `ReviewReport`. Test code goes in whole; documentation, prompts and Markdown - nothing a test reads while it runs - go in as their diff, and the changed-files section has a size budget (the largest full contents fall back to their diffs first), so a PR that edits the big guides still fits the model's context. Agents 1 and 2 have an input cap of their own (X10, `agents.agent1_analyst.max_input_tokens` and `agents.agent2_coder.max_input_tokens`, 100k tokens, characters / 4): a prompt over it is refused before it is sent - nothing spent, nothing ever cut out of the prompt - with a message naming the key and the usual cause (a story with no Component, or a notes module grown too large); Agent 1 hands the story back with one `[agent1:stopped]` comment, Agent 2's run fails naming the key, as for an output truncation. The largest real prompts (last 100 runs to 7 Dec 2026) were 14,557 tokens for Agent 1 and about 31,800 per call for Agent 2. Agent 3's whole prompt is capped too (X7, `review.max_prompt_tokens`, default 100k tokens): a larger change is reviewed in parts - the same instructions and references, a share of the files, one model call each - merged into one review with the strictest verdict, at most `review.max_parts` (3); files beyond them are named on the review as not reviewed. The room for each part's answer is `review.max_output_tokens` (default 16,384; a reasoning model's reasoning shares it), named by the truncation message when a review runs out of it.
 3. Post-processes the response (`postprocess_review()`): deduplicates issues and caps at 10, withdraws unsubstantiated findings, lowers findings on lines this PR did not change to advice, and derives the verdict. **Blocking needs a named failure scenario**; when the only blocker is a predicted test failure, it waits for Agent 4's result on the same commit - up to Agent 4's browser-turn cap (15 min) plus one run (8 min), 23 min; most reviews never wait - and a green run refutes the block; a red run refutes each prediction whose own scenario passed on that commit (`runner_evidence_for_head()` reads the run's `junit.xml` from its `pytest-report-<run id>` artifact; the finding names its `scenario`, or quotes it in its failure scenario). A finding naming no scenario, a scenario not in the report, or a report that cannot be read is judged on the whole run, as before. All of this only when the PR changes a file read at test runtime (`core/test_runtime.py`); a unit-only green run proves nothing about a test failure. The prompt also lists every BasePage helper the changed page objects call, with its docstring (`base_page_helpers_called()`), and a finding about a helper's behaviour must agree with it. It also lists every page-object method the changed step definitions call, with its signature and docstring, read from the pull request's version of the page file or else `main`'s (`page_object_methods_called()`): a method outside the diff exists and is never reported as missing.
 4. Posts a markdown comment on the PR. Agent 3 never merges; its check goes red only for a finding that names a failure.
 
@@ -396,11 +396,11 @@ Pydantic's `max_length=10` translates to JSON Schema `maxItems`, which some prov
 
 ### Agent 4: Runner
 
-**Implementation:** `.github/workflows/agent4_runner.yml` (no Python module).
+**Implementation:** `qa job agent4-test` (`scripts/qa_job.py`, phases `detect`, `prepare`, `selftest`, `wait`, `run`, `report`, `summary`, `verdict`; each step's command is `scripts/agent4_steps.py` or a script it names), started phase by phase from `.github/workflows/agent4_runner.yml`, which holds only GitHub's own steps (triggers, checkout, Python, the caches, the logins, the artifact).
 
-**Why no `.py` file?** Agent 4's job is "run pytest, parse junit.xml, upload artifacts." Zero LLM calls, zero API decisions. Wrapping shell commands in Python would be needless indirection. The workflow file is Agent 4 — full stop.
+**No model calls, no agent module.** Agent 4's job is "run pytest, parse junit.xml, keep the reports" - zero LLM calls, zero tracker decisions. Its steps, order and conditions are the framework's, the same on any CI system.
 
-**What the workflow does:**
+**What the job does:**
 1. Checks out the pull request **merged with main** (the commit of `refs/pull/<n>/merge` the event was raised for, checked out by SHA - the same commit GitHub takes the workflow from), so the run tests what main will hold after the merge, and a pull request merged while it runs still gets its report; a pull request that conflicts with main gets no run until it is updated (GitHub's rule)
 2. Installs Python deps and Playwright (with browser caching for speed) - every browser `test_run.browsers` lists; *Read how the tests run* (`core/test_run.py`) turns `test_run` and the `QA_ENV` profile into the run's settings, and stops the run on a `QA_ENV` with no profile
 2b. On a pull request, **refuses unsafe test code before the browser run** (S1): the changed page objects and step definitions are checked with Agent 2's code-safety rules (`scripts/check_code_safety.py`); a finding fails the job and the browser run, which has the application's login, does not start
@@ -415,7 +415,7 @@ Pydantic's `max_length=10` translates to JSON Schema `maxItems`, which some prov
 
 **Triggers:** PR opened, synchronized (new commits), reopened; a push to `main` touching framework paths; manual `workflow_dispatch`; every night at 03:10 IST on `main` (F-21: the whole suite, no story report).
 
-**Why combined with Agent 5 in one workflow?** GitHub Actions has a quirk: workflows triggered by `workflow_run` (cross-workflow) don't appear as PR checks. Combining Agent 4 + Agent 5 into one workflow with two jobs gives both visibility on the PR. Trade-off: Agent 5's check shows as "Agent 4 - Runner / Post Results to Jira" instead of "Agent 5 - Reporter / Post Results to Jira" — cosmetic only.
+**Why combined with Agent 5 in one workflow?** GitHub Actions has a quirk: workflows triggered by `workflow_run` (cross-workflow) don't appear as PR checks. Combining Agent 4 + Agent 5 into one workflow with two jobs gives both visibility on the PR. Trade-off: Agent 5's check shows as "Agent 4 - Runner / Post Results to the Tracker" instead of "Agent 5 - Reporter / Post Results to the Tracker" — cosmetic only.
 
 ### Agent 5: Reporter (`agents/agent5_reporter.py`)
 
@@ -456,8 +456,15 @@ read the environment or opened a connection passed every gate. Now:
   (`subprocess`, `socket`, `requests`, `urllib.request`, `importlib`, `pickle`,
   `io`, `sys` ...); `os.environ` / `os.getenv` / `os.system` and the other
   environment, process and file calls (`os.path` stays allowed); `eval`,
-  `exec`, `compile`, `__import__`, `open`, `globals`, `vars`; `getattr` with a
-  computed name or a denied one; the dunders and frames that lead back to
+  `exec`, `compile`, `__import__`, `open`, `globals`, `vars`, also taken as a
+  value or hidden behind a name of the code's own (`g = getattr`, `run = eval`,
+  `def open(...)` outside a class); `getattr` with a computed name or a denied
+  one; a format string that reads past the code (`.format` / `.format_map`
+  on anything but a string literal, called or taken as a value, a literal
+  whose fields - or the fields nested in a format spec - reach a denied name
+  such as `'{0.__init__}'`, any `Formatter`, logging's own configuration -
+  `basicConfig`, `setFormatter`, its styles, `style="{"`, logging.config /
+  logging.handlers); the dunders and frames that lead back to
   builtins (`__subclasses__`, `__globals__`, `f_globals` ...); reading or
   writing files (`read_text`, `write_text`, a path's `.open()`, `save_as`);
   and the browser past the page objects - JavaScript (`evaluate`,
@@ -934,7 +941,9 @@ can be cancelled by the next one; each run therefore also takes the text of
 every earlier **Request changes** review and `/fix` comment no run handled, and
 lists them in its summary (`also handled: review …, comment …`) so they are
 never taken twice. Only people with **write access** steer a fix: a line
-comment by anyone else is not taken, and the summary names its author. Nothing is pushed unless the whole pull request passes the validator
+comment by anyone else is not taken, and the summary names its author; it is
+not taken later either, once its author is given write access - someone with
+write access repeats it. Nothing is pushed unless the whole pull request passes the validator
 gate again. A comment that asks the tests to check something the approved test
 cases do not state is declined: change the test case, then add `ai-regenerate`.
 
@@ -1025,13 +1034,13 @@ Rows worth explaining:
   `synchronize`.
 - **Row 5** — Agent 5 posts only here, because only a pull request belongs to a
   story.
-- **Row 7 — the E2E FAILS OPEN.** The browser steps test
-  `steps.changes.outputs.inventory != 'false'`, not `== 'true'`, so **only an
-  explicit "no" skips them.** A crashed, skipped or empty output runs them. With
+- **Row 7 — the E2E FAILS OPEN.** The browser steps test the detector's output
+  `inventory != "false"`, not `== "true"` (`_gate()` in `scripts/qa_job.py`), so
+  **only an explicit "no" skips them.** A crashed, skipped or empty output runs them. With
   the earlier `== 'true'`, a detector that died left the output empty, the
   browser silently skipped, and the job went green reporting "all unit tests
   passed" — an inventory change no browser had exercised, merged on a passing
-  check. The detector also carries `continue-on-error: true`, so it can only
+  check. The detector is also allowed to fail (`allow_failure`), so it can only
   ever downgrade the run, never fail it.
 
 **The summary always says why.** A push that legitimately skips the browser
@@ -1320,9 +1329,9 @@ adding its key to the schema: the unit suite fails otherwise.
 | `LLM_PRICE_INPUT_PER_1M` | no | All LLM agents | USD per 1M **input** tokens (repo **Variable**, not secret — e.g. `3.00`). Enables real cost numbers in logs and the story cost ledger. Unset → tokens still logged, cost shows "n/a". |
 | `LLM_PRICE_OUTPUT_PER_1M` | no | All LLM agents | USD per 1M **output** tokens (e.g. `15.00`). Set both or neither. |
 | `pricing.models` (config.yaml, not an env var) | no | All LLM agents | Price per model, USD per 1M tokens: `{<model>: {input_per_1m, output_per_1m}}`. Each call is priced at the model that answered it (exact name, else the longest listed name it starts with); a model not listed uses the two variables above. List the light and fallback models so their calls are priced right (P1-14). Which models are proven: [TESTED_MODELS.md](./TESTED_MODELS.md) |
-| `OPENAI_API_KEY` | yes | All agents (LLM) | Your LLM provider's API key |
-| `OPENAI_API_BASE` | yes | Same | Base URL of your OpenAI-compatible API endpoint |
-| `LLM_MODEL` | no | Same | Model name sent to the endpoint. Set it explicitly; the code's fallback is only a placeholder |
+| `OPENAI_API_KEY` | yes* | All agents (LLM) | Your model endpoint's API key. *The built-in `openai_compatible` provider's names (config.yaml `model_provider.type`, the default); another provider declares its own (REUSE_FOR_NEW_PROJECT.md, "Another model provider") |
+| `OPENAI_API_BASE` | yes* | Same | Base URL of your OpenAI-compatible API endpoint (*as above) |
+| `LLM_MODEL` | no | Same | Model name sent to the provider. Unset: `model_provider.default_model` in config.yaml |
 | `GITHUB_TOKEN` | yes | Agents 0, 2, 3, 5 and the sweeper | Locally: a personal token with `repo` scope. In CI: the agents' identity - the GitHub App's per-job token, else `GH_PAT` ([Agent identity](#agent-identity-the-agents-github-app-f-30)) - for Agents 0 and 2 (its review fix included), Story Done on merge, the health check and the sweeper, so the PRs they open and the fixes they push trigger workflows; Agents 3 and 5 use the built-in token |
 | `REVIEW_FIX_TEXT` | no | Agent 2 review fix | The review's or `/fix` comment's text; the workflow passes the event's text here, never on a command line |
 | `GITHUB_REPO` | yes | Same | `<owner>/<repo>` format |
@@ -1484,6 +1493,12 @@ Finding your board ID: open your board in Jira; the URL contains
 For GitHub Actions, set the same names under repo Settings → Secrets and
 variables → Actions.
 
+The workflows name neither the tracker's nor the model provider's settings:
+`.github/actions/tracker-settings` and `.github/actions/model-settings` hand
+each job whatever the configured adapter declares, from the secrets, else
+the variables. The names below are the default adapters' (Jira,
+`openai_compatible`).
+
 **Credentials go on the Secrets tab; identifiers go on the Variables tab.**
 The split is not cosmetic. GitHub masks every occurrence of a secret's VALUE
 anywhere in a log, so a short or numeric identifier redacts itself everywhere
@@ -1509,12 +1524,13 @@ nothing is protected — a board id and a project key appear in every Jira URL.
 
 The workflows reference them as `${{ secrets.NAME }}` and `${{ vars.NAME }}`
 respectively; `tests/unit/test_workflow_secrets.py` fails if an identifier is
-moved back to Secrets. Two groups are not named in any workflow: the
+moved back to Secrets. Three groups are not named in any workflow: the
 tracker's settings (`JIRA_*` here) are the names its adapter declares, handed
-to each job by `.github/actions/tracker-settings` from either tab, and the
-login secrets (`APP_USER_<ROLE>`, `APP_PASSWORD...`) are handed to the
-browser runs by their names (`.github/actions/app-secrets`). Another tracker
-or another login role therefore needs no workflow edit.
+to each job by `.github/actions/tracker-settings` from either tab; the model
+provider's (`OPENAI_*` here) likewise by `.github/actions/model-settings`; and
+the login secrets (`APP_USER_<ROLE>`, `APP_PASSWORD...`) are handed to the
+browser runs by their names (`.github/actions/app-secrets`). Another tracker,
+model provider or login role therefore needs no workflow edit.
 
 ### Agent identity: the agents' GitHub App (F-30)
 
@@ -1917,7 +1933,7 @@ Three distinct test layers exist; they have different triggers and purposes:
 
 | Suite | Trigger | Touches network? | Purpose |
 |---|---|---|---|
-| `tests/unit/` (~5,300 tests, a minute or two on all CPUs) | Every PR and every framework push to `main` — Agent 4's "Framework self-test" step runs `pytest tests/unit/ -n auto` (one worker per CPU; the 15 slowest tests are listed in its log) before the E2E. Also run manually (`python -m pytest tests/unit/ -n auto -q`) before committing any framework change. | No — fully offline (no Jira/GitHub/LLM) | Framework correctness: validators, markers, orphan cleanup, usage tracking, ledger, component filtering, repair routing, step-def splicing, splice grounding, inventory tooling, sweeper, Agent 0 (graph, ranking, review, hand-over, context update, reconcile), and the whole pipeline against a fake tracker and repo host |
+| `tests/unit/` (~5,500 tests, a minute or two on all CPUs) | Every PR and every framework push to `main` — Agent 4's "Framework self-test" step runs `pytest tests/unit/ -n auto` (one worker per CPU; the 15 slowest tests are listed in its log) before the E2E. Also run manually (`python -m pytest tests/unit/ -n auto -q`) before committing any framework change. | No — fully offline (no Jira/GitHub/LLM) | Framework correctness: validators, markers, orphan cleanup, usage tracking, ledger, component filtering, repair routing, step-def splicing, splice grounding, inventory tooling, sweeper, Agent 0 (graph, ranking, review, hand-over, context update, reconcile), and the whole pipeline against a fake tracker and repo host |
 | `tests/step_defs/` (generated E2E) | Every PR that changes more than prompts, docs or Markdown, a push to `main` touching a runtime file, and every night on `main` — same Agent 4 workflow | Yes — drives a real browser against the app under test | Does the application work |
 | `scripts/smoke_test.py` | **Manual only** — run on first setup, after credential/`.env` changes, on a new machine, or when onboarding a new app | Yes — live Jira login, one real LLM call, one browser hit on the app's `base_url` (config-driven) | Is the *environment* wired correctly |
 
@@ -2359,14 +2375,41 @@ reads. `--stage` names the step; otherwise the story's labels choose it.
   arguments and exit code. The **container image** (`Dockerfile`, built and
   checked by *Container image*, `container.yml`, and pushed to
   `ghcr.io/<owner>/qa-agents-framework:<version>` for each release tag)
-  holds the framework, the locked dependencies and the browser; a project is
-  mounted at `/project`. A client repository on GitHub runs the framework's
+  holds the framework, the locked dependencies, git, Java and the Allure
+  command line, and every browser a project's `test_run.browsers` may list
+  (chromium, firefox, webkit; a narrower image:
+  `--build-arg BROWSERS=chromium`); a project is mounted at `/project`. Each
+  release also carries it as one file (`qa-agents-framework-<version>-image.tar.gz`,
+  `docker load -i`), so a project keeps it in its own registry and needs
+  nothing of this repository; `sync --new` starts a project from it, and a
+  client repository's variable `QA_IMAGE` runs every job of its pipeline in
+  it (image mode: nothing checked out, `QA_FRAMEWORK_REPO` not needed;
+  templates/client/README.md). A project on another tracker or repository host adds its own
+  adapter module and names it in its config.yaml (`tracker.adapter_module`,
+  `repo_host.adapter_module`): the image imports it from `/project`, so the
+  image itself never changes ([REUSE_FOR_NEW_PROJECT.md](./REUSE_FOR_NEW_PROJECT.md),
+  "Another tracker or repository host"). *Container image*, run by hand with
+  `consumer: <owner>/<name>`, runs a project in a public repository of its own
+  on the image - its readiness checks, then Agent 4's steps as commands, as
+  `templates/ci/` runs them on another CI - and every run checks that a
+  project's own adapters load. A client repository on GitHub runs the framework's
   own workflows, copied by `scripts/client_sync.py` (templates/client/
   README.md, "The pipeline"); `templates/ci/` has
   GitLab CI, Azure Pipelines and Jenkins examples (not run here: those need
   their own repository-host adapter or CI wiring). Instead of cron, a tracker
   rule starts an agent: `repository_dispatch` on GitHub (event type = the
   agent), a pipeline trigger elsewhere.
+- **One job, any CI system.** `python -m scripts.qa job <name>` runs a whole
+  pipeline job - its steps, their order and conditions, the arguments from the
+  run's inputs and each step's credentials by role (scripts/qa_job.py,
+  core/job_runner.py): `agent1`, `agent2`, `agent3`, `agent2-fix`,
+  `agent4-test`, `agent5`, `agent4-triage`, `agent0-scan` ... (`qa job
+  --list`; `--plan` prints what a run would do). The workflows keep only
+  GitHub's own steps between a job's phases; another CI system writes its
+  triggers and runs the same jobs. Credentials: `QA_AGENT_TOKEN` (the agents'
+  identity), `QA_RUN_TOKEN` / `QA_RUN_REPO` (the run's own), the model's key
+  and the application's logins - each step gets only the roles it names (the
+  others only by name, in `QA_WITHHELD_SETTINGS`, for the Setup check).
 - **Onboarding from CI.** *Inventory draft* (`inventory_draft.yml`, by hand)
   crawls a project's application from a runner and keeps the draft inventory
   as the run's artifact, for a person to curate and commit.
@@ -2953,8 +2996,9 @@ framework file, or a change to what the test cases state), and **Nothing was
 pushed** quotes the check that failed. Each review is handled once; ask again
 with a new review or another `/fix`. A request whose own run was cancelled (two
 reviewers at once) is taken by the next run - its summary lists it under
-*also handled*. A line comment by someone without write access is never taken;
-the summary says so and names them. If **Request changes** is greyed out, you
+*also handled*. A line comment by someone without write access is never taken,
+not even after its author is given write access; the summary says so and names
+them. If **Request changes** is greyed out, you
 are the pull request's author: the agents still write with `GH_PAT`, your
 account, and GitHub does not let an author request changes - use `/fix`, or set
 up the agents' GitHub App ([Agent identity](#agent-identity-the-agents-github-app-f-30)).

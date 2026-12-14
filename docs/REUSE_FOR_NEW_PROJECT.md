@@ -90,7 +90,7 @@ These files contain zero project-specific knowledge. Reuse as-is:
 - `pages/base_page.py` — 86 generic Playwright-native helpers. Universal across projects.
 
 ### Unit tests (the test suite is project-agnostic)
-- everything under `tests/unit/` (~5,200 offline tests) — synthetic fixtures (banking, CMS, a fake tracker and repo host), for example:
+- everything under `tests/unit/` (~5,500 offline tests) — synthetic fixtures (banking, CMS, a fake tracker and repo host), for example:
 - `tests/unit/test_orphan_cleanup.py` — uses banking + CMS fixtures
 - `tests/unit/test_pipeline_tool_agnostic.py` — the pipeline against an in-memory tracker
 - `tests/unit/test_validators.py` — a fixture uses "Admin" as a generic role placeholder, not tied to any app
@@ -494,13 +494,13 @@ vote, and "is a bot" to its bot-user flag, in the trigger.
 
 ---
 
-## Another tracker or repository host
+## Another tracker, repository host or model provider
 
 A golden rule keeps this possible: nothing outside `integrations/` names a
 tool - no query language, no API call, no markup. The agents and `core/` talk
-to the `Tracker` and `RepoHost` Protocols; the build fails when something
-bypasses them (`tests/unit/test_tracker_abstraction.py`,
-`tests/unit/test_repo_host_abstraction.py`).
+to the `Tracker`, `RepoHost` and `ModelProvider` Protocols; the build fails
+when something bypasses them (`tests/unit/test_tracker_abstraction.py`,
+`tests/unit/test_repo_host_abstraction.py`, `tests/unit/test_model_provider.py`).
 
 ### Another tracker (Azure Boards, Linear, YouTrack, ...)
 
@@ -509,7 +509,14 @@ bypasses them (`tests/unit/test_tracker_abstraction.py`,
    build checks them. `get_story`, `get_comments` and `get_subtasks` return
    text as Markdown or plain text: a tracker that stores HTML or a rich-text
    document converts it in the adapter; the framework never parses HTML.
-2. Register it (`register_adapter("<name>", factory, required_env=[...],
+2. Register it from a module of YOUR project and name that module in
+   `config/config.yaml` - `tracker.adapter_module: "adapters/<name>.py"` (a
+   path from the project root) or a dotted name. The framework imports it
+   before it looks the tracker up (`integrations/project_adapters.py`), so a
+   project that consumes a release or the container image (the project at
+   /project) adds a tracker without editing the framework; a module that
+   does not load is named in the error. The module calls
+   (`register_adapter("<name>", factory, required_env=[...],
    optional_env=[...], issue_url=(variable, template))`) and set
    `tracker.type: "<name>"`; set `tracker.key_pattern` when its issue ids
    are not `PROJ-123`. The variables it declares are what the workflows hand
@@ -545,7 +552,9 @@ an in-memory tracker with no query language, no issue types and no
    artifacts. Optional capabilities (`dispatch_workflow`, `list_closed_prs`,
    `check_access`, ... - listed in the module) turn their feature off when
    absent, and say so.
-2. Register it with what the framework reads without a connection:
+2. Register it - from a module of your project named in
+   `repo_host.adapter_module`, as for a tracker - with what the framework
+   reads without a connection:
    `register_adapter("<name>", factory, required_env=[...], pr_url=(variable,
    template), light_module="<module>")` - the variables every agent checks
    before it starts, how to link a pull request, and a dependency-free module
@@ -557,7 +566,45 @@ an in-memory tracker with no query language, no issue types and no
 3. Credentials named like one (`*_TOKEN`, `*_PAT`, `*_SECRET`, `*_PASSWORD`,
    `*_API_KEY`, `*_PRIVATE_KEY`) are redacted from every comment, log excerpt
    and support bundle with no change (`core/redaction.py`).
-4. The agents' identity on that host: see above.
+4. The agents' identity on that host: see above. The setup check asks the
+   host's dependency-free module (`identity_status(secrets, variables)` and
+   the `IDENTITY_SETTINGS` it reads); a module without one is reported as
+   "not checked".
+5. The runs it lists (`get_workflow_runs`, the light module's
+   `pipeline_runs`) carry what started each in the framework's words
+   (`core.ci_env.neutral_event`: `manual`, `schedule`, `push`,
+   `pull_request`), never the CI system's own.
+
+### Another model provider (Azure OpenAI, Bedrock, Vertex, a local server)
+
+Every model call goes through `core/llm_client.LLMClient`, which asks the
+configured provider for its chat model (`integrations/model_provider.py`):
+
+```yaml
+model_provider:
+  type: "openai_compatible"         # the built-in provider (default)
+  default_model: "claude-opus-4-6"  # when LLM_MODEL is not set
+  adapter_module: ""                # a project's own provider
+```
+
+1. An endpoint that serves the OpenAI `/v1/chat/completions` protocol
+   (OpenAI, Azure OpenAI's v1 endpoint, LiteLLM and most gateways and
+   self-hosted servers) needs no code: keep `openai_compatible` and set its
+   `OPENAI_API_BASE` and `OPENAI_API_KEY`.
+2. Another protocol: write a provider with `chat_model(model=,
+   temperature=, max_tokens=, max_retries=, timeout=)` returning a LangChain
+   chat model, and `is_transient(exc)` (an outage, so the call may go to
+   the fallback model), in a module of YOUR project. Its import calls
+   `register_provider("<name>", factory, required_env=[...],
+   optional_env=[...], credentials=(...))`; name the module in
+   `model_provider.adapter_module` and set `model_provider.type`.
+3. The variables it declares are what the agents check before they start,
+   what the workflows hand the jobs (`.github/actions/model-settings`, from
+   the secrets, else the variables), what the job runner gives only to the
+   steps of the `llm` role, and what redaction removes - no workflow names
+   a provider's settings, so none needs editing.
+4. Check it: `python -m scripts.setup` (the provider's settings) and
+   `python scripts/smoke_test.py` (one real model call through the provider).
 
 ### Another CI system (GitLab CI, Azure Pipelines, Jenkins)
 
@@ -573,41 +620,101 @@ pipeline's runs - Agent 3's and Agent 4's pipeline files, the health check's
 own, Agent 4's report artifact and file - are `pipelines` in config.yaml
 (`files`, `agent4_report`).
 
-The pipeline files are the CI system's own: `.github/workflows/*.yml` are
-GitHub Actions. `templates/ci/` shows the agents' commands on GitLab CI, Azure
-Pipelines and Jenkins (`python -m scripts.qa <command>` in the image), and
-Agent 4's whole merge-request run step by step (`gitlab-ci.yml`,
-`agent4-merge-request`): its decisions - does the change need the browser
-tests, the safety check, the selection, the turn on the live application, the
-run, the retry, the Allure report - are `python -m scripts.qa agent4-step
-<step>` commands (`scripts/agent4_steps.py`), the same ones the GitHub
-workflow runs, one line per step. Only GitHub Actions has run so far
-(KNOWN_LIMITATIONS L73).
+Every job's steps - which run, in which order, with which arguments and
+credentials - are the framework's: `python -m scripts.qa job <name>`
+(`scripts/qa_job.py`, run by `core/job_runner.py`; `qa job --list` names them,
+`qa job <name> --plan --event pull_request --input pr_number=7` prints what a
+run would do). A pipeline file keeps only what is its CI system's own: the
+triggers, the secrets, the checkout, its caches and artifacts. The
+`.github/workflows/*.yml` files are GitHub Actions'; a job with something of
+GitHub's in the middle (a cache, the application's logins, an artifact) runs
+in phases (`--phase`), and the pipeline file decides that step on the job's
+outputs (`browser_due`, `logins`, `upload`, ...). A port writes the triggers
+and runs the same jobs - `templates/ci/` shows GitLab CI, Azure Pipelines and
+Jenkins.
+
+Two more forms serve the steps between jobs, through the repository host's
+adapter: `qa job --start-pipeline <name> [--ref main] [--input k=v]` starts
+another pipeline (`RepoHost.dispatch_workflow`; the hand-off to Agent 0, the
+agents restarting themselves), and `qa job --fetch-artifact <artifact> <file>
+--to <path>` takes a file from the newest artifact any run kept
+(`get_latest_artifact_file`; Agent 0's scan reads the night's drift report).
+And `qa job <name> [--phase p] --names-to-drop` prints the variables a pipeline
+must leave out of a phase that runs the pull request's code (KNOWN_LIMITATIONS
+L74; the GitLab template starts those phases with `env -u` of them).
+
+What a job reads of its run, the same on every system (`core/ci_env.py`):
+what started it (`event_name()`: pull_request, push, schedule, manual,
+dispatch, review, comment, deployment), its inputs (`inputs()`: GitHub's
+workflow inputs, elsewhere `QA_INPUT_<NAME>` variables), a tracker rule's payload
+(`payload()`, elsewhere `QA_PAYLOAD_JSON`), a review or `/fix` comment
+(`review_request()`), whether a closed pull request merged (`pr_merged()`).
+`QA_EVENT` names the event where a system has no variable for it.
+
+Credentials reach a step by role, never by a tool's name. The pipeline file
+hands the job `QA_AGENT_TOKEN` (the agents' identity), `QA_RUN_TOKEN` and
+`QA_RUN_REPO` (the run's own token and repository), the model provider's
+credentials (`model_provider.credentials()`) and the
+application's logins (`APP_USER_*`, `APP_PASSWORD*`); each step gets only the
+roles it names (`agent`, `run`, `llm`, `app`), set as the variables the
+configured repository host's adapter reads (`repo_host.credentials()`). The
+unit gate and the probe hold none; only the browser runs get the logins, and
+only after the code-safety check passed. A step without a role sees the
+names - never the values - of the model's and the logins' credentials the
+job holds (`QA_WITHHELD_SETTINGS`), so the Setup check reports them set on
+any CI system without holding them.
+
+The steps GitHub alone could run are repository-host capabilities: starting
+another pipeline (`dispatch_workflow`), the newest artifact of a name
+(`get_latest_artifact_file`), and for the Reports' results store, how git
+signs in (`git_http_auth`), who commits (`git_identity`) and a run's artifact
+(`run_artifact_zip`) - so a GitLab or Azure host adapter brings its own. Only
+GitHub Actions has run so far (KNOWN_LIMITATIONS L73).
+
+### Delivering the framework as its container image
+
+The image is the framework whole - the agents, Python and its packages, the
+browsers, git, Java and the Allure report tool - and needs nothing of this
+repository or its registry once a project has it:
+
+- **As a file.** Each release carries `qa-agents-framework-<version>-image.tar.gz`
+  and its `.sha256` (Container image workflow, `docker save`), or make one from
+  the published image: `docker save <image> | gzip > <file>`. The project runs
+  `docker load -i <file>` and pushes it to its own registry.
+- **A new project** starts in an empty folder with
+  `docker run --rm -v "<folder>:/project" <image> sync --new`: the client
+  template, the runtime files, the pipeline and `.framework-version`.
+- **GitHub Actions:** the repository variable `QA_IMAGE` (the image in the
+  project's registry) makes every pipeline job run in it - nothing of the
+  framework is checked out and `QA_FRAMEWORK_REPO` is not needed; the job
+  refuses an image of another version than `.framework-version` names.
+  Unset, a job runs on the runner from a release checkout, as before.
+- **Another CI system:** the image as the job's image (`templates/ci/`).
+- **Platform:** the image is built for `linux/amd64`, what CI runners use. On
+  an arm64 machine (an Apple Silicon Mac, say) Docker runs it under emulation:
+  `docker run --platform linux/amd64 ...`.
+
+`templates/client/README.md` (also in the image, `/opt/qa-framework/templates/client/`)
+is the project's own guide to all of this.
 
 #### The pipeline map: what each workflow does, for another CI
 
-Every workflow's logic is a Python command; what a port rebuilds is the
-trigger, the order of the commands, and the parts that are GitHub's own (last
-column). Changed files and labels come from `python -m scripts.pr_files`;
-outputs, summaries and annotations from `core/ci_env.py`.
-
-| Workflow | Starts on | Runs | GitHub's own, to map |
+| Workflow | Starts on | Runs (`qa job ...`) | GitHub's own, to map |
 |---|---|---|---|
-| `agent0_impact` | by hand, schedule, pull request | `agents.agent0_impact`, `scripts.impact_reconcile`, `scripts.propose_inventory_update`, `scripts.start_agent` | the nightly drift report taken from another run's artifact (`gh api .../artifacts`) |
-| `agent1_analyst`, `agent2_coder` | by hand, schedule, a tracker rule (`repository_dispatch`) | `agents.agent1_analyst` / `agents.agent2_coder`, `scripts.start_agent`; `scripts.explore_missing_pages` | the tracker rule's webhook; `.github/actions/qa-project` and `agent-identity` |
-| `agent1_coverage_map`, `inventory_draft`, `setup`, `delete_issues`, `revert_issue_writes` | by hand | `agents.agent1_coverage`, `scripts.generate_inventory`, `scripts.setup`, `scripts.delete_issues`, `scripts.revert_issue_writes` | the `setup` check reads `.github/workflows/` for the settings they need |
-| `agent2_review_fix` | a review asking for changes, a `/fix` comment | `agents.agent2_review_fix` | the review and comment events (other hosts: a webhook, see the identity table above) |
-| `agent3-reviewer` | pull request | `agents.agent3_reviewer` | - |
-| `agent4_runner` | pull request, push, schedule, by hand | `core.test_run`, `scripts.pr_files`, `scripts.check_code_safety`, `scripts.select_tests`, `scripts.app_probe`, pytest, `scripts.finalise_junit`, `scripts.collapse_junit_reruns`, `scripts.heal_selectors`, `scripts.triage_failures`, `scripts.run_summary`, `agents.agent5_reporter` | the turn-taking between pull requests (`scripts/e2e_turn.py` over the Actions runs list; GitLab: `resource_group`, Azure: an exclusive lock); the Allure history cache; the report artifact Agent 5 and Agent 3 read |
-| `raise_pr_defects` | a pull request label | `scripts.raise_pr_defects` | the label event |
-| `story_done_on_merge` | pull request merged | `scripts.close_merged_story`, `scripts.propose_context_addition`, `scripts.resume_explored_story` | the merge event |
-| `deployment_signal` | a deployment (`repository_dispatch`), by hand | `scripts.deployment_signal` | the deployment's webhook |
-| `inventory_health` | schedule | `scripts.app_probe`, `scripts.verify_locators`, `scripts.inventory_health_report`, `scripts.check_inventory_staleness` | - |
-| `pipeline_health`, `sweeper` | schedule | `scripts.pipeline_health_check`, `scripts.watch_tracker`; `scripts.sweep_stalled_prs` | - |
-| `reports` | after Agent 4, by hand | `scripts.record_results`, `scripts.build_site` | GitHub Pages (any static host serves the site), the results store branch |
-| `prompt_regression` | pull request changing prompts | `scripts.pr_files`, `scripts.prompt_regression` | the pull request comment it updates (`gh api`) |
-| `artifact_cleanup` | schedule | `scripts.cleanup_artifacts` | Actions artifacts (GitLab expires them itself: `expire_in`) |
-| `security`, `release`, `container` | pull request, push, tag | `scripts.check_secrets`, `scripts.release`, `docker build` | GitHub releases, GHCR |
+| `agent0_impact` | by hand, schedule, pull request | `agent0-gate`, `agent0-scan`, `agent0-reconcile`, `agent0-code-change`, `agent0-drift` | the drift report Inventory Health kept (an artifact of that run) |
+| `agent1_analyst`, `agent2_coder` | by hand, schedule, a tracker rule (`repository_dispatch`) | `agent1`, `agent2` (`code`, `explore`) | the tracker rule's webhook; the browser cache; `.github/actions/qa-project` and `agent-identity` |
+| `agent1_coverage_map`, `inventory_draft`, `setup`, `delete_issues`, `revert_issue_writes` | by hand | `agent1-coverage`, `inventory-draft`, `setup`, `delete-issues`, `revert-writes` | `setup` reads `.github/workflows/` for the settings they need (`SET_<NAME>`) |
+| `agent2_review_fix` | a review asking for changes, a `/fix` comment | `agent2-fix` | the review and comment events (other hosts: a webhook, see the identity table above) |
+| `agent3-reviewer` | pull request | `agent3` | - |
+| `agent4_runner` | pull request, push, schedule, by hand | `agent4-test` (`detect`, `prepare`, `selftest`, `wait`, `run`, `report`, `summary`, `verdict` - `selftest` and `run` start the pull request's code, in steps handed no token), `agent5`, `agent4-triage` (`plan`, `triage`) | the browser and Allure history caches; the report artifact Agent 5 and Agent 3 read; the turn-taking reads the Actions runs list (GitLab: `resource_group`, Azure: an exclusive lock) |
+| `raise_pr_defects` | a pull request label | `raise-defects` | the label event |
+| `story_done_on_merge` | pull request merged | `story-done` | the merge event |
+| `deployment_signal` | a deployment (`repository_dispatch`), by hand | `deployment-signal` | the deployment's webhook |
+| `inventory_health` | schedule | `inventory-health` (`check`, `handoff`, `report`) | the drift report kept as an artifact for Agent 0 |
+| `pipeline_health`, `sweeper` | schedule | `health`, `sweep` | - |
+| `reports` | after Agent 4, by hand | `reports` (`store`, `site`) | GitHub Pages (any static host serves the site) |
+| `artifact_cleanup` | schedule | `cleanup-artifacts` | Actions artifacts (GitLab expires them itself: `expire_in`) |
+| `prompt_regression`, `security`, `release`, `container` | the framework's own repository | `scripts.pr_files`, `scripts.prompt_regression`, `scripts.check_secrets`, `scripts.release`, `docker build` | GitHub releases, GHCR - not part of a project's pipeline |
 
 ---
 
@@ -723,10 +830,11 @@ python -m scripts.onboarding_check --root /path/to/app-repo \
     --inventory qa/inventory.json
 ```
 
-The tracker and repository-host adapters default to `tracker.type` and
-`repo_host.type` in the application's own `config/config.yaml`, falling back to
-this deployment's configured types. Pass `--tracker` / `--repo-host` to check a
-different adapter.
+The tracker, repository-host and model-provider adapters default to
+`tracker.type`, `repo_host.type` and `model_provider.type` in the application's
+own `config/config.yaml`, falling back to this deployment's configured types;
+a project's own adapter modules (`adapter_module`) load first. Pass
+`--tracker` / `--repo-host` to check a different tracker or host adapter.
 
 It reads the project and changes nothing. Exit 1 means a layer cannot run; add
 `--strict` to fail on warnings too. Every result carries the action it implies.
@@ -747,6 +855,8 @@ Agent 0 talks to the tracker through a protocol of operations
 class that provides every operation with the Protocol's exact signatures, then:
 
 ```python
+# adapters/xray_tracker.py in your project; config.yaml:
+#   tracker: {type: "xray", adapter_module: "adapters/xray_tracker.py"}
 from integrations.tracker import register_adapter
 register_adapter("xray", XrayTracker)     # the name you pass as --tracker
 ```
@@ -762,7 +872,8 @@ are configuration: `link_types` and `agents.agent0_impact.review` in
 #### 2. Repository-host adapter
 
 The same pattern for the code host (`integrations/repo_host.py`, `RepoHost`,
-register with `register_adapter`). Jira and GitHub are built in.
+register with `register_adapter` from the module `repo_host.adapter_module`
+names). Jira and GitHub are built in.
 
 #### 3. Layer 1 graph builder for the suite's language
 

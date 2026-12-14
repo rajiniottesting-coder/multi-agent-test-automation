@@ -506,6 +506,17 @@ def test_client_sync_copies_the_runtime_files_and_check_fails_on_an_edited_copy(
     (tmp_path / "pages" / "base_page.py").write_text("# edited\n")
     assert client_sync.differences(tmp_path, REPO) == ["pages/base_page.py"]
     assert client_sync.sync(tmp_path, REPO, "9.9.9") == ["pages/base_page.py"]
+    # --new starts a project in an empty folder (from the image: `sync --new`):
+    # the client template, then the runtime files and the pipeline; a file the
+    # folder already has is kept.
+    new = tmp_path / "new"
+    (new / "config").mkdir(parents=True)
+    (new / "config" / "config.yaml").write_text("mine\n")
+    assert client_sync.main(["--root", str(new), "--new"]) == 0
+    assert (new / "config" / "config.yaml").read_text() == "mine\n"
+    assert (new / "README.md").read_bytes() == (REPO / "templates/client/README.md").read_bytes()
+    assert (new / ".github/workflows/agent4_runner.yml").is_file()
+    assert json.loads((new / client_sync.RECORD).read_text())["pipeline"] is True
 
 
 def test_a_release_tag_must_match_the_code_and_the_changelog():
@@ -708,6 +719,30 @@ def test_every_synced_job_finds_the_framework_before_it_uses_it():
             assert where[0] > checkouts[-1], (name, job_name, "after the last checkout")
             python = [i for i, u in enumerate(uses) if u.startswith("actions/setup-python@")]
             assert not python or where[0] < python[0], (name, job_name)
+            # Image mode: the job runs in the framework's image when QA_IMAGE is
+            # set (empty: on the runner), with the runner's own bash, and what
+            # the image already has - Python, the dependencies, the browsers -
+            # is not installed again.
+            assert job.get("container") == "${{ vars.QA_IMAGE }}", (name, job_name)
+            assert job["defaults"]["run"]["shell"] == "bash -e {0}", (name, job_name)
+            for s in steps:
+                installs = ("setup-python@" in str(s.get("uses", ""))
+                            or re.search(r"\bpip install\b", str(s.get("run", "")))
+                            or "install_browser.sh" in str(s.get("run", ""))
+                            or "ms-playwright" in str(s.get("with", "")))
+                # ...skipped, or - when a later step reads its outcome - run
+                # and succeeding at once (Agent 3 on #720: the hand-off and
+                # the browser run read steps.deps / steps.browser).
+                read_later = s.get("id") and f"steps.{s['id']}." in (REPO / f).read_text()
+                if installs and read_later:
+                    assert "QA_IN_IMAGE" not in str(s.get("if")), (name, job_name, s.get("name"))
+                    commands = [ln.strip() for ln in str(s.get("run")).splitlines()
+                                if ln.strip() and not ln.strip().startswith("#")]
+                    assert commands[0].startswith('if [ "${QA_IN_IMAGE:-}" = "true" ]; then'), (
+                        name, job_name, s.get("name"))
+                else:
+                    assert not installs or "env.QA_IN_IMAGE != 'true'" in str(s.get("if")), (
+                        name, job_name, s.get("name"))
             for i in python:                  # a client's lock files are the release's
                 dep = str((steps[i].get("with") or {}).get("cache-dependency-path") or "")
                 assert not dep or ".qa-framework/" in dep, (name, job_name, dep)
@@ -733,6 +768,40 @@ def test_a_framework_without_the_pipeline_is_refused_not_skipped(tmp_path, capsy
     with pytest.raises(FileNotFoundError, match="agent4_runner.yml"):
         cs.sync(client, framework, "9.9.9")
     assert cs.sync(client, framework, "9.9.9", pipeline=False)          # runtime files only
+
+
+def test_every_tool_a_synced_workflow_calls_is_in_the_image():
+    """A client's jobs run in the framework's image in image mode, which has
+    only what the Dockerfile installs on a slim Python base: a command-line
+    tool a synced workflow or action calls (beyond the shell's own) must be
+    installed there (Agent 3 on #720: gh and unzip were not)."""
+    import yaml
+    from scripts import client_sync as cs
+    dockerfile = (REPO / "Dockerfile").read_text(encoding="utf-8")
+    apt = re.search(r"apt-get install -y --no-install-recommends ([^\\\n]+)", dockerfile).group(1).split()
+    in_image = set(apt) | {"gh"} if "dpkg -i /tmp/deps/gh.deb" in dockerfile else set(apt)
+    watched = {"gh", "unzip", "zip", "jq", "yq", "curl", "wget", "node", "npm", "npx", "sudo",
+               "apt-get", "docker", "xvfb-run", "git"}
+    used = set()
+    for f in cs.pipeline_files():
+        doc = yaml.safe_load((REPO / f).read_text())
+        jobs = doc.get("jobs") or {"action": (doc.get("runs") or {})}
+        for job in jobs.values():
+            for step in job.get("steps") or []:
+                for line in str(step.get("run", "")).splitlines():
+                    if line.strip().startswith("#"):
+                        continue
+                    used |= {t for t in watched
+                             if re.search(rf"(^|[\s|;&(`$]){re.escape(t)}(\s|$)", line.strip())}
+    used.discard("docker")              # only named in an error message's advice
+    assert used <= in_image, sorted(used - in_image)
+    # what the pipeline calls today: gh (GitHub Pages' check); the jobs' own
+    # steps call git from Python (scripts/reports_store.py), bash (the
+    # browser install) and pytest (the unit gate)
+    assert {"gh"} <= used
+    jobs = (REPO / "scripts" / "qa_job.py").read_text(encoding="utf-8")
+    assert set(re.findall(r'\["(bash|pytest|git)"', jobs)) == {"bash", "pytest"}
+    assert "git" in apt
 
 
 def test_every_flow_a_synced_workflow_runs_is_a_qa_command():
@@ -764,6 +833,10 @@ def test_every_local_action_is_used_from_a_checkout_the_job_has():
             steps = job.get("steps", [])
             trees = {str((s.get("with") or {}).get("path") or ".").strip("./") or "."
                      for s in steps if str(s.get("uses", "")).startswith("actions/checkout@")}
+            # ...or the project a step writes there from the framework's image
+            # (`client_sync --new`: the pipeline's actions with it).
+            if any("client_sync --root \"$GITHUB_WORKSPACE\" --new" in str(s.get("run", "")) for s in steps):
+                trees.add(".")
             for s in steps:
                 uses = str(s.get("uses", ""))
                 if not uses.startswith("./"):
@@ -778,13 +851,16 @@ def test_every_local_action_is_used_from_a_checkout_the_job_has():
 
 
 def test_the_unit_gate_and_the_copy_check_know_which_repository_they_run_in():
-    import yaml
-    steps = {s.get("name"): s for s in yaml.safe_load(
-        (REPO / ".github/workflows/agent4_runner.yml").read_text())["jobs"]["test"]["steps"]}
-    assert steps["Framework self-test (unit tests)"]["if"] == "env.QA_FRAMEWORK_SELF == 'true'"
-    check = steps["A client project's framework files match its release"]
-    assert check["if"] == "env.QA_FRAMEWORK_SELF == 'false'"
-    assert "scripts.client_sync" in check["run"] and "--check" in check["run"]
+    from core import job_runner as jr
+    from scripts.qa_job import JOBS
+    by = {s.id: s for s in JOBS["agent4-test"].steps}
+    for self_, unit, check in (("true", True, False), ("false", False, True)):
+        c = jr.Ctx("push", {}, base_env={"QA_FRAMEWORK_SELF": self_, "QA_PROJECT_ROOT": "/p"},
+                   files={})
+        assert by["unit"].when(c) is unit and by["sync_check"].when(c) is check
+    argv = jr.argv_of(by["sync_check"], jr.Ctx("push", {}, base_env={"QA_PROJECT_ROOT": "/p"}))
+    assert argv[2:] == ["scripts.client_sync", "--root", "/p", "--check"]
+    assert by["unit"].creds == (), "the unit gate runs the pull request's code: no credential"
     action = (REPO / ".github/actions/qa-framework/action.yml").read_text()
     assert ".framework-version" in action and "path: .qa-framework" in action
     assert "ref: ${{ steps.where.outputs.ref }}" in action
@@ -805,7 +881,67 @@ def test_the_image_leaves_out_what_the_release_archive_leaves_out():
     assert 'ENTRYPOINT ["python", "-m", "scripts.qa"]' in dockerfile
     assert "QA_PROJECT_ROOT=/project" in dockerfile
     assert 'org.opencontainers.image.licenses="MIT"' in dockerfile
+    # Every browser a project's test_run may list is in the shipped image: a
+    # project consuming it with firefox or webkit found only chromium (10 Dec
+    # 2026). A narrower image is a build argument, not a different Dockerfile.
+    from core.test_run import BROWSERS
+    import re as _re
+    default = _re.search(r'^ARG BROWSERS="([^"]+)"', dockerfile, _re.M)
+    assert default and set(default.group(1).split()) == set(BROWSERS)
+    assert "playwright install --with-deps ${BROWSERS}" in dockerfile
+    # Agent 4's report step runs in the image: a Java runtime and the pinned
+    # Allure CLI installed at build time where the step looks (QA_ALLURE_HOME) -
+    # the slim base has no Java, and a project's CI may not reach the download.
+    assert "openjdk-17-jre-headless" in dockerfile and "QA_ALLURE_HOME=/opt/allure" in dockerfile
+    assert "from scripts.agent4_steps import _allure_cli" in dockerfile
     assert (REPO / "LICENSE").read_text(encoding="utf-8").startswith("MIT License\n\nCopyright (c) ")
+
+
+def test_the_image_names_no_application_of_this_repository():
+    """The image is reused by other projects: no file it ships names this
+    repository's own applications - their names, hosts, tracker key prefixes,
+    login roles (10 Dec 2026: workflow inputs gave this repository's own issue
+    keys as examples, the manual described this repository's application). The
+    identifiers come
+    from those projects, so a new example project is covered with no edit."""
+    from scripts import release
+    ids = release.app_identifiers()
+    assert {"application name (the root project)", "login role (the root project)"} <= set(ids.values())
+    assert any(v.startswith("tracker key prefix") for v in ids.values())
+    files = release.image_files()
+    assert "core/version.py" in files and "docs/UPGRADING.md" in files
+    assert not any(f.startswith(("features/", "app_inventory/", "tests/unit/")) for f in files)
+    assert release.neutrality_problems(release.ROOT, ids, files) == []
+
+
+def test_a_login_role_is_found_however_the_features_word_the_sign_in(tmp_path):
+    """The roles come from the login variables a project's own files name, not
+    only from features worded "I log in as a "<role>" user"."""
+    from scripts import release
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "config.yaml").write_text(
+        "app_under_test:\n  name: Shop\n  base_url: https://shop.example.test\n", encoding="utf-8")
+    (tmp_path / "tests" / "step_defs").mkdir(parents=True)
+    (tmp_path / "tests" / "step_defs" / "test_admin.py").write_text(
+        'ROLE_VARS = ("APP_USER_ADMIN_W1", "APP_USER_<ROLE>")\n', encoding="utf-8")
+    (tmp_path / "features").mkdir()
+    (tmp_path / "features" / "admin.feature").write_text(
+        "Feature: a\n  # JIRA: SHOP-12 (hash: 0)\n  Scenario: b\n    Given I am logged in as the admin\n",
+        encoding="utf-8")
+    ids = release.app_identifiers(tmp_path)
+    assert {"Shop", "shop.example.test", "SHOP-", "APP_USER_ADMIN"} <= set(ids)
+    assert not any("ROLE" in i for i in ids)
+
+
+def test_dockerignore_patterns_read_as_docker_reads_them():
+    """`*` stops at a slash and `**` crosses folders, as in Docker - fnmatch's
+    `*` crosses slashes, so `!docs/*.md` would have kept docs/a/b.md too."""
+    from scripts.release import _dockerignore_regex as rx
+    assert rx("docs/*.md").match("docs/UPGRADING.md") and not rx("docs/*.md").match("docs/a/b.md")
+    assert rx("**/__pycache__").match("core/x/__pycache__/m.pyc")
+    assert rx("**/*.pyc").match("a.pyc") and rx("**/*.pyc").match("core/a.pyc")
+    assert rx("examples").match("examples/todomvc/config/config.yaml")
+    assert not rx("examples").match("examples_x/a.py")
 
 
 def test_the_image_installs_the_lock_without_the_dev_only_tools():
@@ -824,6 +960,10 @@ def test_the_image_installs_the_lock_without_the_dev_only_tools():
     # a dev-only package another one needs is refused, never left out quietly
     with pytest.raises(SystemExit, match="needs the dev-only"):
         runtime_lock.runtime_lock(req, lock + "orjson==1.0 \\\n    --hash=sha256:aa\n    # via shellcheck-py\n")
+    # ...and the other half, which the framework's own unit gate installs in
+    # the image: only the dev-only entries, every hash kept.
+    dev = runtime_lock.dev_lock(req, lock)
+    assert names(dev) == {"actionlint-py", "shellcheck-py"} and dev.count("--hash=") == dropped
 
 
 # ── P2-16: the setup check (scripts/setup.py, .github/workflows/setup.yml) ──
@@ -859,6 +999,15 @@ def test_a_clients_release_settings_are_checked_only_in_a_client():
     got = {c.name: c.status for c in setup_script.settings_checks(refs, {}, none, client=True)}
     assert got == {"settings: vars.QA_FRAMEWORK_REPO": onboarding.FAIL,  # the release is read from it
                    "settings: secrets.QA_FRAMEWORK_TOKEN": onboarding.WARN}  # a public release needs none
+    # A client run in the framework's image (QA_IMAGE) reads no release: the
+    # framework repository is then optional, never required.
+    refs[("vars", "QA_IMAGE")] = ["agent4_runner.yml"]
+    image = {"secrets": [], "variables": ["QA_IMAGE"]}
+    got = {c.name: c.status for c in setup_script.settings_checks(refs, {}, image, client=True)}
+    assert got == {"settings: vars.QA_IMAGE": onboarding.OK,
+                   "settings: vars.QA_FRAMEWORK_REPO": onboarding.WARN,
+                   "settings: secrets.QA_FRAMEWORK_TOKEN": onboarding.WARN}
+    assert setup_script.settings_checks(refs, {}, none) == []
 
 
 def test_the_login_secrets_are_found_by_their_names_not_a_role_list():
@@ -954,7 +1103,7 @@ def test_the_framework_action_finds_this_repository_or_a_clients_release(tmp_pat
     import yaml
     where = yaml.safe_load((REPO / ".github/actions/qa-framework/action.yml").read_text())["runs"]["steps"][0]["run"]
 
-    def run(record):
+    def run(record, image=None):
         ws = tmp_path / f"ws{len(list(tmp_path.iterdir()))}"
         (ws / "p").mkdir(parents=True)
         if record is not None:
@@ -962,15 +1111,26 @@ def test_the_framework_action_finds_this_repository_or_a_clients_release(tmp_pat
         out, env = ws / "out", ws / "env"
         out.touch()
         env.touch()
+        # Hermetic: a CI job's own PYTHONPATH (the qa-framework action's, for
+        # the job running these tests) would put the repository's real `core`
+        # ahead of the image's in the action's version check.
+        base = {k: v for k, v in os.environ.items()
+                if k not in ("QA_FRAMEWORK_IMAGE", "PYTHONPATH")}
         r = subprocess.run(["bash", "-c", where], capture_output=True, text=True,
-                           env={**os.environ, "GITHUB_WORKSPACE": str(ws), "PROJECT": "p",
-                                "GITHUB_OUTPUT": str(out), "GITHUB_ENV": str(env)})
+                           env={**base, "GITHUB_WORKSPACE": str(ws), "PROJECT": "p",
+                                "GITHUB_OUTPUT": str(out), "GITHUB_ENV": str(env),
+                                **({"QA_FRAMEWORK_IMAGE": str(image)} if image else {})})
         pairs = lambda f: dict(l.split("=", 1) for l in f.read_text().splitlines())  # noqa: E731
         return r.returncode, pairs(out), pairs(env), ws
 
     code, out, env, ws = run(None)
     assert code == 0 and out["version"] == "" and out["root"] == str(ws / "p")
-    assert env == {"QA_FRAMEWORK_ROOT": str(ws / "p"), "QA_FRAMEWORK_SELF": "true"}
+    # PYTHONPATH as for a release or the image: a job that checks the
+    # framework out into a folder runs `python -m scripts.qa` from the
+    # workspace's root (Agent 0's pull-request job, base/ - run 49293751024
+    # failed 'No module named scripts' without it).
+    assert env == {"QA_FRAMEWORK_ROOT": str(ws / "p"), "QA_FRAMEWORK_SELF": "true",
+                   "PYTHONPATH": str(ws / "p")}
     code, out, env, ws = run({"framework_version": "1.2.3"})
     assert code == 0 and out["ref"] == "v1.2.3" and out["root"] == str(ws / ".qa-framework")
     assert env == {}                        # set once the release is checked out
@@ -978,16 +1138,37 @@ def test_the_framework_action_finds_this_repository_or_a_clients_release(tmp_pat
     assert code == 0 and out["ref"] == "abc123"
     code, _, _, _ = run({"files": {}})
     assert code != 0
+    # In the framework's container image (QA_IMAGE): the image's own framework,
+    # nothing checked out - if it is the version the project is synced to.
+    image = tmp_path / "image"
+    (image / "core").mkdir(parents=True)
+    (image / "core" / "__init__.py").write_text("")
+    (image / "core" / "version.py").write_text('__version__ = "1.2.3"\n')
+    code, out, env, ws = run({"framework_version": "1.2.3"}, image)
+    assert code == 0 and out["mode"] == "image" and out["root"] == str(image)
+    assert env == {"QA_FRAMEWORK_ROOT": str(image), "QA_FRAMEWORK_SELF": "false",
+                   "QA_PROJECT_ROOT": str(ws / "p"), "PYTHONPATH": str(image), "QA_IN_IMAGE": "true"}
+    code, out, _, _ = run({"framework_version": "1.2.2"}, image)
+    assert code != 0                         # an image of another version is refused
+    code, out, env, ws = run(None, image)    # the framework's own repository, in the image
+    assert code == 0 and out["mode"] == "self" and env["QA_FRAMEWORK_ROOT"] == str(ws / "p")
+    # ...whose checkout runs on the image's Python: nothing is set up again
+    # (Sweeper 49311095525: setup-python in the container, 'lsb_release' not found).
+    assert env["QA_IN_IMAGE"] == "true" and env["PYTHONPATH"].split(":")[0] == str(ws / "p")
+    # ...and is the project, not the image's /project (Agent 3 49313624387:
+    # '/project/config/config.yaml' not found).
+    assert env["QA_PROJECT_ROOT"] == str(ws / "p")
 
 
 def test_the_required_settings_are_the_agents_own_as_the_workflows_fill_them():
     refs, env = setup_script.workflow_references(_ROOT / ".github" / "workflows")
     required = setup_script.required_settings(env)
-    assert {("vars", "GH_REPO"), ("secrets", "OPENAI_API_KEY")} <= required
+    assert {("vars", "GH_REPO")} <= required
     assert ("secrets", "GITHUB_TOKEN") not in refs
-    # No workflow names the tracker's settings: the tracker-settings step hands
-    # on the adapter's own names, and the setup check asks the adapter.
-    assert not [r for r in refs if r[1].startswith("JIRA_")]
+    # No workflow names the tracker's or the model provider's settings: the
+    # tracker-settings and model-settings steps hand on the adapters' own
+    # names, and the setup check asks the adapters.
+    assert not [r for r in refs if r[1].startswith(("JIRA_", "OPENAI_"))]
 
 
 def test_the_setup_check_asks_the_tracker_adapter_for_its_settings(monkeypatch):
@@ -1051,7 +1232,13 @@ def test_the_setup_workflow_passes_every_setting_the_workflows_read():
         sample, {"SET_LLM_MODEL": "true", "SET_OPENAI_API_KEY": "false", "OPENAI_API_KEY": "x"})  # pragma: allowlist secret
     assert present == {"secrets": [], "variables": ["LLM_MODEL"]}
     assert "uses: ./.github/actions/tracker-settings" in text
-    assert "--from-environment" in text and '--apply' in text
+    assert "python -m scripts.qa job setup" in text
+    from core import job_runner
+    from scripts.qa_job import JOBS
+    planned = dict(job_runner.plan(JOBS["setup"], "manual", {"apply": "true"}))["check"]
+    assert planned[3:] == ["--from-environment", "--apply"]
+    assert dict(job_runner.plan(JOBS["setup"], "manual", {}))["check"][3:] == \
+        ["--from-environment"]
 
 
 def test_crawl_drafts_an_inventory_only_when_there_is_none(tmp_path):
@@ -1188,3 +1375,25 @@ def test_a_step_definition_asking_for_a_missing_page_object_fails(synthetic_app)
     assert "widget_page" in checks[0].detail
     assert "fixtures" in {c.name for c in onboarding.run_checks(
         synthetic_app, inventory_file="qa/inventory.json")}
+
+
+
+def test_every_image_mode_job_can_pull_a_private_image_from_ghcr():
+    """A job that runs in the framework's image (`container: QA_IMAGE`) holds
+    `packages: read`, so the runner's own login to ghcr.io can pull the image
+    whether its package is public or private. Without it a private package
+    answers 403 (Setup run 49306780856; probe run on
+    validation/container-credentials: the same image pulled with
+    `packages: read`, refused without)."""
+    import yaml
+    seen = 0
+    for wf in sorted((REPO / ".github" / "workflows").glob("*.yml")):
+        data = yaml.safe_load(wf.read_text())
+        for name, job in (data.get("jobs") or {}).items():
+            if "vars.QA_IMAGE" not in str(job.get("container") or ""):
+                continue
+            seen += 1
+            perms = job.get("permissions") or data.get("permissions") or {}
+            assert perms.get("packages") == "read", f"{wf.name} {name}: no packages: read"
+    assert seen >= 20
+

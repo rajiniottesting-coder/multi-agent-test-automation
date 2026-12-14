@@ -59,7 +59,6 @@ before a real project; P2 and P3 before a wider rollout.
 | ID | Item | Today (gap) | Priority | Cost | Was | Status |
 |---|---|---|---|---|---|---|
 | C1 | API, accessibility, visual and performance tests, chosen per project | UI tests only | P3 | C | | Open |
-| C2 | Validator for snapshot-count and snapshot-membership assertions in signed-in tests | Not rejected by Agent 2's gate | P3 | A | L11, F-6 | Done (#468) |
 
 ### Live browser (Playwright CLI)
 
@@ -83,7 +82,7 @@ and a model call is made only when a name match cannot decide.
 | ID | Item | Today (gap) | Priority | Cost | Was | Status |
 |---|---|---|---|---|---|---|
 | P1 | Package the framework (a versioned package or submodule) separately from a project's content | Framework and the application's tests share one repository; a fix does not reach another project | P1 when more than one project uses it | A | | On hold (owner, 15 Nov 2026) |
-| P3 | Adapters for other trackers and repository hosts, when a project needs one | Jira and GitHub only (the adapter pattern is in place) | P3 | A | | On hold (owner, 17 Nov 2026) |
+| P3 | Adapters for other trackers and repository hosts, when a project needs one | Jira and GitHub only are written. Since #711 a project plugs its own in without editing the framework (`tracker` / `repo_host.adapter_module`; proven in the image, E372) - what is left is writing a real adapter for a named tool | P3 | A | | On hold (owner, 17 Nov 2026) |
 
 ## Estimated model spend to build and prove it
 
@@ -155,6 +154,7 @@ about $1.70 end to end, an Agent 2 code run $1.10, a PR review $0.18.
 C1 and C3 are the largest; without them about $62-158, likely about $97. The $100 daily budget
 covers the work over 2-3 working days; keep the model key's own credit above
 about $250.
+C2 (#468, the persistent-state snapshot validator) proven live on 10 Dec 2026 (E180: Agent 2 48586569766 refused a membership read once from the cart in a signed-in step and the repair waited for it) - removed above.
 
 ## Suggested order
 

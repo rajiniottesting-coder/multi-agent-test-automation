@@ -89,9 +89,11 @@ def test_no_results_never_empty_the_history(tmp_path):
 
 
 def test_agent4_prunes_before_generating():
-    wf = (ROOT / ".github/workflows/agent4_runner.yml").read_text()
-    step = wf[wf.index("- name: Generate the Allure report"):wf.index("- name: Upload test report")]
-    assert "agent4_steps allure" in step
+    from scripts.qa_job import JOBS
+    allure = next(s for s in JOBS["agent4-test"].steps if s.id == "allure")
+    from core import job_runner as jr
+    assert jr.argv_of(allure, jr.Ctx("push", {"run_id": "1"}, files={}))[2:4] == \
+        ["scripts.agent4_steps", "allure"]
     import os
     import tempfile
     from types import SimpleNamespace as NS
@@ -170,6 +172,9 @@ def test_the_allure_download_is_checked_against_its_pinned_digest(monkeypatch, t
     import urllib.request
     from scripts import agent4_steps as a4
     monkeypatch.setattr(tempfile, "gettempdir", lambda: str(tmp_path))
+    # Hermetic: the framework's image sets QA_ALLURE_HOME (its own CLI, no
+    # download) - Agent 4 49312350303 ran this test there.
+    monkeypatch.delenv("QA_ALLURE_HOME", raising=False)
     monkeypatch.setattr(urllib.request, "urlretrieve",
                         lambda url, path: Path(path).write_bytes(b"not the release"))
     import pytest as _pytest
@@ -178,3 +183,17 @@ def test_the_allure_download_is_checked_against_its_pinned_digest(monkeypatch, t
     assert not (tmp_path / f"allure-{a4.ALLURE_VERSION}.tgz").exists()
     assert not (tmp_path / f"allure-{a4.ALLURE_VERSION}").exists()
     assert len(a4.ALLURE_SHA256[a4.ALLURE_VERSION]) == 64
+
+
+def test_an_installed_allure_is_used_with_no_download(monkeypatch, tmp_path):
+    """The image installs the CLI under QA_ALLURE_HOME at build time: a run
+    there finds it and fetches nothing."""
+    import urllib.request
+    from scripts import agent4_steps as a4
+    cli = tmp_path / f"allure-{a4.ALLURE_VERSION}" / "bin" / "allure"
+    cli.parent.mkdir(parents=True)
+    cli.write_text("#!/bin/sh\n")
+    monkeypatch.setenv("QA_ALLURE_HOME", str(tmp_path))
+    monkeypatch.setattr(urllib.request, "urlretrieve",
+                        lambda *a: (_ for _ in ()).throw(AssertionError("downloaded")))
+    assert a4._allure_cli() == cli

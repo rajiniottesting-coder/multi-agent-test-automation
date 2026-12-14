@@ -77,7 +77,7 @@ The pipeline never merges its own code. Agents propose; people decide.
 
 Add one call per repair attempt and per corrective retry, and one light call when the gate refuses a story for a method a reserved page object lacks (only when that refusal is new). Every push to an open PR runs Agents 3 and 5 again (one call each). A story that waits for another open PR (see below) has spent its plan call and spends it again on the retry. The measured total is on the story, in its cost comment - except Agent 3's review of the context-update PR, whose branch carries no story key, so its cost appears only in that run's log.
 
-> **Why is Agent 4 only a workflow?** It is pure CI: run pytest, collect junit.xml, screenshots, videos and traces, upload the reports. No model calls and no decisions. Agents 4 and 5 share one workflow. See [GUIDE.md → Agent 4](./docs/GUIDE.md#agent-4-runner).
+> **Why has Agent 4 no agent module?** It runs no model and makes no decisions: run pytest, collect junit.xml, screenshots, videos and traces, keep the reports. Its steps are the framework's job `agent4-test` (`python -m scripts.qa job agent4-test`, `scripts/qa_job.py`), the same on any CI system; Agents 4 and 5 share one workflow. See [GUIDE.md → Agent 4](./docs/GUIDE.md#agent-4-runner).
 
 ---
 
@@ -393,7 +393,7 @@ multi-agent-test-automation/
 ### Prerequisites
 - Python 3.13 (what CI runs and `requirements.lock` is compiled for; no other version is tested)
 - Jira Cloud — [atlassian.com/software/jira/free](https://www.atlassian.com/software/jira/free)
-- An OpenAI-compatible LLM endpoint (`OPENAI_API_KEY`, `OPENAI_API_BASE`, `LLM_MODEL`)
+- A model endpoint: any OpenAI-compatible one (`OPENAI_API_KEY`, `OPENAI_API_BASE`, `LLM_MODEL` - the built-in `openai_compatible` provider), or another through a provider adapter (config.yaml `model_provider`)
 - For CI: the agents' GitHub App (`GH_APP_CLIENT_ID`, `GH_APP_PRIVATE_KEY`; [GUIDE → Agent identity](./docs/GUIDE.md#agent-identity-the-agents-github-app-f-30)) - a personal token (`GH_PAT`) only until it is set up
 
 ### 1. Clone and create an environment
@@ -499,7 +499,7 @@ The framework was moved from an Angular HR system to this e-commerce application
 ## 🧪 The framework's own unit tests
 
 ```bash
-pytest tests/unit/ -n auto -q   # ~5,300 offline tests, a minute or two on all CPUs; no Jira, GitHub or LLM needed
+pytest tests/unit/ -n auto -q   # ~5,500 offline tests, a minute or two on all CPUs; no Jira, GitHub or LLM needed
 ```
 
 They cover the agents' logic, every validator, Agent 0's graph, ranking, review, hand-over, context update and reconcile, the stories-in-flight guards, the inventory tooling, the sweeper, the Protocol contracts (the whole pipeline against a fake tracker and repo host) and the golden-rule guard that keeps application names out of framework files (`test_committed_tree_resolves.py`). Agent 4 runs them on every PR before the BDD tests.
@@ -514,6 +514,8 @@ Real secrets live only in `.env` (gitignored); `.env.example` is the template. I
 |---|---|
 | **Secrets** | `JIRA_EMAIL`, `JIRA_API_TOKEN`, `OPENAI_API_KEY`, `GH_APP_PRIVATE_KEY` + the variable `GH_APP_CLIENT_ID` (the agents' GitHub App: they write as `<app>[bot]`, so you can request changes on and approve their PRs; its PRs trigger the other workflows, which `GITHUB_TOKEN`'s cannot), `GH_PAT` (only until the App is set up: the agents then write as you), `APP_USER_REGISTERED`, `APP_PASSWORD` |
 | **Variables** | `JIRA_URL`, `JIRA_PROJECT_KEY`, `JIRA_BOARD_ID`, `GH_REPO`, `GH_APP_CLIENT_ID`, `OPENAI_API_BASE`, `LLM_MODEL`, optional `LLM_MODEL_LIGHT` and `LLM_MODEL_FALLBACK`, `LLM_PRICE_INPUT_PER_1M`, `LLM_PRICE_OUTPUT_PER_1M` |
+
+`JIRA_*` and `OPENAI_*` are the default tracker's and model provider's names; another adapter declares its own, and the workflows hand on whichever the configured one declares (`tracker-settings`, `model-settings`).
 
 Credentials for the application under test come from CI secrets only, and their values are removed from every prompt before it is sent to the model ([SECURITY.md](./SECURITY.md), [docs/DATA_HANDLING.md](./docs/DATA_HANDLING.md)). Full reference: [GUIDE.md → Configuration](./docs/GUIDE.md#configuration).
 

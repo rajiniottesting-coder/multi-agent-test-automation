@@ -142,11 +142,9 @@ def test_a_passed_case_with_a_stray_mark_is_not_an_outage():
 
 def _summary_command() -> list:
     """What the workflow's summary step runs (scripts/run_summary.py)."""
-    import yaml
-    wf = yaml.safe_load((ROOT / ".github/workflows/agent4_runner.yml").read_text(encoding="utf-8"))
-    step = next(s for s in wf["jobs"]["test"]["steps"]
-                if "Write test summary" in (s.get("name") or ""))
-    assert step["run"].strip() == "python3 -m scripts.run_summary"
+    from scripts.qa_job import JOBS
+    step = next(s for s in JOBS["agent4-test"].steps if s.id == "summary")
+    assert step.run[2:] == ["scripts.run_summary"]
     return [sys.executable, "-m", "scripts.run_summary"]
 
 
@@ -284,9 +282,9 @@ def test_an_owner_reads_not_judged_and_stage_10_does_not_count_it(tmp_path):
 
 
 def test_the_workflow_marks_after_collapsing():
-    wf = (ROOT / ".github/workflows/agent4_runner.yml").read_text(encoding="utf-8")
-    assert wf.index("scripts.collapse_junit_reruns") < wf.index("scripts.finalise_junit") \
-        < wf.index("Write test summary")
+    from scripts.qa_job import JOBS
+    ids = [s.id for s in JOBS["agent4-test"].steps]
+    assert ids.index("collapse") < ids.index("mark") < ids.index("summary")
 
 
 def test_when_nothing_could_be_judged_the_model_is_not_asked(monkeypatch, tmp_path, capsys):

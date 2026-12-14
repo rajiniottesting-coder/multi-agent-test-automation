@@ -12,7 +12,244 @@ project must do, or "Nothing to change".
 
 ## [Unreleased]
 
+### Changed
+
+- The project check (`onboard`, the Setup check's first section) checks the
+  configured model provider like the tracker and the repository host:
+  registered, constructed and complete against the `ModelProvider` Protocol;
+  a project's own provider (`model_provider.adapter_module`) is loaded first.
+- The image check imports every module of the framework the image holds, not
+  only the commands' (a job step runs some by `python -m` that no command
+  names, such as `scripts.reports_store`), builds the steps of every pipeline
+  job (`qa job --plan`, all 25), and loads a project's own model provider
+  beside its own tracker and repository host.
+- No workflow text names a tracker: Agent 4's reporting job is *Post Results
+  to the Tracker* (no required check named the old one), and the comments
+  and Agent 1's dry-run description say "the tracker".
+
+### Fixed
+
+- Image mode (`QA_IMAGE`) could not pull a private image from ghcr.io: the
+  jobs' tokens had no `packages` permission, so the runner's login was
+  refused (403) - only a public package worked. Every job that runs in the
+  image now holds `packages: read`, so the framework's image works from
+  ghcr.io whether its package is public or private (probe: the same private
+  image pulled with it, refused without; a Docker Hub image and an empty
+  `QA_IMAGE` are unchanged).
+
+- Image mode in the framework's own repository set up Python and ran pip
+  inside the container (Sweeper 49311095525: setup-python 'Unable to locate
+  executable file: lsb_release'; Artifact cleanup 49311099926: 'pip: cannot
+  execute'): the qa-framework action set `QA_IN_IMAGE` only for a client
+  project. It now sets it whenever the job runs in the framework's image;
+  the checkout's code stays first on PYTHONPATH, and the checkout is the
+  project (`QA_PROJECT_ROOT`), not the image's default `/project` (Agent 3
+  49313624387 and Inventory Health 49313560947: '/project/config/config.yaml'
+  not found). Agent 4's unit gate there installs the dev-only tools the image
+  leaves out (`runtime_lock.py --install-dev`: actionlint and ShellCheck,
+  hashed, into a temporary folder on the tests' PATH), and the JavaScript
+  check uses Playwright's own node when there is no other - the gate refused
+  both tests' skips (Agent 4 49316898276). Artifact cleanup's and
+  Agent 0's gate's own `pip install` steps are skipped in the image too, and
+  the unit test that checks every image-mode job now catches any `pip
+  install`, not only the hashed requirements.
+
+- Agent 0's pull-request job (a pull request changing pages/ or the
+  inventory) failed 'No module named scripts' since 1.0.0-rc.5 (#721):
+  it checks the framework out into base/ and runs `python -m scripts.qa`
+  from the workspace's root, and in the framework's own repository nothing
+  put base/ on the path. The qa-framework action now exports PYTHONPATH in
+  this repository as it does for a release and the image.
+
+- The Setup check in CI reported the model provider's key "not set" though
+  it was (Setup run 49263089420): its step holds no model key - the job
+  runner gives a credential only to the steps of its role - and the check
+  read the value. It now reads the names: model-settings' and
+  tracker-settings' lists of what they handed on (`MODEL_ENV_NAMES`,
+  `TRACKER_ENV_NAMES`), and the job runner's own list of the credentials it
+  held back from the step (`QA_WITHHELD_SETTINGS`, names only - on any CI
+  system). Before 1.0.0-rc.5 the workflow handed the check SET_OPENAI_*
+  flags instead.
+
+### Upgrade notes
+
+- A client repository re-syncs to take the workflows' new wording; no
+  setting changes.
+
+## [1.0.0-rc.5] - 2026-12-14
+
+The tool-neutral base before GitLab (rc.6) and Azure DevOps (rc.7): every
+pipeline job's steps are the framework's own (`qa job`), credentials reach a
+step by role, and the model provider is an adapter like the tracker and the
+repository host - no tracker, host, CI system or model API is named outside
+its adapter, and no workflow names a provider's settings or a model.
+
+### Changed
+
+- Every pipeline job's steps are the framework's: `python -m scripts.qa job
+  <name>` runs a job's steps in order, with their conditions, the arguments
+  built from the run's inputs and each step's credentials
+  (`scripts/qa_job.py`, `core/job_runner.py`; `qa job --list`, `--plan`).
+  The 19 synced workflows keep only GitHub's own steps - triggers, secrets,
+  checkout, caches, artifacts, Pages - between a job's phases; another CI
+  system writes its triggers and runs the same jobs (`templates/ci/`).
+- Credentials reach a step by role, never by a tool's name: the pipeline
+  hands the job `QA_AGENT_TOKEN` (the agents' identity), `QA_RUN_TOKEN` /
+  `QA_RUN_REPO` (the run's own), the model's key and the application's
+  logins; each step gets only the roles it names, as the variables the
+  repository host's adapter reads. The unit gate and the application probes
+  hold none, and a step cannot hand on a credential of a role it does not
+  hold: the value is dropped and its name logged. A step that runs the pull
+  request's own code (the unit gate, the browser run) is refused while the
+  job's process holds a credential its role does not name, the tracker's
+  settings or any variable named like one (and when an adapter cannot be
+  read, the guards fail closed) - a process can
+  read its parent's environment - so Agent 4's unit gate runs in a step of
+  its own before the logins, with no token, and the browser run's step holds
+  the logins only.
+- What a job reads of its run is the same on every CI system
+  (`core/ci_env.py`: `event_name()`, `inputs()`, `payload()`,
+  `review_request()`, `pr_merged()`, `mask()`), and the steps only GitHub ran
+  are repository-host capabilities (`dispatch_workflow`,
+  `get_latest_artifact_file`; for the Reports' results store `git_http_auth`,
+  `git_identity`, `run_artifact_zip` - `scripts/reports_store.py`).
+- The image no longer installs `unzip`: no step calls it.
+- The model provider is an adapter, like the tracker and the repository host
+  (`integrations/model_provider.py`, config.yaml `model_provider`: `type`,
+  `default_model`, `adapter_module`). The built-in `openai_compatible`
+  provider (`integrations/openai_compatible.py`) is what every agent used
+  before; a project's own module registers another
+  (`register_provider(name, factory, required_env, optional_env,
+  credentials)`). The provider declares the variables it reads, and nothing
+  else names them: the agents' start check (`config.model_env_vars()`), the
+  workflows (the new `.github/actions/model-settings`, as `tracker-settings`),
+  the job runner's `llm` role, redaction, the Setup check, the support
+  bundle and the smoke test. Whether an error is an outage (the fallback
+  model answers) is the provider's rule. No workflow or YAML default names a
+  model: unset `LLM_MODEL` means `model_provider.default_model`.
+- The remaining tool names outside the adapters are gone: the agents'
+  identity check is the repository host's (`identity_status` in its
+  dependency-free module), the settings the pipeline files read are parsed
+  in `core/ci_env.py`, run events from the host are the framework's words
+  (`core.ci_env.neutral_event`: `manual`, not `workflow_dispatch`), messages
+  name the tracker's marker label (`tracker.marker_label`), and the support
+  bundle lists the adapters' declared settings and requirements.txt's
+  packages. `config.extract_story_key` is the neutral name of
+  `extract_jira_key` (still there).
+
+### Upgrade notes
+
+- A client repository re-syncs (`client_sync`, or `sync` in the image): every
+  synced workflow now runs `qa job`, and the new `model-settings` action is
+  synced with them. No setting changes: the default provider reads
+  `OPENAI_API_KEY` and `OPENAI_API_BASE` as before, from either tab; the
+  `model_provider` section is optional (default `openai_compatible`). The
+  Setup check also lists `LLM_MODEL` (optional) and the provider's settings.
+  `QA_IMAGE` projects take the new image.
+- The Reports' results store lists a run started by hand as `manual` from
+  now on; runs recorded before keep `workflow_dispatch` (shown only).
+- One default model: with `LLM_MODEL` unset, every run - local ones too -
+  uses `model_provider.default_model` (`claude-opus-4-6`, what the CI jobs
+  already defaulted to). A local run used to fall back to `claude-opus-4-8`;
+  set `LLM_MODEL` or `default_model` to keep another.
+
+## [1.0.0-rc.4] - 2026-12-12
+
+The framework delivered as its container image alone: a project runs every
+agent's job in the image (image mode), starts from it (`sync --new`) and
+takes it as a file from the release, with nothing of the framework's
+repository; the image renders Agent 4's Allure report and holds the tools
+the pipeline calls. Agent 3's answer room is a setting, and the safety check
+of generated code closes the ways round it Agent 3 found.
+
 ### Added
+
+- Image mode: a project runs the framework from its container image with
+  nothing of the framework's repository. The repository variable `QA_IMAGE`
+  makes every job of the synced pipeline run in the image (the job's
+  `container`; empty, a job runs on the runner as before);
+  `.github/actions/qa-framework` then takes the image's framework, checks
+  nothing out and refuses an image of another version than
+  `.framework-version` names, and the setup-python, dependency and browser
+  steps are skipped (the image has them). `QA_FRAMEWORK_REPO` is then not
+  needed - the Setup check says so.
+- `sync --new` starts a project from the image alone: the client template,
+  the runtime files, the pipeline and `.framework-version`, in an empty
+  folder (`docker run --rm -v "<folder>:/project" <image> sync --new`).
+- Each release carries the image as one file,
+  `qa-agents-framework-<version>-image.tar.gz` with its `.sha256`
+  (`docker load -i`), for a project to push to its own registry; the CI
+  templates name the project's registry, not this repository's.
+
+### Upgrade notes
+
+- A client repository re-syncs (`client_sync`): every synced workflow job has
+  the `container` and `defaults` lines of image mode. Without `QA_IMAGE` the
+  jobs run as before.
+- The image is built for linux/amd64 (CI runners); an arm64 machine (an
+  Apple Silicon Mac) runs it with `docker run --platform linux/amd64`.
+- Agent 3's `review.max_output_tokens`: nothing to change - without the key
+  the default applies. A model whose output limit is below 16,384 tokens
+  sets it lower.
+- Generated code that names a variable after a refused builtin (`input`,
+  `open`) or formats a computed template is now refused at Agent 2's gate and
+  Agent 4's safety step; Agent 2's repair loop is told and renames it. None of
+  this repository's page objects or step definitions is affected.
+
+### Fixed
+
+- A line comment a review fix did not take (its author had no write access)
+  stays not taken: its id is recorded with the handled ones, so a later
+  `/fix` does not take it once the author is given write access - the
+  summary had already said someone with write access must repeat it. A
+  `/fix` with nothing to act on but such comments now says so too.
+  A run stopped by the model budget records them too.
+- The container image renders Agent 4's Allure report: it holds a Java
+  runtime and the pinned Allure command line (installed at build time, checked
+  against its SHA-256, found through `QA_ALLURE_HOME`), so
+  `qa agent4-step allure` needs no download and no Java of the project's CI -
+  the slim base image had no Java, so the step failed there.
+- The container image holds the GitHub CLI (pinned, checked against its
+  SHA-256) that the synced Reports, Inventory Health and Agent 0 jobs call:
+  in image mode they would have found none.
+- Agent 3's room for its answer is a setting, `review.max_output_tokens`
+  (default 16,384; this repository 32,768), named by the truncation message.
+  It was a fixed 8,192: on a part of about 100,000 prompt tokens a reasoning
+  model spent all of it reasoning and nothing was reviewed.
+- Generated code's safety check (S1) closes two ways round it that Agent 3
+  found: a refused builtin taken as a value or hidden behind a name of the
+  code's own (`g = getattr`, `run = eval`, `def open(...)`), and a format
+  string that reads attributes at run time (`'{0.__init__.__globals__}'.format(x)`,
+  a field nested in a format spec, `.format` on a computed template whether
+  called or taken as a value, any `Formatter`, logging configured by the
+  code with `{`-style formats). A class's own
+  `open()` method and literal templates such as `'{0} of {total}'` stay
+  allowed.
+
+## [1.0.0-rc.3] - 2026-12-11
+
+Tool neutrality, the client pipeline and the container image for any project:
+a project in its own repository runs the framework's whole pipeline, brings
+its own tracker or repository-host adapter by config, and the image carries
+every browser and names no application.
+
+### Added
+- The container image installs every browser `test_run.browsers` accepts
+  (chromium, firefox, webkit; `--build-arg BROWSERS=chromium` for a narrower
+  one): a project consuming the image with firefox or webkit in its test run
+  found only chromium. *Container image* checks on every run that every
+  command the image offers imports with its own dependencies, that a project's
+  own tracker and repository-host adapters load in the image, and, by hand
+  (`consumer: <owner>/<name>`), runs a project from a repository of its own
+  on the image: its readiness checks and Agent 4's steps as commands.
+- A project adds a tracker or a repository host of its own without editing
+  the framework: `tracker.adapter_module` / `repo_host.adapter_module` in its
+  config.yaml name its adapter module (a path from the project root, or a
+  dotted name), which the framework imports before it looks the tool up
+  (`integrations/project_adapters.py`). Before, `register_adapter` had to be
+  called from framework code, which a project consuming a release or the
+  container image never edits. A module that does not load is named in the
+  error.
 - Tool neutrality is a golden rule, and the build enforces it for tracker
   text: the framework writes every comment, description, Impact Review table
   and JSON data block in Markdown, and the adapter renders it
@@ -52,9 +289,16 @@ project must do, or "Nothing to change".
   `QA_FRAMEWORK_TOKEN` in a client repository only.
 
 ### Changed
+- The dependency audit decides each finding by SECURITY.md's "Accepted
+  vulnerabilities" table (`scripts/audit_dependencies.py`), not by ids listed
+  in the workflow. A row accepted until "a fixed release" ends by itself: the
+  check fails as soon as the package publishes the fix. Four orjson 3.13.0
+  advisories with no fixed release (PYSEC-2026-4403 to 4406) are accepted that
+  way: orjson is reached only through LangSmith tracing, which the framework
+  never turns on.
 - This repository's own project runs its browser tests on 2 parallel
   workers, each signed in as its own account (`test_run.test_data:
-  per_worker`, `APP_USER_REGISTERED_W1` / `_W2`); pull requests' runs still
+  per_worker`, `APP_USER_<ROLE>_W1` / `_W2`); pull requests' runs still
   take turns. Configuration only (E360).
 - Agent 4's pipeline steps are commands any CI runs (`python -m scripts.qa
   agent4-step <step>`, `scripts/agent4_steps.py`): reading test_run, whether a
@@ -111,6 +355,27 @@ project must do, or "Nothing to change".
   defaults.
 
 ### Fixed
+- The container image names no application of this repository: the agent
+  workflows' inputs gave this repository's tracker keys as examples, code
+  comments named its application's pages and products, and the image carried
+  the manual (README, docs/), which describes this repository's example
+  projects. The image keeps only docs/UPGRADING.md of the documentation, and
+  both the unit suite and *Container image* fail on any file in it naming an
+  application name, host, tracker key prefix or login role of this
+  repository's own projects (read from those projects:
+  `scripts.release.app_identifiers`).
+- An exploration that could not read a known page says so as a sentence on
+  the story: "`products`: it loaded but did not render ..." instead of
+  "`products` it loaded but did not render ...".
+- The page exploration (PW1) says "it loaded but did not render" for a page
+  the check could not read because none of its elements appeared, instead of
+  "it sent the browser to another page" - a redirect is reported only when
+  the page was neither unreachable nor unrendered.
+- Every log record the agents and scripts write is redacted before it is
+  written: message, arguments and traceback (`core.redaction.redact_log_records`,
+  installed on importing `core`). A run's log is as public as the repository,
+  and an error quoting a key, a token or an e-mail address was logged as it
+  was while the same error was redacted on the pull request.
 - The browser tools that need one sign-in (the nightly inventory check, the
   inventory draft, the page exploration, the locator check) sign in again
   when a role has per-worker accounts. With APP_USER_<ROLE>, _W1 and _W2 set
@@ -219,6 +484,8 @@ project must do, or "Nothing to change".
   workflow - it lists what is missing.
 - This repository: a new login role, per-worker or per-environment account is
   only a secret of that name now; nothing to add to a workflow.
+- New optional settings `tracker.adapter_module` and `repo_host.adapter_module`;
+  nothing to change while the project uses the built-in Jira and GitHub adapters.
 
 ## [1.0.0-rc.2] - 2026-12-09
 
@@ -297,7 +564,7 @@ project, packaged so another application's project can run on it.
   release archive and its smoke test (scripts/release.py), this changelog and
   docs/UPGRADING.md.
 - A second application: the TodoMVC project in examples/todomvc (no login,
-  one page), onboarded and run end to end (SCRUM-472, SCRUM-473, SCRUM-475).
+  one page), onboarded and run end to end (three stories of its own).
   Several projects share one tracker project through `tracker.scope`; the
   workflows run for a project folder (`.github/actions/qa-project`,
   scripts/qa_project.py) - Agents 1 and 2 by their `project` input, the hand-off

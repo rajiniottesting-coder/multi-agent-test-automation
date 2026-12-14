@@ -16,16 +16,17 @@
 #      - Posts the review as a comment on the PR
 #
 # REQUIRED REPO SECRETS (set under Settings -> Secrets and variables -> Actions):
-#   - OPENAI_API_KEY    : LLM API key / bearer token
+#   - the model provider's key (model_provider.type; the default
+#     openai_compatible provider: OPENAI_API_KEY) - .github/actions/model-settings
 #   - GH_REPO           : repo full name, "<owner>/<name>" (optional: the run's repository)
 #                         NOTE: NOT named GITHUB_REPO because GitHub reserves the
 #                         GITHUB_* prefix for itself and won't let you create such secrets.
 #                         We map it to env var GITHUB_REPO inside the runner.
-#   - JIRA_URL, JIRA_EMAIL, JIRA_API_TOKEN, JIRA_PROJECT_KEY (for Jira-using agents)
+#   - the tracker adapter's settings - .github/actions/tracker-settings
 #
 # REQUIRED REPO VARIABLES:
-#   - OPENAI_API_BASE   : LLM API base URL
-#   - LLM_MODEL         : model identifier (e.g., claude-opus-4-6)
+#   - the model provider's endpoint (openai_compatible: OPENAI_API_BASE)
+#   - LLM_MODEL         : model identifier (optional: model_provider.default_model)
 #
 # THE GITHUB_TOKEN — important:
 #   - GITHUB_TOKEN is built-in. GitHub Actions auto-provides it. Don't add as secret.
@@ -52,11 +53,22 @@ permissions:
   contents: read         # to read repo files
   pull-requests: write   # to read PR details and post comments
   actions: read          # to read Agent 4's run on the same commit (runner evidence)
+  # the framework's image (QA_IMAGE) from ghcr.io, public or private
+  packages: read
 
 jobs:
   review:
     name: AI Code Review
     runs-on: ubuntu-latest
+    # The framework's container image, when the project runs from it (the
+    # variable QA_IMAGE, e.g. <registry>/qa-agents-framework:<version>): every
+    # step runs inside it and .github/actions/qa-framework finds the framework
+    # there. Unset (empty), the job runs on the runner as before. bash -e is
+    # the runner's own default shell; a container's would be sh.
+    container: ${{ vars.QA_IMAGE }}
+    defaults:
+      run:
+        shell: bash -e {0}
     # When the only blocking finding is a predicted test failure, the review
     # waits for Agent 4's result on the same commit instead of guessing
     # (agents/agent3_reviewer.py, RUNNER_WAIT_SECONDS = Agent 4's turn cap,
@@ -91,13 +103,15 @@ jobs:
           pr-number: ${{ github.event.pull_request.number || github.event.inputs.pr_number }}
           token: ${{ github.token }}
 
-      - name: Set up Python 3.13
+      - if: env.QA_IN_IMAGE != 'true'
+        name: Set up Python 3.13
         uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5
         with:
           python-version: "3.13"
           cache: "pip"
 
-      - name: Install dependencies
+      - if: env.QA_IN_IMAGE != 'true'
+        name: Install dependencies
         run: |
           python -m pip install --upgrade pip
           if [ -f "$QA_FRAMEWORK_ROOT/requirements.lock" ]; then
@@ -114,27 +128,27 @@ jobs:
           secrets: ${{ toJSON(secrets) }}
           vars: ${{ toJSON(vars) }}
 
-      - name: Run Agent 3 (Reviewer)
-        working-directory: ${{ env.QA_DIR || '.' }}
+      - name: The model provider's settings (the ones its adapter declares)
+        # Every later step of the job has them; the job runner (core/job_runner.py)
+        # gives the provider's key to the agents' own steps only.
+        if: ${{ !cancelled() }}
+        uses: ./.github/actions/model-settings
+        with:
+          secrets: ${{ toJSON(secrets) }}
+          vars: ${{ toJSON(vars) }}
+
+      - name: Agent 3 (qa job agent3)
+        # The review step is the framework's (scripts/qa_job.py), the same on
+        # every CI system: its model routing and the credentials it gets.
         env:
-          # Map GitHub-provided + repo secrets into the env Agent 3 expects.
-          # IMPORTANT: secret names on GitHub differ from env var names because
-          # GitHub reserves GITHUB_* prefix for its own use:
-          #   GitHub Secret: GH_REPO  →  Env Var: GITHUB_REPO  (what code reads)
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          QA_JOB_STATUS: ${{ job.status }}
+          # The run's own token: Agent 3 reviews as the workflow, not as the
+          # agents who wrote the code (its approval would be their own).
+          QA_RUN_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_REPO: ${{ vars.GH_REPO || github.repository }}
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-          OPENAI_API_BASE: ${{ vars.OPENAI_API_BASE }}
-          LLM_MODEL: ${{ vars.LLM_MODEL || 'claude-opus-4-6' }}
-          # A provider outage (5xx, timeout) falls back once to this model;
-          # the run says so where it posts (core/llm_client.py).
-          LLM_MODEL_FALLBACK: ${{ vars.LLM_MODEL_FALLBACK || vars.LLM_MODEL_LIGHT }}
-          # Optional pricing (USD per 1M tokens) for cost tracking
+          LLM_MODEL: ${{ vars.LLM_MODEL }}
+          LLM_MODEL_LIGHT: ${{ vars.LLM_MODEL_LIGHT }}
+          LLM_MODEL_FALLBACK: ${{ vars.LLM_MODEL_FALLBACK }}
           LLM_PRICE_INPUT_PER_1M: ${{ vars.LLM_PRICE_INPUT_PER_1M }}
           LLM_PRICE_OUTPUT_PER_1M: ${{ vars.LLM_PRICE_OUTPUT_PER_1M }}
-          # PR_NUMBER auto-detected from event in Agent 3 code, but
-          # for manual workflow_dispatch we override it here:
-          PR_NUMBER: ${{ github.event.inputs.pr_number }}
-          # Jira creds — kept here for forward-compat (Agent 5 will need these)
-        run: |
-          python -m agents.agent3_reviewer
+        run: python -m scripts.qa job agent3

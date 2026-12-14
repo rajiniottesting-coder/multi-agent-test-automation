@@ -38,7 +38,12 @@ Python code uses, not the CI wiring.
 ADDING A HOST
 -------------
 1. Write a class implementing `RepoHost` (structural Protocol — no inheritance).
-2. `register_adapter("gitlab", GitLabHost)`.
+2. `register_adapter("gitlab", GitLabHost, required_env=[...], pr_url=...,
+   light_module=...)`, in a module of the PROJECT that config.yaml names
+   (`repo_host.adapter_module`: a path from the project root or a dotted name -
+   integrations/project_adapters.py), imported before any lookup: a project
+   consuming a release or the container image adds a host without editing
+   the framework.
 3. Set `repo_host.type` in config.yaml.
 4. Replace the credential env vars in the three workflows that talk to the
    repo host: agent2_coder, agent3-reviewer and sweeper.
@@ -55,6 +60,8 @@ are contractual but the VALUES are not. scripts/sweep_stalled_prs.py compares
 them against GitHub Actions vocabulary (_SETTLED_CONCLUSIONS, _ACTIVE_STATUSES).
 A non-GitHub adapter must map its own statuses onto those strings, or the
 sweeper will treat every pipeline as unsettled and re-trigger it forever.
+"event", where given, is the framework's word (core.ci_env.neutral_event),
+never the CI system's own.
 
 OPTIONAL CAPABILITY: `list_closed_prs(branch_prefix, limit=100) -> [{"number",
 "head_ref", "url", "merged", "body"}]` - closed pull requests on a prefix, newest
@@ -89,6 +96,11 @@ OPTIONAL CAPABILITIES (scripts/setup.py, P2-16): `actions_setting_names() ->
 {"secrets": [name], "variables": [name]}` (names only), `label_names() ->
 [name]` and `create_label(name, description)`. A host without them: setup says
 those checks were not run.
+
+OPTIONAL CAPABILITY: `get_latest_artifact_file(artifact_name, filename) ->
+bytes | None` - one file of the newest artifact of that name any CI run kept
+(Agent 0's scan reads the nightly drift report, scripts/qa_job.py). Without it
+the scan runs without the report, as when none was kept.
 
 OPTIONAL CAPABILITY: `remove_pr_label(pr_number, label) -> bool` takes a label
 off a pull request (scripts/raise_pr_defects.py, D6: the one-shot
@@ -228,8 +240,9 @@ class RepoHost(Protocol):
     def get_workflow_runs(self, workflow_file: str, branch: str,
                           limit: int = 20, strict: bool = False) -> list[dict]:
         """Recent CI runs as [{"id","status","conclusion","head_sha"}, ...],
-        newest first. An adapter may add "event" (what started the run:
-        "schedule", "push", "pull_request", ...), "created_at" (ISO time) and
+        newest first. An adapter may add "event" (what started the run, in
+        the framework's words - core.ci_env.neutral_event: "schedule", "push",
+        "pull_request", "manual", ...), "created_at" (ISO time) and
         "url"; the pipeline health check needs "event" to find scheduled runs
         and treats a run without it as not scheduled.
 
@@ -268,6 +281,14 @@ _ADAPTERS: dict[str, Any] = {
     "github": _github_adapter,
 }
 
+def _project_adapter() -> str:
+    """The project's own adapter module (`repo_host.adapter_module`), imported
+    once before any lookup; "" or why it did not load
+    (integrations/project_adapters.py)."""
+    from integrations import project_adapters
+    return project_adapters.ensure("repo_host")
+
+
 _cached: dict[str, RepoHost] = {}
 
 
@@ -284,11 +305,15 @@ def get_repo_host(host_type: Optional[str] = None, *, fresh: bool = False) -> Re
     if not fresh and host_type in _cached:
         return _cached[host_type]
 
+    why = _project_adapter()
     if host_type not in _ADAPTERS:
         raise ValueError(
             f"Unknown repo host {host_type!r}. "
             f"Available: {', '.join(sorted(_ADAPTERS))}. "
-            f"Add an adapter to integrations/repo_host.py to support a new platform."
+            + (f"{why}. " if why else "")
+            + "Write an adapter for the RepoHost Protocol (integrations/repo_host.py) "
+              "and name its module in config.yaml repo_host.adapter_module "
+              "(docs/REUSE_FOR_NEW_PROJECT.md)."
         )
 
     instance = _ADAPTERS[host_type]()
@@ -325,15 +350,19 @@ def _configured_type() -> str:
 
 
 def register_adapter(name: str, factory, required_env: Optional[list] = None,
-                     pr_url: Optional[tuple] = None, light_module: Optional[str] = None) -> None:
+                     pr_url: Optional[tuple] = None, light_module: Optional[str] = None,
+                     credentials: Optional[tuple] = None) -> None:
     """Register a repo-host adapter at runtime, for a client shipping their own.
 
     `required_env`: the variables the adapter reads (its credentials and
     repository), checked by every agent before it starts. `pr_url`: (variable
     holding the repository, link template with {repo} and {number}) for
     pr_url(). `light_module`: the dotted name of its dependency-free module
-    (light())."""
+    (light()). `credentials`: (token variable, repository variable) among
+    them - a pipeline job gives each step the token of its role (credentials())."""
+    global GENERATION
     key = name.strip().lower()
+    GENERATION += 1
     _ADAPTERS[key] = factory
     if required_env is not None:
         _REQUIRED_ENV[key] = list(required_env)
@@ -341,11 +370,21 @@ def register_adapter(name: str, factory, required_env: Optional[list] = None,
         _PR_URLS[key] = tuple(pr_url)
     if light_module is not None:
         _LIGHT[key] = light_module
+    if credentials is not None:
+        _CREDENTIALS[key] = tuple(credentials)
 
+
+# Bumped by every registration: a reader that caches the declared names
+# (core/redaction.adapter_credentials) knows they changed.
+GENERATION = 0
 
 # The variables each built-in adapter reads; a registered one names its own.
 _REQUIRED_ENV: dict[str, list] = {"github": ["GITHUB_TOKEN", "GITHUB_REPO"]}
 _PR_URLS: dict[str, tuple] = {"github": ("GITHUB_REPO", "https://github.com/{repo}/pull/{number}")}
+# (token variable, repository variable) each adapter reads: the job runner
+# (core/job_runner.py) sets them per step from the role's token - the agents'
+# identity or the CI run's own - so no pipeline names a host's variables.
+_CREDENTIALS: dict[str, tuple] = {"github": ("GITHUB_TOKEN", "GITHUB_REPO")}
 
 
 # Each host's dependency-free module (integrations/github_rest.py): the
@@ -358,6 +397,7 @@ def light(host_type: Optional[str] = None):
     """The configured host's dependency-free module, or None when it has none.
     A caller checks for the function it needs (getattr) and says when the
     host does not offer it."""
+    _project_adapter()
     import importlib
     name = _LIGHT.get((host_type or _configured_type()).strip().lower())
     return importlib.import_module(name) if name else None
@@ -366,7 +406,15 @@ def light(host_type: Optional[str] = None):
 def required_env(host_type: Optional[str] = None) -> list:
     """The variables the configured repo-host adapter needs (empty when it
     declared none)."""
+    _project_adapter()
     return list(_REQUIRED_ENV.get((host_type or _configured_type()).strip().lower(), []))
+
+
+def credentials(host_type: Optional[str] = None) -> tuple:
+    """(token variable, repository variable) of the configured adapter;
+    ("", "") when it declared none."""
+    _project_adapter()
+    return _CREDENTIALS.get((host_type or _configured_type()).strip().lower(), ("", ""))
 
 
 def pr_url(number, host_type: Optional[str] = None) -> Optional[str]:
@@ -374,6 +422,7 @@ def pr_url(number, host_type: Optional[str] = None) -> Optional[str]:
     built. Built without a connection, like tracker.issue_url. The repository
     comes from the adapter's variable, else - in a CI run of that host - from
     the run itself. Never raises."""
+    _project_adapter()
     try:
         from core import ci_env
         kind = (host_type or _configured_type()).strip().lower()
@@ -389,6 +438,7 @@ def pr_url(number, host_type: Optional[str] = None) -> Optional[str]:
 
 def registered_types() -> list[str]:
     """Names of the repo-host adapters that can be constructed by name (E2)."""
+    _project_adapter()
     return sorted(_ADAPTERS)
 
 

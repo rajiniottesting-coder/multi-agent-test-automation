@@ -42,6 +42,12 @@ def _object(name: str) -> dict:
     return data if isinstance(data, dict) else {}
 
 
+# The variable the names handed on are listed in (no value): a step that passes
+# them on by name, and the Setup check, which must not hold a credential to
+# see that it is set (core/job_runner.py gives it to its own role's steps only).
+NAMES_VAR = "TRACKER_ENV_NAMES"
+
+
 def settings(names: list, secrets: dict, variables: dict) -> tuple[dict, dict]:
     """(secret values, plain values) for `names`, set ones only - a name
     that is both a secret and a variable is taken from the secrets."""
@@ -54,22 +60,31 @@ def settings(names: list, secrets: dict, variables: dict) -> tuple[dict, dict]:
     return secret, plain
 
 
-def main(argv=None) -> int:
-    from integrations import tracker
-    required, optional = tracker.required_env(), tracker.optional_env()
+def hand_on(adapter, label: str, secrets_var: str, vars_var: str, names_var: str) -> int:
+    """Hand the variables `adapter` (a module with configured_type,
+    required_env, optional_env) declares to the job's later steps - from the
+    JSON objects in `secrets_var` / `vars_var` - and their names in
+    `names_var`. Also the model provider's (scripts/model_settings.py)."""
+    required, optional = adapter.required_env(), adapter.optional_env()
     secret, plain = settings(required + [n for n in optional if n not in required],
-                             _object("TRACKER_SECRETS_JSON"), _object("TRACKER_VARS_JSON"))
+                             _object(secrets_var), _object(vars_var))
     handed = sorted([*secret, *plain])
-    # TRACKER_ENV_NAMES: the names handed on, no value - for a step that
-    # passes them on by name (a container's `-e NAME`).
-    ok = (ci_env.export_env({**plain, "TRACKER_ENV_NAMES": ",".join(handed)})
+    # <names_var>: the names handed on, no value - for a step that passes
+    # them on by name (a container's `-e NAME`).
+    ok = (ci_env.export_env({**plain, names_var: ",".join(handed)})
           and ci_env.export_env(secret, secret=True))
-    kind = tracker.configured_type()
-    print(f"tracker {kind}: handed on {', '.join(handed) or 'nothing'}")
+    kind = adapter.configured_type()
+    print(f"{label} {kind}: handed on {', '.join(handed) or 'nothing'}")
     missing = [n for n in required if n not in secret and n not in plain]
     if missing:
-        print(f"tracker {kind}: not set - {', '.join(missing)} (the agents stop on these)")
+        print(f"{label} {kind}: not set - {', '.join(missing)} (the agents stop on these)")
     return 0 if ok else 1
+
+
+def main(argv=None) -> int:
+    from integrations import tracker
+    return hand_on(tracker, "tracker", "TRACKER_SECRETS_JSON", "TRACKER_VARS_JSON",
+                   NAMES_VAR)
 
 
 if __name__ == "__main__":

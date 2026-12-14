@@ -311,7 +311,7 @@ def _r(i, status="in_progress", branch="b", event="pull_request"):
     ([_r(10, branch="mine")], []),                             # our own PR: its own group
     ([_r(10, branch="other", event="push")], []),              # not a PR run
     ([_r(10, branch="main", event="schedule")], [10]),         # the nightly run on main (F-21)
-    ([_r(10, branch="main", event="workflow_dispatch")], [10]),  # a full run started by hand
+    ([_r(10, branch="main", event="manual")], [10]),           # a full run started by hand
     ([_r(10, branch="x"), _r(12, branch="y"), _r(5, status="completed", branch="z")], [10, 12]),
 ])
 def test_runs_ahead(runs, ahead):
@@ -332,14 +332,19 @@ def test_the_wait_lists_runs_of_every_event(monkeypatch):
     def fake(path, params=None):
         seen.update(path=path, params=params)
         return {"workflow_runs": [{"id": 3, "status": "queued", "event": "schedule",
-                                   "head_branch": "main", "extra": 1}]}
+                                   "head_branch": "main", "extra": 1},
+                                  {"id": 2, "status": "queued", "event": "workflow_dispatch",
+                                   "head_branch": "main"}]}
     monkeypatch.setattr(github_rest, "_json", fake)
     monkeypatch.setattr(github_rest, "repository", lambda repo=None: "o/r")
     assert github_rest.pipeline_runs("agent4_runner.yml") == [
-        {"id": 3, "status": "queued", "event": "schedule", "head_branch": "main"}]
+        {"id": 3, "status": "queued", "event": "schedule", "head_branch": "main"},
+        # GitHub's word for a run started by hand, as the framework's: no
+        # caller compares a CI system's own word (core.ci_env.neutral_event).
+        {"id": 2, "status": "queued", "event": "manual", "head_branch": "main"}]
     assert seen == {"path": "/repos/o/r/actions/workflows/agent4_runner.yml/runs",
                     "params": {"per_page": 100}}, "the scheduled run must be visible to pull requests"
-    assert "agent4_steps wait" in _wait_step()["run"]
+    assert _wait_step().run is not None
 
 
 def _agent4():
@@ -348,23 +353,27 @@ def _agent4():
 
 
 def _wait_step():
-    steps = _agent4()["jobs"]["test"]["steps"]
-    names = [s["name"] for s in steps]
-    i = names.index("Wait for earlier pull requests' browser runs")
-    assert names[i + 1] == "Run app tests (generated E2E)"        # right before the browser
+    from scripts.qa_job import JOBS
+    steps = JOBS["agent4-test"].steps
+    ids = [s.id for s in steps]
+    i = ids.index("wait")
+    assert ids[i + 1] == "e2e"        # right before the browser
     return steps[i]
 
 
 def test_the_wait_step_is_guarded_like_the_browser_run():
+    from core import job_runner as jr
     step = _wait_step()
-    assert step["if"].startswith("always() && (github.event_name == 'pull_request' "
-                                 "|| github.event_name == 'schedule' "
-                                 "|| github.event_name == 'workflow_dispatch')"), \
-        "pull requests, the nightly run and a manual full run take turns"
-    assert "steps.pr_changes.outputs.e2e != 'false'" in step["if"]
-    assert step.get("continue-on-error") is True
-    assert int(step["env"]["MAX_WAIT_SECONDS"]) > 0
-    assert _agent4()["jobs"]["test"]["timeout-minutes"] >= 15 + int(step["env"]["MAX_WAIT_SECONDS"]) // 60
+    takes = [e for e in ("pull_request", "schedule", "manual", "push")
+             if step.when(jr.Ctx(e, {}, failed=True))]
+    assert takes == ["pull_request", "schedule", "manual"], \
+        "pull requests, the nightly run and a manual full run take turns (also after a failure)"
+    assert not step.when(jr.Ctx("pull_request", {}, steps={
+        "pr_changes": {"outcome": "success", "outputs": {"e2e": "false"}}}))
+    assert step.allow_failure and step.creds == ("run",)
+    wait = int(step.env(jr.Ctx("schedule", {}))["MAX_WAIT_SECONDS"])
+    assert wait > 0
+    assert _agent4()["jobs"]["test"]["timeout-minutes"] >= 15 + wait // 60
 
 
 def _run_wait(runs, max_wait=0):

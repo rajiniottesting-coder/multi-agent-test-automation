@@ -103,6 +103,32 @@ UNSAFE = {
     "goto": "def f(start_page):\n    start_page.page.goto('https://example.org')\n",
     "new_context": "def f(browser):\n    browser.new_context()\n",
     "expose_function": "def f(page):\n    page.expose_function('x', print)\n",
+    # a builtin taken as a value, or hidden behind a name of its own
+    "getattr as a value": "import logging\ng = getattr\nm = g(logging, 'o' + 's')\n",
+    "eval as a value": "run = eval\nrun('1')\n",
+    "getattr passed on": "x = list(map(getattr, [1], ['real']))\n",
+    "a parameter named getattr": "def h(getattr):\n    g = getattr\n    return g(1, 'o')\n",
+    "a function named open": "def open(p):\n    return p\n",
+    # format strings read attributes at run time
+    "a format chain to dunders":
+        "def f(self):\n    return '{0.__init__.__globals__[logging].os.environ}'.format(self)\n",
+    "a format chain in a variable": "T = '{0.__class__}'\n",
+    ".format on a computed template": "def f(x):\n    return ('{0.__in' + 'it__}').format(x)\n",
+    "str.format": "def f(x):\n    return str.format('{0}', x)\n",
+    "format_map on a variable": "def f(t, d):\n    return t.format_map(d)\n",
+    "Formatter.vformat": "import string\nstring.Formatter().vformat('{0}', [1], {})\n",
+    "a field nested in a format spec": "def f(s):\n    return '{0:{1.__class__}}'.format(1, s)\n",
+    ".format taken as a value": "def f(x):\n    g = ('{0.__in' + 'it__}').format\n    return g(x)\n",
+    "getattr for format": "def f(t, x):\n    return getattr(t, 'format')(x)\n",
+    "logging.Formatter": "import logging\nf = logging.Formatter('{name}', style='{')\n",
+    "from string import Formatter": "from string import Formatter\n",
+    "logging.basicConfig with a { style":
+        "import logging\nt = '{a' + 'rgs}'\nlogging.basicConfig(format=t, style='{')\n",
+    "logging.StrFormatStyle": "import logging\ns = logging.StrFormatStyle('{0}')\n",
+    "a handler's formatter": "import logging\ndef f(h, x):\n    h.setFormatter(x)\n",
+    "a computed style": "def f(make, s):\n    return make(style=s)\n",
+    "logging.config": "import logging.config\n",
+    "from logging import basicConfig": "from logging import basicConfig\n",
 }
 
 
@@ -132,6 +158,13 @@ SAFE = {
     "str.replace": "x = 'a'.replace('a', 'b')\n",
     "expect": "from playwright.sync_api import expect\ndef f(p):\n    expect(p.page).to_have_title('x')\n",
     "a relative import": "from .helpers import thing\n",
+    "a literal template's .format": "x = 'Item {0} of {total}: {item.name}'.format(1, total=2, item=None)\n",
+    "a literal template's index": "x = '{0[key]}'.format({'key': 1})\n",
+    "a literal template's spec": "x = '{0:>{1}}'.format('a', 5)\n",
+    "logging through the given logger": "import logging\nlog = logging.getLogger(__name__)\nlog.info('opened %s', 'x')\n",
+    "a literal CSS style": "def f(page):\n    page.screenshot(style='.ad { display: none }')\n",
+    "a class attribute named input": "class P:\n    input = '#name'\n    def open(self):\n        return self.input\n",
+    "a keyword argument named input": "def f(form_page):\n    form_page.fill_field(input='x')\n",
 }
 
 
@@ -327,60 +360,72 @@ def test_the_committed_test_code_passes():
 
 
 def _job_with_the_check() -> tuple:
+    """The workflow job that runs Agent 4's job (its safety check, in the
+    job's prepare phase)."""
     wf = yaml.safe_load((ROOT / ".github" / "workflows" / "agent4_runner.yml")
                         .read_text(encoding="utf-8"))
     for name, job in wf["jobs"].items():
-        if any(s.get("id") == "safety" for s in job.get("steps", [])):
+        if any("qa job agent4-test --phase prepare" in str(s.get("run", ""))
+               for s in job.get("steps", [])):
             return name, job["steps"]
     raise AssertionError("no Agent 4 job runs the code safety check")
 
 
-def test_agent4_checks_before_any_step_that_has_the_login():
-    _job, steps = _job_with_the_check()
-    ids = [s.get("id") for s in steps]
+def test_agent4_checks_before_any_step_that_has_the_login(monkeypatch):
+    from core import job_runner as jr
+    from scripts.qa_job import JOBS
+    job = JOBS["agent4-test"]
+    ids = [s.id for s in job.steps]
     at = ids.index("safety")
-    check = steps[at]
-    assert check["run"] == 'python -m scripts.agent4_steps safety --pr "$PR_NUMBER"'
+    check = job.steps[at]
+    assert jr.argv_of(check, jr.Ctx("pull_request", {"pr_number": "1"}, files={}))[2:] == \
+        ["scripts.agent4_steps", "safety", "--pr", "1"]
     # what the command checks: the files the pull request lists (as the
     # project sees them), or every test-code file when it cannot list them
     from scripts import agent4_steps
     import scripts.check_code_safety as ccs
     import sys as _sys
     seen = []
-    orig = ccs.main
-    ccs.main = lambda argv: seen.append((argv, _sys.stdin.read() if "--stdin" in argv else "")) or 0
-    try:
-        agent4_steps.pr_files, real = (lambda pr, without_removed=False: ["pages/a.py", "tests/b.py"]), agent4_steps.pr_files
-        assert agent4_steps.safety(1) == 0
-        agent4_steps.pr_files = lambda pr, without_removed=False: None
-        assert agent4_steps.safety(1) == 0
-    finally:
-        ccs.main, agent4_steps.pr_files = orig, real
+    monkeypatch.setattr(ccs, "main", lambda argv: seen.append(
+        (argv, _sys.stdin.read() if "--stdin" in argv else "")) or 0)
+    monkeypatch.setattr(agent4_steps, "pr_files",
+                        lambda pr, without_removed=False: ["pages/a.py", "tests/b.py"])
+    assert agent4_steps.safety(1) == 0
+    monkeypatch.setattr(agent4_steps, "pr_files", lambda pr, without_removed=False: None)
+    assert agent4_steps.safety(1) == 0
     assert seen == [(["--stdin"], "pages/a.py\ntests/b.py"), (["--all"], "")]
-    assert "pull_request" in check["if"]
-    assert "APP_PASSWORD" not in str(check.get("env", {}))
-    # The login reaches the job through the app-secrets action (every
-    # APP_USER_* / APP_PASSWORD* secret, scripts/app_secrets.py), and from
-    # that step on every later step has it - so the hand-over itself must come
-    # after the check and only when it passed.
-    with_login = [i for i, s in enumerate(steps)
-                  if "secrets.APP_" in str(s.get("env", {}))
-                  or str(s.get("uses", "")).endswith("/actions/app-secrets")]
+    assert [e for e in ("pull_request", "push", "schedule") if check.when(jr.Ctx(e, {}))] == \
+        ["pull_request"]
+    assert "app" not in check.creds
+    # The login: the workflow hands it to the job only when the check passed
+    # (output `logins`), after the phase that runs the check; inside the job
+    # only the browser runs get it (role app), all after the check.
+    with_login = [i for i, s in enumerate(job.steps) if "app" in s.creds]
     assert with_login and all(i > at for i in with_login)
     for i in with_login:
-        assert ("(github.event_name != 'pull_request' || steps.safety.outcome == 'success')"
-                in steps[i]["if"]), steps[i].get("name")
+        assert not job.steps[i].when(jr.Ctx("pull_request", {}, steps={
+            "safety": {"outcome": "failure"}, "browser": {"outcome": "success"}})), ids[i]
+    steps = _job_with_the_check()[1]
+    names = [s.get("name") or "" for s in steps]
+    login = next(i for i, s in enumerate(steps)
+                 if str(s.get("uses", "")).endswith("/actions/app-secrets"))
+    assert steps[login]["if"] == "always() && steps.selftest.outputs.logins == 'true'"
+    assert next(i for i, n in enumerate(names) if "--phase prepare" in n) < login
 
 
 def test_a_refusal_is_explained_in_the_run_summary():
     """Found live (E258, run 44033374696): the check refused the code, the
     unit gate and the browser run were skipped, and the summary said only
     'Framework Unit Tests: no report' - a red job that did not say why."""
-    _job, steps = _job_with_the_check()
-    summary = next(s for s in steps if s.get("name", "").startswith("Write test summary"))
-    assert summary["env"]["E2E_SAFETY"] == "${{ steps.safety.outcome }}"
-    assert summary["if"] == "always()"
-    assert summary["run"].strip() == "python3 -m scripts.run_summary"
+    from core import job_runner as jr
+    from scripts.qa_job import JOBS
+    job = JOBS["agent4-test"]
+    refused = {"safety": {"outcome": "failure"}}
+    ran = [i for i, _ in jr.plan(job, "pull_request", {"pr_number": "1"}, assume=refused)]
+    assert "summary" in ran and "unit" not in ran and "e2e" not in ran
+    summary = next(s for s in job.steps if s.id == "summary")
+    assert summary.env(jr.Ctx("pull_request", {}, steps=refused))["E2E_SAFETY"] == "failure"
+    assert summary.run[2:] == ["scripts.run_summary"]
     source = (ROOT / "scripts" / "run_summary.py").read_text(encoding="utf-8")
     assert 'os.environ.get("E2E_SAFETY")' in source
     assert "Unsafe test code refused (S1)" in source

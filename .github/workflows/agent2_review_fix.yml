@@ -54,6 +54,8 @@ on:
 
 permissions:
   contents: read
+  # the framework's image (QA_IMAGE) from ghcr.io, public or private
+  packages: read
 
 jobs:
   fix:
@@ -80,6 +82,15 @@ jobs:
       group: agent2-review-fix-${{ github.event.pull_request.number || github.event.issue.number || github.event.inputs.pr_number }}
       cancel-in-progress: false
     runs-on: ubuntu-latest
+    # The framework's container image, when the project runs from it (the
+    # variable QA_IMAGE, e.g. <registry>/qa-agents-framework:<version>): every
+    # step runs inside it and .github/actions/qa-framework finds the framework
+    # there. Unset (empty), the job runs on the runner as before. bash -e is
+    # the runner's own default shell; a container's would be sh.
+    container: ${{ vars.QA_IMAGE }}
+    defaults:
+      run:
+        shell: bash -e {0}
     timeout-minutes: 15
     steps:
       - name: Checkout repository
@@ -100,13 +111,15 @@ jobs:
           private-key: ${{ secrets.GH_APP_PRIVATE_KEY }}
           fallback-token: ${{ secrets.GH_PAT }}
 
-      - name: Set up Python 3.13
+      - if: env.QA_IN_IMAGE != 'true'
+        name: Set up Python 3.13
         uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5
         with:
           python-version: "3.13"
           cache: "pip"
 
-      - name: Install Python dependencies
+      - if: env.QA_IN_IMAGE != 'true'
+        name: Install Python dependencies
         run: |
           python -m pip install --upgrade pip
           pip install --require-hashes -r "$QA_FRAMEWORK_ROOT/requirements.lock"
@@ -119,33 +132,26 @@ jobs:
           secrets: ${{ toJSON(secrets) }}
           vars: ${{ toJSON(vars) }}
 
-      - name: Run Agent 2 (review fix)
+      - name: The model provider's settings (the ones its adapter declares)
+        # Every later step of the job has them; the job runner (core/job_runner.py)
+        # gives the provider's key to the agents' own steps only.
+        if: ${{ !cancelled() }}
+        uses: ./.github/actions/model-settings
+        with:
+          secrets: ${{ toJSON(secrets) }}
+          vars: ${{ toJSON(vars) }}
+
+      - name: Agent 2 (qa job agent2-fix)
+        # The review or /fix comment, its pull request and text are read from
+        # the event by the framework (core.ci_env.review_request) - data,
+        # never spliced into a command (scripts/qa_job.py).
         env:
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-          OPENAI_API_BASE: ${{ vars.OPENAI_API_BASE }}
-          LLM_MODEL: ${{ vars.LLM_MODEL || 'claude-opus-4-6' }}
-          # A provider outage (5xx, timeout) falls back once to this model;
-          # the run says so where it posts (core/llm_client.py).
-          LLM_MODEL_FALLBACK: ${{ vars.LLM_MODEL_FALLBACK || vars.LLM_MODEL_LIGHT }}
+          QA_JOB_STATUS: ${{ job.status }}
+          LLM_MODEL: ${{ vars.LLM_MODEL }}
+          LLM_MODEL_LIGHT: ${{ vars.LLM_MODEL_LIGHT }}
+          LLM_MODEL_FALLBACK: ${{ vars.LLM_MODEL_FALLBACK }}
           LLM_PRICE_INPUT_PER_1M: ${{ vars.LLM_PRICE_INPUT_PER_1M }}
           LLM_PRICE_OUTPUT_PER_1M: ${{ vars.LLM_PRICE_OUTPUT_PER_1M }}
-          GITHUB_TOKEN: ${{ steps.identity.outputs.token }}
+          QA_AGENT_TOKEN: ${{ steps.identity.outputs.token }}
           GITHUB_REPO: ${{ vars.GH_REPO || github.repository }}
-          EVENT_NAME: ${{ github.event_name }}
-          PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number || github.event.inputs.pr_number }}
-          REVIEW_ID: ${{ github.event.review.id || github.event.inputs.review_id }}
-          COMMENT_ID: ${{ github.event.comment.id || github.event.inputs.comment_id }}
-          REVIEW_FIX_TEXT: ${{ github.event.review.body || github.event.comment.body || github.event.inputs.text }}
-          DRY_RUN: ${{ github.event.inputs.dry_run }}
-        run: |
-          set --
-          if [ "$DRY_RUN" = "true" ]; then set -- "$@" --dry-run; fi
-          if [ -z "$REVIEW_ID" ] && [ -z "$COMMENT_ID" ]; then
-            echo "::error::Give a review id or a /fix comment id."
-            exit 1
-          fi
-          if [ -n "$REVIEW_ID" ]; then
-            python -m agents.agent2_review_fix --pr "$PR_NUMBER" --review-id "$REVIEW_ID" "$@"
-          else
-            python -m agents.agent2_review_fix --pr "$PR_NUMBER" --comment-id "$COMMENT_ID" "$@"
-          fi
+        run: python -m scripts.qa job agent2-fix

@@ -10,7 +10,8 @@ controls, `docs/LEGAL.md` the licence questions.
 ## The model gateway
 
 Every model call goes through one client (`core/llm_client.py`) to the
-OpenAI-compatible endpoint in `OPENAI_API_BASE` - the model named in
+configured model provider (config.yaml `model_provider`; the built-in
+`openai_compatible` one sends it to the endpoint in `OPENAI_API_BASE`) - the model named in
 `LLM_MODEL`, `LLM_MODEL_LIGHT` or, during a provider outage,
 `LLM_MODEL_FALLBACK`. The framework sends **text only**: no screenshot, video,
 trace or file is ever sent to a model.
@@ -30,7 +31,8 @@ trace or file is ever sent to a model.
 | Pipeline health - model check | A fixed one-line prompt |
 
 **Removed before every call.** The value of every credential the workflows
-pass (`OPENAI_API_KEY`, `GITHUB_TOKEN`, `GH_PAT`, `GH_APP_PRIVATE_KEY`,
+pass (the model provider's declared credentials - `OPENAI_API_KEY` for the
+default one - `GITHUB_TOKEN`, `GH_PAT`, `GH_APP_PRIVATE_KEY`,
 `JIRA_API_TOKEN`, `JIRA_EMAIL`, every `APP_USER_<ROLE>` and `APP_PASSWORD`), any
 private-key block and any token-shaped string (`core.redaction.secrets_removed`,
 applied in the model client to every message). Test data the prompt carries
@@ -62,6 +64,12 @@ send nothing for caching.
   cannot be cleaned is not kept). A screenshot or video still shows a login's
   user name if the page showed it; a password field is masked. In a public
   repository anyone signed in to GitHub can download the artifacts.
+- **CI logs:** every log record the agents and scripts write is redacted
+  before it is written - its message, its arguments and its traceback
+  (`core.redaction.redact_log_records`, installed when `core` is imported).
+  GitHub masks only the secret values it was given; an error quoting another
+  key, a token or an e-mail address is masked here. Text a step prints
+  without the logger (a tool's own output) is not covered.
 
 ## A support bundle
 

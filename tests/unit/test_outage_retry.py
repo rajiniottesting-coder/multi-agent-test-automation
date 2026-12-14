@@ -112,10 +112,13 @@ def test_only_a_temporary_http_error_is_rerun(message, rerun):
 
 
 def test_the_report_is_collapsed_after_every_run_and_the_plugin_is_pinned():
+    from core import job_runner as jr
     from scripts.agent4_steps import RERUN_ARGS
+    from scripts.qa_job import JOBS
     assert RERUN_ARGS[:2] == ["--reruns", "2"]
-    step = WORKFLOW.split("python -m scripts.collapse_junit_reruns reports/junit.xml")[0]
-    assert "if: always()" in step.rsplit("- name:", 1)[1]
+    collapse = next(s for s in JOBS["agent4-test"].steps if s.id == "collapse")
+    assert collapse.when(jr.Ctx("push", {}, failed=True)), "also after a failed run"
+    assert collapse.run[2:] == ["scripts.collapse_junit_reruns", "reports/junit.xml"]
     assert re.search(r"^pytest-rerunfailures==", (ROOT / "requirements.txt").read_text(), re.M)
 
 
