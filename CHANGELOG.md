@@ -53,6 +53,12 @@ project must do, or "Nothing to change".
   which match apart from case. The letter-case reading now needs a comparison
   that did not ignore case.
 
+- A story whose test cases need a page the inventory lacks was refused as
+  "change the test case" and nothing was explored, when the plan left them
+  out in its own skip form ("needs <the element> on <page>") without the
+  closing "not in the app inventory". That form is read as the inventory
+  lacking it, so the exploration is requested.
+
 - A test case Agent 1 drafted for a throw-away story carried no throw-away
   label; it now carries its story's, like the story's defects.
 
