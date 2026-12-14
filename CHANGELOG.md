@@ -53,6 +53,12 @@ project must do, or "Nothing to change".
   which match apart from case. The letter-case reading now needs a comparison
   that did not ignore case.
 
+- `ai-update` on a story with no markered scenario on main (its scenarios
+  still in its open pull request) only logged "never been processed with
+  markers" and kept the label, so every scan repeated it. It now tells the
+  story once - merge the open pull request #N first, or add `ai-regenerate`
+  - and takes the label off.
+
 - The tracker watcher told the owners of test cases a change story was
   revising to add `ai-update` (Pipeline health 49373253869: three comments
   while the change story's pull request was updating those scenarios). A
