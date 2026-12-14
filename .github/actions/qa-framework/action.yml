@@ -90,9 +90,13 @@ runs:
         fi
         if [ ! -f "$CHECKOUT/.framework-version" ]; then
           echo "The framework's own repository: its code is the checkout."
+          # PYTHONPATH too, as for a release or the image: a job that checks
+          # the framework out into a folder (Agent 0's pull-request job: base/)
+          # runs `python -m scripts.qa` from the workspace's root.
           {
             echo "QA_FRAMEWORK_ROOT=$CHECKOUT"
             echo "QA_FRAMEWORK_SELF=true"
+            echo "PYTHONPATH=$CHECKOUT${PYTHONPATH:+:$PYTHONPATH}"
           } >> "$GITHUB_ENV"
           {
             echo "root=$CHECKOUT"

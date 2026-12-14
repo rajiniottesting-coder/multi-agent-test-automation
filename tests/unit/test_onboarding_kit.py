@@ -1117,7 +1117,13 @@ def test_the_framework_action_finds_this_repository_or_a_clients_release(tmp_pat
 
     code, out, env, ws = run(None)
     assert code == 0 and out["version"] == "" and out["root"] == str(ws / "p")
-    assert env == {"QA_FRAMEWORK_ROOT": str(ws / "p"), "QA_FRAMEWORK_SELF": "true"}
+    # PYTHONPATH as for a release or the image: a job that checks the
+    # framework out into a folder runs `python -m scripts.qa` from the
+    # workspace's root (Agent 0's pull-request job, base/ - run 49293751024
+    # failed 'No module named scripts' without it).
+    assert env["PYTHONPATH"].split(":")[0] == str(ws / "p")
+    assert {k: v for k, v in env.items() if k != "PYTHONPATH"} == {
+        "QA_FRAMEWORK_ROOT": str(ws / "p"), "QA_FRAMEWORK_SELF": "true"}
     code, out, env, ws = run({"framework_version": "1.2.3"})
     assert code == 0 and out["ref"] == "v1.2.3" and out["root"] == str(ws / ".qa-framework")
     assert env == {}                        # set once the release is checked out
@@ -1355,3 +1361,4 @@ def test_a_step_definition_asking_for_a_missing_page_object_fails(synthetic_app)
     assert "widget_page" in checks[0].detail
     assert "fixtures" in {c.name for c in onboarding.run_checks(
         synthetic_app, inventory_file="qa/inventory.json")}
+
