@@ -47,7 +47,11 @@ name or as a file (`qa-agents-framework-<version>-image.tar.gz`).
 4. On GitHub, set the repository variable `QA_IMAGE` to the image's name in
    your registry (`<your-registry>/qa-agents-framework:<version>`). Every job
    of the pipeline then runs in the image; `QA_FRAMEWORK_REPO` is not needed.
-   The registry must let the runner pull without a login (public, or a
+   GitHub's own registry (ghcr.io) works public or private: every job holds
+   `packages: read`, and the runner signs in with the job's token. A private
+   package must let this repository read it (the package's settings, *Manage
+   Actions access*; a package the repository pushed itself already can).
+   Another registry must let the runner pull without a login (public, or a
    runner that is already logged in). On another CI system, use the image as
    the job's image (the framework's `templates/ci/`).
 5. Upgrade: load the new version, run `sync` again with it (the image's

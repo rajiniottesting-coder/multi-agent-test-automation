@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+import tempfile
 from pathlib import Path
 from typing import Optional
 
@@ -532,6 +533,10 @@ def _safe(c: Ctx) -> bool:
     return not _pr(c) or c.outcome("safety") == "success"
 
 
+# Where the devtools step installs the unit tests' dev-only tools.
+_DEVTOOLS = str(Path(tempfile.gettempdir()) / "qa-devtools")
+
+
 def _browser_ok(c: Ctx) -> bool:
     return c.outcome("browser") == "success"
 
@@ -607,6 +612,15 @@ AGENT4_TEST = Job("agent4-test", "Agent 4: run the tests", [
          when=lambda c: SUCCESS(c) and _gate(c),
          say=lambda c: ("The framework's image has them already."
                         if c.var("QA_IN_IMAGE") == "true" else ""), phase="selftest"),
+    # The framework's own repository in its image (QA_IMAGE): the image leaves
+    # out the dev-only tools the unit tests use (the workflow lint), so they
+    # are installed - hashed, nothing else - where the image's user can write.
+    Step("devtools", "The unit tests' dev-only tools (the framework's image)",
+         lambda c: [PYTHON, f"{c.var('QA_FRAMEWORK_ROOT')}/scripts/runtime_lock.py", "--install-dev",
+                    "requirements.txt", "requirements.lock", _DEVTOOLS],
+         when=lambda c: (SUCCESS(c) and c.var("QA_FRAMEWORK_SELF") == "true"
+                         and c.var("QA_IN_IMAGE") == "true"),
+         untrusted=True, phase="selftest"),
     # The framework's own repository: its unit gate. It runs the pull
     # request's code - no credential reaches it, nor the process starting it.
     Step("unit", "Framework self-test (unit tests)",
@@ -615,7 +629,9 @@ AGENT4_TEST = Job("agent4-test", "Agent 4: run the tests", [
          when=lambda c: SUCCESS(c) and c.var("QA_FRAMEWORK_SELF") == "true",
          env=lambda c: {"UNIT_TESTS_NO_SKIPS": "1",
                         "UNIT_TESTS_BROWSER": "true" if _browser_ok(c) else "false",
-                        "QA_PROJECT_ROOT": _workspace(c), "QA_PROJECT_PATH": ""},
+                        "QA_PROJECT_ROOT": _workspace(c), "QA_PROJECT_PATH": "",
+                        **({"PATH": f"{_DEVTOOLS}/bin:{c.var('PATH')}"}
+                           if c.outcome("devtools") == "success" else {})},
          dirs=("reports",), timeout_s=15 * 60, untrusted=True, phase="selftest"),
     # Between: the application's logins (the pipeline file's). "wait" holds
     # the run's token; "run" - the generated tests - holds the logins only.

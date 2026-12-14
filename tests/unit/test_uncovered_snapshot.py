@@ -159,7 +159,8 @@ def test_the_scan_fetches_it_without_ever_failing_on_it():
     job = _jobs()["scan"]
     # actions: write since the job also starts Agent 1 (core/handoff.py);
     # it includes the read the artifact fetch needs. Nothing else is granted.
-    assert job["permissions"] == {"contents": "read", "actions": "write"}
+    # packages: read - the framework's image (QA_IMAGE) from ghcr.io, public or private
+    assert job["permissions"] == {"contents": "read", "actions": "write", "packages": "read"}
     ids = [s.id for s in JOBS["agent0-scan"].steps]
     assert ids.index("fetch") < ids.index("agent0")
     fetch = JOBS["agent0-scan"].steps[ids.index("fetch")]

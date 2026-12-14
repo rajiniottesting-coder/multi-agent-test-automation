@@ -18,7 +18,8 @@
 #                       files as "$QA_FRAMEWORK_ROOT/scripts/..."
 #   QA_FRAMEWORK_SELF   true in the framework's own repository (its unit
 #                       tests and other framework-only steps run there only)
-#   QA_IN_IMAGE         true in the framework's image: the job's setup-python,
+#   QA_IN_IMAGE         true in the framework's image (a client project's or
+#                       this repository's own job): the job's setup-python,
 #                       pip and browser-install steps are skipped (the image
 #                       has them)
 # and for a client also QA_PROJECT_ROOT (the project's checkout) and PYTHONPATH (the
@@ -90,9 +91,21 @@ runs:
         fi
         if [ ! -f "$CHECKOUT/.framework-version" ]; then
           echo "The framework's own repository: its code is the checkout."
+          # PYTHONPATH too, as for a release or the image: a job that checks
+          # the framework out into a folder (Agent 0's pull-request job: base/)
+          # runs `python -m scripts.qa` from the workspace's root.
           {
             echo "QA_FRAMEWORK_ROOT=$CHECKOUT"
             echo "QA_FRAMEWORK_SELF=true"
+            echo "PYTHONPATH=$CHECKOUT${PYTHONPATH:+:$PYTHONPATH}"
+            # In the framework's image too (QA_IMAGE): the checkout's code runs
+            # on the image's Python and packages, which are not set up again,
+            # and the checkout is the project - not the image's default
+            # QA_PROJECT_ROOT (/project, a client's mounted folder).
+            if [ -n "$IMAGE" ] && [ -f "$IMAGE/core/version.py" ]; then
+              echo "QA_IN_IMAGE=true"
+              echo "QA_PROJECT_ROOT=$CHECKOUT"
+            fi
           } >> "$GITHUB_ENV"
           {
             echo "root=$CHECKOUT"

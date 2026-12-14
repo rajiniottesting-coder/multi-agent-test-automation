@@ -53,6 +53,8 @@ permissions:
   contents: read         # to read repo files
   pull-requests: write   # to read PR details and post comments
   actions: read          # to read Agent 4's run on the same commit (runner evidence)
+  # the framework's image (QA_IMAGE) from ghcr.io, public or private
+  packages: read
 
 jobs:
   review:
