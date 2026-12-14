@@ -47,6 +47,8 @@ permissions:
   contents: read
   pull-requests: write
   actions: read
+  # the framework's image (QA_IMAGE) from ghcr.io, public or private
+  packages: read
 
 # Never let two sweeps overlap.
 concurrency:

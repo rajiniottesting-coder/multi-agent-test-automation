@@ -92,6 +92,8 @@ permissions:
   contents: write       # Agent 2 creates branches and commits
   pull-requests: write  # Agent 2 opens PRs
   actions: write        # start the next scan while stories wait (core/handoff.py)
+  # the framework's image (QA_IMAGE) from ghcr.io, public or private
+  packages: read
 
 # Prevent overlapping scans. Without this, two concurrent runs could
 # race to create the same branch / push the same files / open the

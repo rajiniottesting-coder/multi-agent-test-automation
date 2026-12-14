@@ -29,6 +29,8 @@ on:
 permissions:
   contents: read
   issues: write                      # create a missing label (apply only)
+  # the framework's image (QA_IMAGE) from ghcr.io, public or private
+  packages: read
 
 jobs:
   setup:

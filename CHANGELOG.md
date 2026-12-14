@@ -29,6 +29,14 @@ project must do, or "Nothing to change".
 
 ### Fixed
 
+- Image mode (`QA_IMAGE`) could not pull a private image from ghcr.io: the
+  jobs' tokens had no `packages` permission, so the runner's login was
+  refused (403) - only a public package worked. Every job that runs in the
+  image now holds `packages: read`, so the framework's image works from
+  ghcr.io whether its package is public or private (probe: the same private
+  image pulled with it, refused without; a Docker Hub image and an empty
+  `QA_IMAGE` are unchanged).
+
 - Agent 0's pull-request job (a pull request changing pages/ or the
   inventory) failed 'No module named scripts' since 1.0.0-rc.5 (#721):
   it checks the framework out into base/ and runs `python -m scripts.qa`
