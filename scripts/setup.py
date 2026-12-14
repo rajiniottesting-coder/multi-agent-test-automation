@@ -213,7 +213,9 @@ def tracker_settings_check(present: dict | None, environ=os.environ,
     them - .github/actions/tracker-settings hands on whichever the adapter
     declares, from the secrets or the variables - so either tab will do."""
     from integrations import tracker
-    return adapter_settings_check(tracker, present, environ, from_environment)
+    from scripts.tracker_settings import NAMES_VAR
+    return adapter_settings_check(tracker, present, environ, from_environment,
+                                  names_var=NAMES_VAR)
 
 
 def model_settings_check(present: dict | None, environ=os.environ,
@@ -222,14 +224,25 @@ def model_settings_check(present: dict | None, environ=os.environ,
     (integrations.model_provider required_env / optional_env), handed on by
     .github/actions/model-settings the same way as the tracker's."""
     from integrations import model_provider
+    from scripts.model_settings import NAMES_VAR
     return adapter_settings_check(model_provider, present, environ, from_environment,
-                                  what="model provider")
+                                  what="model provider", names_var=NAMES_VAR)
 
 
 def adapter_settings_check(adapter, present: dict | None, environ=os.environ,
-                           from_environment: bool = False, what: str = "") -> list[Check]:
+                           from_environment: bool = False, what: str = "",
+                           names_var: str = "") -> list[Check]:
     """One check per variable an adapter module declares (required_env,
-    optional_env): set on either tab, or - in CI - handed to this step."""
+    optional_env): set on either tab, or - in CI - handed on to the job. In
+    CI a setting is set when its value reached this step or its name is in
+    `names_var` (the settings action's list of what it handed on, no value)
+    or in the job runner's list of credentials it held back from this step
+    (job_runner.WITHHELD - on any CI system): the job runner gives a
+    credential only to the steps of its role, and the check is not one of
+    them, so it never needs the value to see it is set."""
+    from core.job_runner import WITHHELD
+    listed = {n.strip() for var in (names_var, WITHHELD) if var
+              for n in (environ.get(var) or "").split(",") if n.strip()}
     kind = adapter.configured_type()
     label = f"{kind} {what}".strip()
     if not from_environment and present is None:
@@ -237,7 +250,7 @@ def adapter_settings_check(adapter, present: dict | None, environ=os.environ,
                       f"Check by hand that {', '.join(adapter.required_env())} are set.")]
     def is_set(name):
         if from_environment:
-            return bool((environ.get(name) or "").strip())
+            return bool((environ.get(name) or "").strip()) or name in listed
         return name in present.get("secrets", []) or name in present.get("variables", [])
     out = []
     for name in adapter.required_env():

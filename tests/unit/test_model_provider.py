@@ -269,3 +269,68 @@ def test_the_support_bundle_names_no_tool():
     packages = support_bundle.packages()
     assert "playwright" in packages and "langchain-openai" in packages
     assert "actionlint-py" not in packages, "a dev-only tool is not a runtime package"
+
+
+def test_the_onboarding_check_asks_for_the_model_provider(providers):
+    """A project's own provider is checked like its tracker and host: by name,
+    constructed, and against the ModelProvider Protocol (the image check
+    builds one the same way - .github/workflows/container.yml)."""
+    from core import onboarding
+    from integrations import model_provider as mp
+    root = providers("model_provider:\n  type: acme\n")
+    mp.register_provider("acme", _Acme, required_env=[])
+    mp.register_provider("half", lambda: SimpleNamespace(chat_model=None), required_env=[])
+
+    def model_check():
+        return next(c for c in onboarding.run_checks(root, inventory_file="none.json")
+                    if c.name == "model provider adapter")
+    assert onboarding.configured_model_provider(root) == "acme"
+    assert model_check().status == onboarding.OK
+    providers("model_provider:\n  type: half\n")
+    check = model_check()
+    assert check.status == onboarding.FAIL and "is_transient" in check.detail
+    providers("model_provider:\n  type: nowhere\n")
+    assert model_check().status == onboarding.FAIL
+
+
+def test_the_setup_check_sees_the_models_key_it_does_not_hold(providers):
+    """In CI the Setup check's step holds no model key: the job runner gives a
+    credential only to the steps of its role (`llm`), and the check is not
+    one. model-settings lists what it handed on (MODEL_ENV_NAMES, no value),
+    and the check reads that list - it never needs the key to see it is set.
+    Setup run 49263089420 (attempt 2) reported 'OPENAI_API_KEY - not set'
+    though the key was handed on: this is that run's environment."""
+    from core import job_runner, onboarding
+    from scripts import setup as setup_script
+    from scripts.qa_job import JOBS
+    providers("app: x\n")
+    value = "-".join(("handed", "on", "value"))      # not secret-like text in the repository
+    job_env = {"OPENAI_API_KEY": value, "OPENAI_API_BASE": "https://gw/v1",
+               "MODEL_ENV_NAMES": "OPENAI_API_BASE,OPENAI_API_KEY"}
+    check_step = next(s for s in JOBS["setup"].steps if s.id == "check")
+    ctx = job_runner.Ctx("workflow_dispatch", {}, "main", base_env=job_env)
+    env = job_runner.step_env(check_step, ctx, host_vars=("GITHUB_TOKEN", "GITHUB_REPO"))
+    assert "OPENAI_API_KEY" not in env, "the check's step holds no model key"
+    got = {c.name: c.status for c in setup_script.model_settings_check(
+        None, environ=env, from_environment=True)}
+    assert got == {"settings: OPENAI_API_KEY": onboarding.OK,
+                   "settings: OPENAI_API_BASE": onboarding.OK}
+    assert env["QA_WITHHELD_SETTINGS"] == "OPENAI_API_KEY", "names only, never the value"
+    assert value not in str(env)
+    # Another CI system has no model-settings action: the job runner's own
+    # list of what it held back is enough.
+    alone = {k: v for k, v in env.items() if k != "MODEL_ENV_NAMES"}
+    assert {c.name: c.status for c in setup_script.model_settings_check(
+        None, environ=alone, from_environment=True)}["settings: OPENAI_API_KEY"] == onboarding.OK
+    # A step whose role names the key gets it, and no list.
+    agent_step = next(s for s in JOBS["agent1"].steps if s.id == "agent1")
+    full = job_runner.step_env(agent_step, ctx, host_vars=("GITHUB_TOKEN", "GITHUB_REPO"))
+    assert full["OPENAI_API_KEY"] == value and "QA_WITHHELD_SETTINGS" not in full
+    # Not handed on (set nowhere): still a FAIL.
+    env.pop("QA_WITHHELD_SETTINGS")
+    env.pop("MODEL_ENV_NAMES")
+    env.pop("OPENAI_API_BASE")
+    got = {c.name: c.status for c in setup_script.model_settings_check(
+        None, environ=env, from_environment=True)}
+    assert got["settings: OPENAI_API_KEY"] == onboarding.FAIL
+    assert got["settings: OPENAI_API_BASE"] == onboarding.FAIL
