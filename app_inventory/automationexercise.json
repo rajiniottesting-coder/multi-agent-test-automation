@@ -313,10 +313,10 @@
     "test_cases": {
       "url": "/test_cases",
       "components": [
-        "Test Cases"
+        "Test Case Catalogue"
       ],
       "elements": {
-        "test_cases_heading": "h2:has-text('Test Cases')",
+        "test_cases_heading": "h2:has-text('Test Case Catalogue')",
         "test_case_titles": ".panel-group .panel-title a",
         "test_case_steps": ".panel-collapse .list-group-item",
         "test_case_search_input": "#search_test_cases",
