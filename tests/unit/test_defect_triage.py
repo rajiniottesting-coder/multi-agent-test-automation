@@ -106,6 +106,16 @@ def test_a_failure_raises_one_defect_with_its_owner_and_cause(world, tmp_path):
     assert not fake.comments.get(key), "a new defect posts no comment"
 
 
+def test_a_defect_of_a_throw_away_story_is_throw_away_too(world, tmp_path):
+    """SCRUM-568 (14 Dec 2026), raised for the throw-away story SCRUM-566,
+    carried only the triage's label: the clean-up never saw it."""
+    fake, jira, _ = world
+    throwaway = defects.section("cleanup").get("delete_label")
+    fake.issues["SBX-1"]["labels"] = [throwaway]
+    (key,) = _triage(world, tmp_path, _case("test_add_an_item", "failed"))["raised"]
+    assert fake.issues[key]["labels"] == ["ai-defect", throwaway]
+
+
 def test_a_repeat_updates_without_a_comment(world, tmp_path):
     fake, *_ = world
     _triage(world, tmp_path, _case("test_add_an_item", "failed"), n=1)
