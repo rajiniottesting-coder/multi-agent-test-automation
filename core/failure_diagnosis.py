@@ -643,9 +643,14 @@ def _differs_only_in_case(text: str) -> bool:
     return False
 
 
-# The failed comparison already ignored letter case (pytest's explanation
-# shows the casefold / lower / upper it made): case cannot be why it failed.
-_CASE_IGNORED = re.compile(r"\.(?:casefold|lower|upper)\b|built-in method (?:casefold|lower|upper) of str")
+# The failed comparison already ignored letter case: pytest's explanation
+# shows a casefold / lower / upper of each side ("= 'Text'.casefold"). One
+# side alone (`want.lower() in got`) still lets case be the cause.
+_CASE_NORMALISED = re.compile(r"""= (?:'[^'\n]*'|"[^"\n]*")\.(?:casefold|lower|upper)\b""")
+
+
+def _case_ignored(text: str) -> bool:
+    return len(_CASE_NORMALISED.findall(text[:4000])) >= 2
 
 
 def diagnose(error_text: str) -> Diagnosis:
@@ -655,7 +660,7 @@ def diagnose(error_text: str) -> Diagnosis:
     # read as unclassified; the heading was uppercased by CSS.
     # 14 Dec 2026 (#737's raise-defect): a casefolded comparison of two different texts
     # was read as letter case - pytest printed each text and its casefold.
-    if _differs_only_in_case(text) and not _CASE_IGNORED.search(text):
+    if _differs_only_in_case(text) and not _case_ignored(text):
         return _LETTER_CASE
     for pattern, diagnosis in _SIGNATURES:
         if pattern.search(text):

@@ -18,8 +18,15 @@ def test_a_case_only_difference_is_diagnosed():
            "'APIS LIST FOR PRACTICE'\nassert 'apis list for practise (window)' in "
            "'apis list for practice'\n +  where 'apis list for practise (window)' = "
            "<built-in method casefold of str object at 0x7f>()\n +    where <built-in method "
-           "casefold of str object at 0x7f> = 'APIs List for practise (window)'.casefold")
+           "casefold of str object at 0x7f> = 'APIs List for practise (window)'.casefold\n"
+           " +  and   'apis list for practice' = <built-in method casefold of str object at "
+           "0x7e>()\n +    where <built-in method casefold of str object at 0x7e> = "
+           "'APIS LIST FOR PRACTICE'.casefold")
     assert diagnose(msg).label != "letter case"
+    # ...but one side lowered alone still lets case be the cause
+    one_side = ("AssertionError\nassert 'order history' in 'ORDER HISTORY'\n"
+                " +  where 'order history' = 'Order History'.lower")
+    assert diagnose(one_side).label == "letter case"
 
 
 def test_the_generation_rules_say_to_compare_displayed_text_case_insensitively():

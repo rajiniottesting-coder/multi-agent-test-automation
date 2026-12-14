@@ -382,6 +382,16 @@ def test_a_fix_that_changes_only_comments_is_not_pushed_unless_that_was_asked(wi
     llm = FakeLLM([{"comment": 1, "action": "fix", "files": ["pages/checkout_page.py"],
                     "documentation_only": True, "reason": "open() gets a docstring"}])
     assert _run(host, llm)["status"] == "fixed" and list(host.pushed) == ["pages/checkout_page.py"]
+    # both on one file: the documentation request is fixed, the code one declined
+    host = FakeHost(inline=[_inline(cid=11, body="Document what open() waits for."),
+                            _inline(cid=12, body="Use page.locator('#pay') here.")])
+    llm = FakeLLM([{"comment": 1, "action": "fix", "files": ["pages/checkout_page.py"],
+                    "documentation_only": True, "reason": "open() gets a docstring"},
+                   {"comment": 2, "action": "fix", "files": ["pages/checkout_page.py"],
+                    "reason": "the method will use page.locator('#pay')"}])
+    out = _run(host, llm)
+    assert list(host.pushed) == ["pages/checkout_page.py"]
+    assert dict(out["outcomes"]) == {1: "fix", 2: "decline"}
 
 
 def test_too_many_files_in_one_review_are_not_attempted(wired, monkeypatch):

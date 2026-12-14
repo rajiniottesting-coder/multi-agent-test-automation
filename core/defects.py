@@ -379,7 +379,6 @@ def _throwaway_of(tracker, owner) -> list:
     throw-away story is throw-away too, so the clean-up and the reports treat
     it as they treat its story (a defect raised for a throw-away story on
     14 Dec 2026, #737, carried only the triage's label). Best-effort."""
-    from core.ops_settings import section
     throwaway = (section("cleanup").get("delete_label") or "").strip()
     if not (throwaway and owner):
         return []
@@ -415,6 +414,11 @@ def _trace(tracker, key: str, state: dict, before: dict, labels: list, s: dict,
             logger.warning("Defect %s: %s not done: %s", key, what, e)
             result["errors"].append((f"{key} {what}", error_text(e)))
 
+    # An open defect raised before its story was throw-away, or before the
+    # throw-away label was copied, gets it when updated (new ones have it).
+    for label in _throwaway_of(tracker, owner) if before else []:
+        if label not in labels:
+            attempt("throw-away label", tracker.add_label, key, label)
     if unmapped:
         if not (tc or owner) and unmapped not in labels:
             attempt("unmapped label", tracker.add_label, key, unmapped)
