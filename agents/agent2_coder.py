@@ -2665,10 +2665,26 @@ def run_update(story_id: str, dry_run: bool = False, skip_if_blocked: bool = Fal
     if feature_file_path is None:
         logger.error(
             f"ai-update mode requires existing scenarios for {story_id} carrying "
-            "JIRA markers, but none were found. This story has never been "
-            "processed with markers — use normal mode or ai-regenerate to do "
-            "an initial markered generation."
+            "JIRA markers, but none were found on main."
         )
+        # Said once, the label off: the scan would otherwise repeat this every
+        # time (14 Dec 2026: a story whose scenarios were still in its open
+        # pull request was told it had "never been processed with markers",
+        # and the label stayed for the next scan).
+        if not dry_run:
+            open_pr = None
+            try:
+                open_pr = get_repo_host().find_open_pr_for_story(story_id)
+            except Exception as e:                                 # noqa: BLE001
+                logger.warning(f"Open pull request of {story_id} not read: {e}")
+            regenerate = load_agent_config().get("regenerate_label", "ai-regenerate")
+            why = (f"its scenarios are not on main yet - they are in its open pull request "
+                   f"#{open_pr['number']}. `ai-update` updates merged scenarios: merge that pull "
+                   f"request first, or add `{regenerate}` to regenerate it from the test cases "
+                   f"as they are now" if open_pr else
+                   f"no scenario on main carries its test cases' markers. Add `{regenerate}` "
+                   f"for a first markered generation")
+            _hand_back_update(jira, story_id, RuntimeError(f"Nothing to update for {story_id}: {why}."))
         return {
             "story_id": story_id,
             "status": "no_markered_file",
