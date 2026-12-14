@@ -28,7 +28,7 @@
 17. [Later additions — sprint scoping & cost instrumentation](#17-later-additions--sprint-scoping--cost-instrumentation)
 18. [Agent 0 — Impact Analyst (deep)](#18-agent-0--impact-analyst-deep)
 19. [Change stories in Agents 1, 2 and 5](#19-change-stories-in-agents-1-2-and-5)
-20. [The Protocols — Tracker and RepoHost](#20-the-protocols--tracker-and-repohost)
+20. [The Protocols — Tracker, RepoHost and ModelProvider](#20-the-protocols--tracker-repohost-and-modelprovider)
 
 ---
 
@@ -170,7 +170,7 @@ prompts/
   agent5_reporter.md
 pages/base_page.py                             ← BasePage: 86 public helpers injected into the prompt
 features/  tests/step_defs/                      — generated and reference tests
-tests/unit/                                      — ~5,200 offline framework tests
+tests/unit/                                      — ~5,500 offline framework tests
 app_inventory/<app>.json                         — APP-SPECIFIC (pages, selectors, notes, components)
 config/config.yaml                               — app config, agent selection rules, Agent 0, board
 config/paths.py, config/config.schema.yaml        — FRAMEWORK_ROOT vs PROJECT_ROOT (QA_PROJECT_ROOT, QA_PROJECT_PATH); the config's schema
@@ -668,7 +668,7 @@ skipped runs would cancel a person's `/fix` waiting in the group. ADR-017.
 | `tests/unit/test_orphan_cleanup.py` | 20 | Orphan detection across banking + CMS domains |
 | `tests/unit/test_validators.py` | 122 | All validators (filename consistency, feature structure, step completeness, imports, method resolution) |
 
-217 tests in these four files. `tests/unit/test_no_silent_drop.py` covers the coverage rule (F-13) end to end in the sandbox: a partial run, a run that automates nothing, a title clash, a dry run, and `ai-update` filling the gap. The whole unit suite (~5,200 tests, a minute or two on all CPUs, fully offline) covers much more — splice grounding (`test_splice_grounding.py`), the validator gate, Agent 0 and the Protocols among them.
+217 tests in these four files. `tests/unit/test_no_silent_drop.py` covers the coverage rule (F-13) end to end in the sandbox: a partial run, a run that automates nothing, a title clash, a dry run, and `ai-update` filling the gap. The whole unit suite (~5,500 tests, a minute or two on all CPUs, fully offline) covers much more — splice grounding (`test_splice_grounding.py`), the validator gate, Agent 0 and the Protocols among them.
 
 ---
 
@@ -1485,7 +1485,7 @@ with `.`). Unit tests set `_NAV_HOSTS_CACHE = ()` unless marked `gates_on`.
 
 The single biggest design decision in this codebase. **All app-specific knowledge is isolated to configuration and data files. No agent, core, integration or validator code — and no unit test — changes between projects.**
 
-Its twin, a golden rule as well: **no tool-specific code outside an adapter.** The tracker and the repository host sit behind the `Tracker` and `RepoHost` Protocols (§20); no query language, API call or markup of a particular tool is written anywhere else. Another tracker or repository host is a new adapter and a config line.
+Its twin, a golden rule as well: **no tool-specific code outside an adapter.** The tracker, the repository host and the model provider sit behind the `Tracker`, `RepoHost` and `ModelProvider` Protocols (§20; `integrations/model_provider.py`); no query language, API call, markup or model API of a particular tool is written anywhere else. Another tracker, repository host or model provider is a new adapter and a config line.
 
 ### Layer 1 — `AppContext` (singleton config loader)
 
@@ -1959,7 +1959,7 @@ replay step. `agents.agent1_analyst` aliases itself when `__main__`.
 - **Agent 2 — `agents/agent2_impact.py`.** `splice_owner_files()` splices each revised scenario into its owner's feature (marker placed below the tags), removes retired ones (their marker and block, not commented out), and regenerates only the step functions the owner file is missing via `_splice_step_defs_incremental()`, which receives this run's page objects (`batch_files`), checks method resolution and corrects once with the validator's words. After the splice, every step function the revisions and retirements left unused is commented out (`comment_out_step_defs_unused_by()`, the unused-step check's own rule, applied deterministically), and files the cleanup changed are committed. Before generation, `drop_owner_files()` removes the owners' feature and step-definition files from the plan, and `validate_paths_against_policy()` rejects them, both from one definition (`protected_paths()`): those files change only by splicing. A test case whose expected result states an absence gets it named in `_generate_single_scenario()`'s prompt and one corrected retry if the scenario drops it. Model calls on top of the normal run: 1 per revised scenario (`_generate_single_scenario()`, +1 when that retry is needed), plus at most 1 per owner step file (0 when its existing step functions already cover the revision).
 - **Agent 5.** `post_owner_results()` and `record_prediction_outcome()` (§8).
 
-## 20. The Protocols — Tracker and RepoHost
+## 20. The Protocols — Tracker, RepoHost and ModelProvider
 
 `integrations/tracker.py` declares `Tracker` (23 members, including
 `project_key`) and `integrations/repo_host.py` declares `RepoHost` (22). Agents
@@ -1988,6 +1988,19 @@ issue or a pull request, and - for the host - a dependency-free module for the
 steps that run before the dependencies are installed
 (`integrations/github_rest.py`). `test_repo_host_abstraction.py` fails the
 build on a CI variable, a CI log command or a host's API named anywhere else.
+
+The model API sits behind `ModelProvider` (`integrations/model_provider.py`):
+`chat_model(model=, temperature=, max_tokens=, max_retries=, timeout=)`
+returns a LangChain chat model and `is_transient(exc)` says whether an error is
+the provider's outage. `get_provider()` builds the one config.yaml names
+(`model_provider.type`; the built-in `openai_compatible`, or a project's own
+registered by `register_provider()` from `model_provider.adapter_module`), and
+the provider declares the variables it reads and which are credentials - what
+the agents check, `.github/actions/model-settings` hands a job, the job
+runner's `llm` role carries and redaction removes. The project check verifies
+it like the other two (`scripts/onboarding_check.py`), and
+`tests/unit/test_model_provider.py` fails the build on a workflow that names a
+provider's settings or a model.
 
 ## Closing notes
 

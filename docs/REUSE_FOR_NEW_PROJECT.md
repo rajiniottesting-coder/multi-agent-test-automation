@@ -90,7 +90,7 @@ These files contain zero project-specific knowledge. Reuse as-is:
 - `pages/base_page.py` — 86 generic Playwright-native helpers. Universal across projects.
 
 ### Unit tests (the test suite is project-agnostic)
-- everything under `tests/unit/` (~5,200 offline tests) — synthetic fixtures (banking, CMS, a fake tracker and repo host), for example:
+- everything under `tests/unit/` (~5,500 offline tests) — synthetic fixtures (banking, CMS, a fake tracker and repo host), for example:
 - `tests/unit/test_orphan_cleanup.py` — uses banking + CMS fixtures
 - `tests/unit/test_pipeline_tool_agnostic.py` — the pipeline against an in-memory tracker
 - `tests/unit/test_validators.py` — a fixture uses "Admin" as a generic role placeholder, not tied to any app
@@ -830,10 +830,11 @@ python -m scripts.onboarding_check --root /path/to/app-repo \
     --inventory qa/inventory.json
 ```
 
-The tracker and repository-host adapters default to `tracker.type` and
-`repo_host.type` in the application's own `config/config.yaml`, falling back to
-this deployment's configured types. Pass `--tracker` / `--repo-host` to check a
-different adapter.
+The tracker, repository-host and model-provider adapters default to
+`tracker.type`, `repo_host.type` and `model_provider.type` in the application's
+own `config/config.yaml`, falling back to this deployment's configured types;
+a project's own adapter modules (`adapter_module`) load first. Pass
+`--tracker` / `--repo-host` to check a different tracker or host adapter.
 
 It reads the project and changes nothing. Exit 1 means a layer cannot run; add
 `--strict` to fail on warnings too. Every result carries the action it implies.
