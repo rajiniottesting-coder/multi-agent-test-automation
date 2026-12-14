@@ -15,9 +15,6 @@ part, and the last ones fail if a job is added that a manual run can start
 without reading dry_run.
 """
 import copy
-import os
-import re
-import subprocess
 
 import pytest
 import yaml
@@ -129,46 +126,17 @@ def _workflow():
                           .read_text(encoding="utf-8"))
 
 
-def _step(job: str, name: str) -> dict:
-    return next(s for s in _workflow()["jobs"][job]["steps"] if s.get("name") == name)
-
-
-def _render(text: str, inputs: dict) -> str:
-    def value(m):
-        expr = m.group(1).strip()
-        if expr.startswith("github.event.inputs."):
-            return str(inputs.get(expr.split(".")[-1], ""))
-        return ""
-    return re.sub(r"\$\{\{(.*?)\}\}", value, text)
-
-
-def _run_step(tmp_path, step: dict, inputs: dict):
-    """Run a step's own script with a fake `python` that records its arguments."""
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir(exist_ok=True)
-    log = tmp_path / "python.log"
-    (bin_dir / "python").write_text(f'#!/bin/sh\necho "$@" >> {log}\n')
-    (bin_dir / "python").chmod(0o755)
-    env = dict(os.environ, PATH=f"{bin_dir}:{os.environ['PATH']}")
-    env.update({k: _render(str(v), inputs) for k, v in (step.get("env") or {}).items()})
-    proc = subprocess.run(["bash", "-e", "-c", _render(step["run"], inputs)], cwd=tmp_path,
-                          env=env, capture_output=True, text=True, check=False)
-    calls = log.read_text().splitlines() if log.exists() else []
-    return proc, calls
-
-
 @pytest.mark.parametrize("inputs, expected", [
     ({"story_key": "", "dry_run": "true"}, "-m agents.agent0_impact --scan --dry-run"),
     ({"story_key": "", "dry_run": "false"}, "-m agents.agent0_impact --scan"),
     ({"story_key": "AB-7", "dry_run": "true"}, "-m agents.agent0_impact --story AB-7 --dry-run"),
     ({"story_key": "AB-7", "dry_run": "false"}, "-m agents.agent0_impact --story AB-7"),
 ])
-def test_scan_step_passes_dry_run_and_story(tmp_path, inputs, expected):
-    step = next(s for s in _workflow()["jobs"]["scan"]["steps"]
-                if "agents.agent0_impact" in (s.get("run") or ""))
-    proc, calls = _run_step(tmp_path, step, inputs)
-    assert proc.returncode == 0, proc.stderr
-    assert [c.strip() for c in calls] == [expected]
+def test_scan_step_passes_dry_run_and_story(inputs, expected):
+    from core import job_runner as jr
+    from scripts.qa_job import JOBS
+    planned = dict(jr.plan(JOBS["agent0-scan"], "manual", inputs))["agent0"]
+    assert " ".join(planned[1:]) == expected
 
 
 @pytest.mark.parametrize("inputs, expected", [
@@ -180,32 +148,42 @@ def test_scan_step_passes_dry_run_and_story(tmp_path, inputs, expected):
     ({"story_key": "AB-7; touch pwned", "dry_run": "false"},       # never executed
      "-m scripts.impact_reconcile --story AB-7; touch pwned"),
 ])
-def test_reconcile_step_passes_dry_run_and_story(tmp_path, inputs, expected):
-    proc, calls = _run_step(tmp_path, _step("reconcile", "Settle stories labelled impact-applied"),
-                            inputs)
-    assert proc.returncode == 0, proc.stderr
-    assert [c.strip() for c in calls] == [expected]
-    assert not (tmp_path / "pwned").exists()
+def test_reconcile_step_passes_dry_run_and_story(inputs, expected):
+    from core import job_runner as jr
+    from scripts.qa_job import JOBS
+    planned = dict(jr.plan(JOBS["agent0-reconcile"], "manual", inputs))["reconcile"]
+    assert " ".join(planned[1:]) == expected
+    if ";" in inputs["story_key"]:
+        assert planned[-1] == inputs["story_key"], "one argument, never executed"
 
 
-def test_drift_mode_with_a_story_key_stops_and_says_why(tmp_path):
-    step = _step("drift", "Refuse a story key in drift mode")
-    assert step["if"] == ("github.event_name == 'workflow_dispatch' && "
-                          "github.event.inputs.story_key != ''")
-    assert _workflow()["jobs"]["drift"]["steps"][0] is not None
-    assert _workflow()["jobs"]["drift"]["steps"][0]["name"] == step["name"]   # first step
-    proc, _calls = _run_step(tmp_path, step, {"story_key": "AB-7"})
-    assert proc.returncode == 1
-    assert "story_key 'AB-7' cannot be used with mode = drift" in proc.stdout
+def test_drift_mode_with_a_story_key_stops_and_says_why(capsys):
+    from core import job_runner as jr
+    from scripts.qa_job import JOBS
+    job = JOBS["agent0-drift"]
+    assert job.steps[0].id == "refuse" and job.phases[0] == "guard"     # first
+    assert [i for i, _ in jr.plan(job, "manual", {}, phase="guard")] == []
+    assert [i for i, _ in jr.plan(job, "manual", {"story_key": "AB-7"}, phase="guard")] == ["refuse"]
+    assert job.steps[0].do(jr.Ctx("manual", {"story_key": "AB-7"})) == 1
+    assert "story_key 'AB-7' cannot be used with mode = drift" in capsys.readouterr().out
+    steps = _workflow()["jobs"]["drift"]["steps"]
+    guard = next(i for i, s in enumerate(steps) if "--phase guard" in str(s.get("run")))
+    identity = next(i for i, s in enumerate(steps) if s.get("id") == "identity")
+    assert guard < identity, "refused before any credential is made"
 
 
 def test_every_job_a_manual_run_can_start_reads_dry_run():
     """The generic guard: a job a person can start from Run workflow must
     honour 'write nothing'. Read-only jobs are listed by name."""
-    read_only = {"gate"}
-    for name, job in _workflow()["jobs"].items():
-        cond = job.get("if", "")
-        if name in read_only or "workflow_dispatch" not in cond:
-            continue
-        text = yaml.safe_dump(job)
-        assert "github.event.inputs.dry_run" in text, f"job {name} ignores dry_run"
+    from core import job_runner as jr
+    from scripts.qa_job import JOBS
+    read_only = {"agent0-gate"}                     # writes nothing: no dry run to honour
+    not_by_hand = {"agent0-code-change"}            # a pull request's only, never Run workflow
+    names = [n for n in JOBS if n.startswith("agent0-") and n not in read_only | not_by_hand]
+    assert names, "Agent 0's jobs are found by name"
+    for name in names:
+        files = {"reports/drift.json": True}
+        planned = jr.plan(JOBS[name], "manual", {"dry_run": "true"}, files=files)
+        writers = [argv for _, argv in planned if argv and argv[0] == jr.PYTHON
+                   and argv[2] not in ("scripts.check_inventory_staleness", "scripts.qa_job")]
+        assert writers and all("--dry-run" in argv for argv in writers), f"job {name} ignores dry_run"

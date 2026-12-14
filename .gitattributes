@@ -33,7 +33,7 @@
 # ── The framework release archive (P0-2, scripts/release.py) ────────────────
 # `git archive` leaves out every path marked export-ignore, so a release holds
 # the framework and none of this repository's own application project
-# (Automation Exercise): its config, inventory, notes, features, page objects,
+# (the application at the root): its config, inventory, notes, features, page objects,
 # step definitions, reports, the example projects, the framework's own tests
 # and its own release, image, security and prompt-replay workflows. What a
 # client copies (scripts/client_sync) is kept: base_page.py, the two conftest.py

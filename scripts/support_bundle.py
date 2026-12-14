@@ -41,21 +41,49 @@ if __name__ == "__main__":
 
 from config.paths import CONFIG_YAML
 
-# Settings worth naming (set or not) - names only.
-SETTING_PREFIXES = ("JIRA_", "OPENAI_", "LLM_", "GH_", "GITHUB_REPO", "APP_USER_",
-                    "APP_PASSWORD", "QA_", "BASE_URL", "PIPELINE_BUDGET", "PLAYWRIGHT_")
+# Settings worth naming (set or not) - names only. The framework's own; every
+# tool's are its adapter's (setting_prefixes()), so no tool is named here.
+SETTING_PREFIXES = ("LLM_", "APP_USER_", "APP_PASSWORD", "QA_", "BASE_URL",
+                    "PIPELINE_BUDGET", "PLAYWRIGHT_")
 
 
 def setting_prefixes() -> tuple:
-    """SETTING_PREFIXES and every variable the configured tracker and
-    repository-host adapters declare - another tool's names are listed too."""
+    """SETTING_PREFIXES and every variable the configured tracker,
+    repository-host and model-provider adapters declare - another tool's
+    names are listed too."""
+    names: tuple = ()
+    for read in ("tracker", "repo_host", "model_provider"):
+        try:
+            if read == "tracker":
+                from integrations import tracker as mod
+            elif read == "repo_host":
+                from integrations import repo_host as mod
+            else:
+                from integrations import model_provider as mod
+            names += tuple(mod.required_env())
+            names += tuple(getattr(mod, "optional_env", lambda: [])())
+        except Exception:                                          # noqa: BLE001
+            continue
+    return SETTING_PREFIXES + names
+def packages() -> list:
+    """The framework's runtime dependencies, as requirements.txt names them
+    (the @dev-only section left out) - each adapter's client library
+    included, with no tool named here."""
+    from config.paths import FRAMEWORK_ROOT
+    from scripts.runtime_lock import _REQ, _norm, dev_only
     try:
-        from config import host_env_vars, tracker_env_vars
-        return SETTING_PREFIXES + tuple(tracker_env_vars()) + tuple(host_env_vars())
-    except Exception:                                              # noqa: BLE001
-        return SETTING_PREFIXES
-PACKAGES = ("playwright", "pytest", "pytest-bdd", "pytest-xdist", "langchain-openai",
-            "pydantic", "jira", "PyGithub", "requests")
+        text = (FRAMEWORK_ROOT / "requirements.txt").read_text(encoding="utf-8")
+    except OSError:
+        return []
+    skip = dev_only(text)
+    names = []
+    for line in text.splitlines():
+        if line.lstrip().startswith("#") or not line.strip():
+            continue
+        m = _REQ.match(line)
+        if m and _norm(m.group(1)) not in skip and m.group(1) not in names:
+            names.append(m.group(1))
+    return names
 _SAFE_NAME = re.compile(r"[^A-Za-z0-9._-]+")
 
 
@@ -82,7 +110,7 @@ def version_text() -> str:
              f"python: {platform.python_version()}",
              f"platform: {platform.system()} {platform.release()} ({platform.machine()})",
              f"made: {_dt.datetime.now(_dt.timezone.utc).strftime('%Y-%m-%d %H:%M')} UTC", ""]
-    for name in PACKAGES:
+    for name in packages():
         try:
             lines.append(f"{name}: {metadata.version(name)}")
         except metadata.PackageNotFoundError:

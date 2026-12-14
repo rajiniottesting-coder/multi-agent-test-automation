@@ -36,8 +36,9 @@ from core.ops_settings import section as _ops_section                  # noqa: E
 WORKFLOW = _ops_section("pipelines")["files"]["agent4_run"]
 APP_TESTS_PREFIX = "tests.step_defs."
 ARTIFACT = _ops_section("pipelines")["agent4_report"]["artifact_prefix"]
-# Runs whose junit.xml is the application suite on the default branch.
-FULL_RUN_EVENTS = ("schedule", "workflow_dispatch", "push")
+# Runs whose junit.xml is the application suite on the default branch - the
+# framework's words (core.ci_env.neutral_event), as the host adapter lists them.
+FULL_RUN_EVENTS = ("schedule", "manual", "push")
 
 
 def _tracer(features_dir: Path):

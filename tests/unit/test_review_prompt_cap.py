@@ -74,6 +74,23 @@ def test_files_left_out_are_named():
 def test_settings_have_defaults():
     s = a3.review_settings()
     assert 50_000 <= s["max_prompt_tokens"] <= 150_000 and s["max_parts"] >= 1
+    assert s["max_output_tokens"] >= 16_384
+
+
+def test_the_answer_room_is_the_setting_and_the_truncation_names_it(world, monkeypatch):
+    built = {}
+    real = a3.LLMClient
+
+    class Spy(real):
+        def __init__(self, **k):
+            built.update(k)
+            super().__init__(**k)
+    monkeypatch.setattr(a3, "LLMClient", Spy)
+    monkeypatch.setattr(a3, "review_settings",
+                        lambda: {"max_prompt_tokens": 16_000, "max_parts": 2, "max_output_tokens": 24_000})
+    a3.run(7, dry_run=True)
+    assert built["max_output_tokens"] == 24_000
+    assert built["cap_setting"] == "review.max_output_tokens"
 
 
 @pytest.fixture

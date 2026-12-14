@@ -1,27 +1,35 @@
 // EXAMPLE (not run in this repository): the agents in Jenkins from the
-// framework's container image (P1-9). Credentials come from the Jenkins
+// framework's container image (P1-9), from your own registry
+// (templates/client/README.md: load the release's image file, push it). Credentials come from the Jenkins
 // credentials store; the tracker and model settings as environment.
-// Agent 4 on a pull request: the same commands as the GitLab example's
-// agent4-merge-request job (python -m scripts.qa agent4-step ...).
+// Every job's steps are the framework's (`python -m scripts.qa job <name>`,
+// `qa job --list`): this file writes the trigger and the credentials. Agent 4
+// on a pull request: `qa job agent4-test`, its phases in turn, as the GitLab
+// example's agent4-merge-request job. Credentials by role
+// (core/job_runner.py): QA_AGENT_TOKEN, QA_RUN_TOKEN.
 pipeline {
   agent {
     docker {
-      image 'ghcr.io/<owner>/qa-agents-framework:<version>'
+      image '<your-registry>/qa-agents-framework:<version>'
       args '--entrypoint=""'
-      registryUrl 'https://ghcr.io'
-      registryCredentialsId 'ghcr'
+      registryUrl 'https://<your-registry>'
+      registryCredentialsId '<your-registry-credentials>'
     }
   }
   triggers { cron('H 4 * * 1-5') }
   parameters { string(name: 'AGENT', defaultValue: 'agent1') }
   environment {
     QA_PROJECT_ROOT = "${WORKSPACE}"
+    // The adapters' credentials: here the default Jira tracker's and
+    // openai_compatible model provider's (another adapter declares its own).
     JIRA_API_TOKEN = credentials('jira-api-token')
     OPENAI_API_KEY = credentials('openai-api-key')
   }
   stages {
     stage('agent') {
-      steps { sh "python -m scripts.qa ${params.AGENT} --scan" }
+      // The job's name reaches the shell as a variable, quoted - never spliced
+      // into the command (a crafted value is then only an unknown job name).
+      steps { withEnv(["QA_JOB=${params.AGENT}"]) { sh 'python -m scripts.qa job "$QA_JOB"' } }
     }
   }
 }

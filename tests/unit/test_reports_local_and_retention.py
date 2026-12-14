@@ -231,10 +231,24 @@ def test_the_repository_comes_from_the_environment_or_origin(monkeypatch):
 
 # ── the store branch ────────────────────────────────────────────────────
 
-def test_the_store_branch_is_one_commit_replaced_each_run():
+def test_the_store_branch_is_one_commit_replaced_each_run(tmp_path, monkeypatch):
+    """The store is saved as one orphan commit, force-pushed over the branch -
+    never rebased onto its history (scripts/reports_store.py save)."""
+    import subprocess
+    from scripts import reports_store
     wf = yaml.safe_load((ROOT / ".github/workflows/reports.yml").read_text())
     steps = {s.get("name"): s for s in wf["jobs"]["publish"]["steps"]}
-    save = steps["Save the results store"]["run"]
-    assert "git checkout -q --orphan" in save and "--force" in save
-    assert "pull --rebase" not in save
     assert steps["Upload the site"]["with"]["retention-days"] == 1
+    calls = []
+
+    def git(*args, cwd=None, check=True):
+        calls.append(args)
+        return subprocess.CompletedProcess(args, 0)
+    monkeypatch.setattr(reports_store, "_git", git)
+    monkeypatch.setattr(reports_store, "_branch", lambda: "store-branch")
+    monkeypatch.setattr(reports_store.subprocess, "run",
+                        lambda cmd, **k: subprocess.CompletedProcess(cmd, 1, stdout=""))
+    assert reports_store.save(tmp_path) == 0
+    assert ("checkout", "-q", "--orphan", "store-snapshot") in calls
+    assert ("push", "-q", "--force", "origin", "HEAD:refs/heads/store-branch") in calls
+    assert not any("pull" in c or "--rebase" in c for c in calls)

@@ -1,14 +1,15 @@
 """
-LLM client — wraps any OpenAI-compatible LLM API with retries and structured output.
+LLM client — every model call of the agents, with retries and structured output.
 
-Uses langchain-openai's ChatOpenAI, which works with ANY endpoint that
-implements the OpenAI /v1/chat/completions spec (OpenAI, Azure, Anthropic
-proxies, self-hosted models, custom API gateways, etc.).
+The model API is the configured provider's (integrations/model_provider.py,
+`model_provider.type` in config.yaml): the client asks it for a LangChain chat
+model and for whether an error is an outage. The built-in provider,
+`openai_compatible`, serves any endpoint speaking the OpenAI
+/v1/chat/completions protocol (OpenAI, Azure OpenAI, gateways such as
+LiteLLM, self-hosted models) and reads its own variables (OPENAI_API_KEY,
+OPENAI_API_BASE); a project brings another provider as its own adapter.
 
-Configuration is via three environment variables:
-    OPENAI_API_KEY   — API key / bearer token
-    OPENAI_API_BASE  — base URL (e.g., https://api.openai.com/v1)
-    LLM_MODEL        — model identifier (e.g., gpt-4o, claude-opus-4-6)
+The model: LLM_MODEL, else `model_provider.default_model`.
 
 Retry Strategy:
 - The underlying transport retries transient errors (5xx, timeouts, dropped
@@ -36,7 +37,6 @@ import os
 import logging
 import re
 from typing import Type, TypeVar
-from langchain_openai import ChatOpenAI
 from langchain_core.messages import SystemMessage, HumanMessage
 from pydantic import BaseModel
 
@@ -119,31 +119,19 @@ class ModelUnavailableError(RuntimeError):
     (5xx, timeout, dropped connection) after the transport's retries."""
 
 
-def _error_chain(exc: BaseException):
-    """exc, then its causes: a wrapper (langchain-openai re-raises a 503 as
-    its own subclass) still shows the provider's error."""
-    seen = set()
-    while exc is not None and id(exc) not in seen:
-        seen.add(id(exc))
-        yield exc
-        exc = exc.__cause__ or exc.__context__
-
-
 def is_transient_provider_error(exc: BaseException) -> bool:
     """A provider outage, not a fault of the request: HTTP 5xx (529 overloaded
-    included), a timeout or a dropped connection. 4xx is never transient here:
-    the same request would be refused by any model."""
+    included), a timeout or a dropped connection - by the configured
+    provider's rule (integrations.model_provider), else by the error's shape.
+    4xx is never transient here: the same request would be refused by any
+    model."""
+    from integrations import model_provider
     try:
-        import openai
-    except ImportError:                                            # pragma: no cover
-        return False
-    for e in _error_chain(exc):
-        if isinstance(e, openai.APIConnectionError):                # timeouts included
-            return True
-        status = getattr(e, "status_code", None)
-        if isinstance(e, openai.APIStatusError) and isinstance(status, int) and status >= 500:
-            return True
-    return False
+        provider = model_provider.get_provider()
+    except Exception:                                              # noqa: BLE001
+        return model_provider.generic_transient(exc)
+    rule = getattr(provider, "is_transient", None)
+    return bool(rule(exc)) if callable(rule) else model_provider.generic_transient(exc)
 
 
 # Calls that ran on the fallback model since the last reset_usage(): a person
@@ -1002,10 +990,10 @@ def log_usage_summary(context: str) -> dict:
 class LLMClient:
     """Provider-agnostic LLM wrapper with quota-aware error handling.
 
-    Works with any OpenAI-compatible API endpoint. Configure via env vars:
-        OPENAI_API_KEY   — API key / bearer token
-        OPENAI_API_BASE  — base URL of the API
-        LLM_MODEL        — model identifier
+    The chat model is the configured provider's (model_provider.type; its
+    own variables - the built-in openai_compatible reads OPENAI_API_KEY and
+    OPENAI_API_BASE); the model is LLM_MODEL, else
+    model_provider.default_model.
     """
 
     # Where a person raises max_output_tokens; a class default, so a client
@@ -1029,7 +1017,9 @@ class LLMClient:
         fallback: False for a call that must reach this very model (the
         pipeline health probe); otherwise a transient provider failure is
         sent once to the fallback model."""
-        model_name = (model or "").strip() or os.getenv("LLM_MODEL", "claude-opus-4-8")
+        from integrations import model_provider
+        model_name = ((model or "").strip() or (os.getenv("LLM_MODEL") or "").strip()
+                      or model_provider.default_model())
         self.model_name = model_name
         # Retained so a truncation message can quote the cap it breached.
         self.max_output_tokens = max_output_tokens
@@ -1042,15 +1032,11 @@ class LLMClient:
             except (TypeError, ValueError):
                 self.max_input_tokens = DEFAULT_MAX_INPUT_TOKENS
         self.allow_fallback = fallback
-        api_key = os.getenv("OPENAI_API_KEY")
-        api_base = os.getenv("OPENAI_API_BASE")
         # temperature=0 → deterministic; small temp adds slight creativity
-        self.llm = ChatOpenAI(
+        self.llm = model_provider.get_provider().chat_model(
             model=model_name,
             temperature=temperature,
             max_tokens=max_output_tokens,
-            api_key=api_key,
-            base_url=api_base,
             **self._transport_options(),
         )
         logger.info(
@@ -1124,7 +1110,9 @@ class LLMClient:
         """The same call once more on `alt`, with the same settings."""
         # The call is repeated as the same method on a copy of the model it is
         # bound to (every caller passes `self.llm.invoke`-style bound methods);
-        # anything else is not repeated and its error stands.
+        # anything else is not repeated and its error stands. The copy changes
+        # only the model (model_provider.copy_with_model: `model_name` or
+        # `model`, whichever the provider's chat model has).
         primary = getattr(callable_fn, "__self__", None)
         name = getattr(callable_fn, "__name__", "")
         if primary is None or not hasattr(primary, "model_copy") \
@@ -1140,7 +1128,8 @@ class LLMClient:
         # model_copy keeps every other setting of the call: max_tokens, the
         # temperature, the transport's retries and timeout, the client. The
         # input cap and the spend check ran once before the first attempt.
-        alt_llm = primary.model_copy(update={"model_name": alt})
+        from integrations.model_provider import copy_with_model
+        alt_llm = copy_with_model(primary, alt)
         try:
             response = getattr(alt_llm, name)(*args, **kwargs)
         except Exception as e2:
@@ -1325,12 +1314,11 @@ class LLMClient:
         # Cached on first call so we don't reconstruct on every invocation.
         cap = _code_gen_max_output_tokens(self.model_name)
         if not hasattr(self, "_text_llm"):
-            self._text_llm = ChatOpenAI(
+            from integrations import model_provider
+            self._text_llm = model_provider.get_provider().chat_model(
                 model=self.model_name,
                 temperature=0.2,
                 max_tokens=cap,
-                api_key=os.getenv("OPENAI_API_KEY"),
-                base_url=os.getenv("OPENAI_API_BASE"),
                 **self._transport_options(),
             )
             logger.info(

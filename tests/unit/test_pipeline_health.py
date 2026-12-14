@@ -354,9 +354,12 @@ def test_github_runs_carry_event_time_and_link(monkeypatch):
                           event="schedule", created_at=dt.datetime(2026, 10, 27),
                           html_url="https://run/1")
     gh._repo = MagicMock()
-    gh._repo.get_workflow.return_value.get_runs.return_value = [run]
-    (r,) = gh.get_workflow_runs("x.yml", "main")
+    by_hand = SimpleNamespace(id=2, status="completed", conclusion="success", head_sha="t",
+                              event="workflow_dispatch", created_at=None, html_url=None)
+    gh._repo.get_workflow.return_value.get_runs.return_value = [run, by_hand]
+    (r, h) = gh.get_workflow_runs("x.yml", "main")
     assert r["event"] == "schedule" and r["url"] == "https://run/1"
+    assert h["event"] == "manual", "the framework's word, never the CI system's"
     assert r["created_at"].startswith("2026-10-27") and r["head_sha"] == "s"
 
 
@@ -450,16 +453,23 @@ def test_a_refused_tracker_fails_the_run(monkeypatch, capsys):
 
 def test_the_workflow_runs_the_script_on_a_schedule():
     import yaml
+    from core import job_runner
+    from scripts.qa_job import JOBS
     wf = yaml.safe_load((ROOT / ".github/workflows/pipeline_health.yml").read_text(encoding="utf-8"))
     on = wf.get("on", wf.get(True))
     assert on["schedule"] and "workflow_dispatch" in on
     steps = wf["jobs"]["check"]["steps"]
-    step = next(s for s in steps if "scripts.pipeline_health_check" in (s.get("run") or ""))
-    # Group B: the watchers run after it, whatever its outcome.
-    assert "scripts.watch_tracker" in steps[-1]["run"] and steps[-1]["if"] == "always()"
-    assert {"GITHUB_TOKEN", "OPENAI_API_KEY"} <= set(step["env"])
+    step = next(s for s in steps if "qa job health" in (s.get("run") or ""))
+    assert {"QA_AGENT_TOKEN"} <= set(step["env"])
     i = steps.index(step)
     assert any(str(s.get("uses", "")).endswith("/actions/tracker-settings") for s in steps[:i])
+    assert any(str(s.get("uses", "")).endswith("/actions/model-settings") for s in steps[:i])
+    job = JOBS["health"]
+    assert [s.id for s in job.steps] == ["health", "watch"]
+    # Group B: the watchers run after it, whatever its outcome.
+    ran = [i for i, _ in job_runner.plan(job, "schedule", assume={"health": {"outcome": "failure"}})]
+    assert ran == ["health", "watch"]
+    assert job.steps[0].creds == ("agent", "llm") and job.steps[1].creds == ("agent",)
     from scripts.pipeline_health_check import OWN_WORKFLOW
     assert (ROOT / ".github/workflows" / OWN_WORKFLOW).is_file()
 
@@ -570,6 +580,9 @@ def test_each_model_is_probed_and_one_refused_model_is_an_alert(monkeypatch):
 
 
 def test_the_workflow_lists_every_model_the_agents_use():
-    wf = (ROOT / ".github" / "workflows" / "pipeline_health.yml").read_text(encoding="utf-8")
-    line = next(l for l in wf.splitlines() if "LLM_MODELS_TO_CHECK:" in l)
-    assert "vars.LLM_MODEL_LIGHT" in line and "vars.LLM_MODEL ||" in line
+    from core import job_runner
+    from scripts.qa_job import JOBS
+    env = JOBS["health"].steps[0].env(job_runner.Ctx("schedule", {}, base_env={
+        "LLM_MODEL_LIGHT": "small", "LLM_MODEL_FALLBACK": "spare"}))
+    assert env["LLM_MODELS_TO_CHECK"] == "small,spare,claude-opus-4-6"
+    assert env["LLM_MODEL"] == "small", "the cheapest model prices the probe"

@@ -80,7 +80,11 @@ def test_each_agent_job_gets_its_token_from_the_identity_step(wf, name, job):
     users = [i for i, s in enumerate(steps) if TOKEN in str(s.get("env") or {})]
     assert users and all(i > ids[0] for i in users), f"{wf}/{name}: token used before it exists"
     for i in users:
-        assert steps[i]["env"]["GITHUB_TOKEN"] == TOKEN
+        # a step running the agents directly, or `qa job`, which hands the
+        # identity's token to the steps whose role is "agent" (core/job_runner.py)
+        env = steps[i]["env"]
+        assert env.get("GITHUB_TOKEN") == TOKEN or env.get("QA_AGENT_TOKEN") == TOKEN, \
+            f"{wf}/{name}: the token reaches the step under another name"
 
 
 @pytest.mark.parametrize("wf,name,job", _agent_jobs(), ids=lambda x: str(x)[:30])
@@ -141,7 +145,7 @@ def test_the_app_id_is_an_identifier_and_the_key_a_credential():
 
 def test_the_health_check_is_told_when_the_token_is_created_per_run():
     wf = _load(ROOT / ".github" / "workflows" / "pipeline_health.yml")
-    step = next(s for s in wf["jobs"]["check"]["steps"] if s.get("name") == "Run the health check")
+    step = next(s for s in wf["jobs"]["check"]["steps"] if "qa job health" in str(s.get("run")))
     assert step["env"]["REPO_HOST_TOKEN_PER_RUN"] == "${{ steps.identity.outputs.kind == 'app' }}"
 
 

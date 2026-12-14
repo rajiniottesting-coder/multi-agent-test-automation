@@ -174,19 +174,22 @@ def test_an_outage_is_not_looked_up(tmp_path, traced, monkeypatch):
 # ── the workflow ─────────────────────────────────────────────
 
 def test_the_run_tests_check_decides_with_the_tracker():
+    from core import job_runner as jr
+    from scripts.qa_job import JOBS
     wf = yaml.safe_load((ROOT / ".github/workflows/agent4_runner.yml").read_text(encoding="utf-8"))
     job = wf["jobs"]["test"]
     assert job["name"] == "Run Tests", "the check a ruleset requires"
-    decide = next(s for s in job["steps"] if s.get("name") == "Decide the E2E result")
-    assert decide["run"].rstrip().endswith("--expected-failures")
+    verdict = dict(jr.plan(JOBS["agent4-test"], "pull_request", {"pr_number": "1"}))["verdict"]
+    assert verdict[-1] == "--expected-failures"
     # The tracker's settings come from the step that hands on its adapter's
-    # names - after the browser run and the retry, so the pull request's test
-    # code never sees the tracker's token.
-    names = [s.get("name") for s in job["steps"]]
+    # names - after the browser run and the retry (the job's run phase), so
+    # the pull request's test code never sees the tracker's token.
+    names = [s.get("name") or "" for s in job["steps"]]
     settings = [i for i, s in enumerate(job["steps"])
                 if str(s.get("uses", "")).endswith("/actions/tracker-settings")]
-    assert len(settings) == 1 and not decide.get("env")
-    assert names.index("Retry failed tests once") < settings[0] < names.index("Decide the E2E result")
-    assert "secrets." not in decide["run"]
+    run_phase = next(i for i, n in enumerate(names) if "--phase run" in n)
+    verdict_phase = next(i for i, n in enumerate(names) if "--phase verdict" in n)
+    assert len(settings) == 1 and run_phase < settings[0] < verdict_phase
+    assert names[-1].endswith("--phase verdict)"), "the result is decided last"
     assert "pull_request" in wf[True] and "paths" not in (wf[True]["pull_request"] or {}), \
         "every pull request gets the check, or a required one would wait forever"

@@ -22,14 +22,13 @@ from core import yaml_io
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def _unit_step() -> dict:
-    wf = yaml_io.load_file(ROOT / ".github" / "workflows" / "agent4_runner.yml")
-    return next(s for s in wf["jobs"]["test"]["steps"]
-                if s.get("name") == "Framework self-test (unit tests)")
+def _unit_step():
+    from scripts.qa_job import JOBS
+    return next(s for s in JOBS["agent4-test"].steps if s.id == "unit")
 
 
 def test_the_gate_runs_on_every_cpu_and_lists_its_slowest_tests():
-    run = _unit_step()["run"]
+    run = " ".join(_unit_step().run)
     assert "-n auto" in run
     assert "--durations=" in run
     assert "--junit-xml=reports/junit-unit.xml" in run, "Agent 5 still reads this file"

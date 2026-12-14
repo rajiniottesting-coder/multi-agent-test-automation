@@ -34,8 +34,8 @@ load_dotenv(ENV_FILE)
 
 def test_env_vars():
     """Make sure required env vars are present."""
-    from config import tracker_env_vars
-    required = tracker_env_vars() + ["OPENAI_API_KEY"]
+    from config import model_env_vars, tracker_env_vars
+    required = tracker_env_vars() + model_env_vars()
     missing = [v for v in required if not os.getenv(v)]
     if missing:
         print(f"❌ Missing env vars: {missing}")
@@ -89,17 +89,11 @@ def test_tracker():
 
 
 def test_llm():
-    """Verify LLM API key and endpoint work."""
-    from langchain_openai import ChatOpenAI
-    model_name = os.getenv("LLM_MODEL", "claude-opus-4-8")
-    api_key = os.getenv("OPENAI_API_KEY")
-    api_base = os.getenv("OPENAI_API_BASE")
-    llm = ChatOpenAI(
-        model=model_name,
-        temperature=0,
-        api_key=api_key,
-        base_url=api_base,
-    )
+    """Verify the model provider's key and endpoint work (model_provider.type)."""
+    from integrations.model_provider import default_model, get_provider
+    model_name = (os.getenv("LLM_MODEL") or "").strip() or default_model()
+    llm = get_provider().chat_model(model=model_name, temperature=0, max_tokens=64,
+                                    max_retries=1, timeout=60)
     response = llm.invoke("Reply with exactly: PONG")
     print(f"✅ LLM OK — model: {model_name}, response: {response.content.strip()}")
 

@@ -82,12 +82,21 @@ def test_jira_deletes_only_a_closed_issue_without_subtasks():
 
 
 def test_the_workflow_runs_by_hand_only_and_fails_on_a_kept_key():
+    """By hand only; the keys and the confirmation are arguments the job
+    builds from the inputs (no shell), and the job's exit code - a kept key
+    fails it - is the step's, its output also on the summary page."""
+    from core import job_runner
+    from scripts.qa_job import JOBS
     wf = yaml.safe_load((ROOT / ".github/workflows/delete_issues.yml").read_text())
     on = wf.get(True) or wf.get("on")
     assert list(on) == ["workflow_dispatch"]
     step = wf["jobs"]["delete"]["steps"][-1]
-    assert step["shell"] == "bash" and "--confirm \"$CONFIRM\"" in step["run"]
-    assert "${{" not in step["run"]                 # inputs reach it through env only
+    assert step["run"] == "python -m scripts.qa job delete-issues"
+    (delete,) = JOBS["delete-issues"].steps
+    assert delete.summary and delete.creds == ()
+    planned = dict(job_runner.plan(JOBS["delete-issues"], "manual",
+                                   {"keys": "A-1, A-2; rm", "confirm": "DELETE"}))["delete"]
+    assert planned[3:] == ["--keys", "A-1, A-2; rm", "--confirm", "DELETE"]
 
 
 # ── D10: only throw-away issues (13 Nov 2026) ────────────────────────────
@@ -174,9 +183,16 @@ def test_only_what_the_issue_has_is_reverted_and_a_miss_fails_the_run():
 
 
 def test_the_revert_workflow_is_by_hand_and_passes_every_input_through_the_environment():
+    from core import job_runner
+    from scripts.qa_job import JOBS
     wf = yaml.safe_load((ROOT / ".github/workflows/revert_issue_writes.yml").read_text())
     trigger = wf.get("on") or wf.get(True)
     assert list(trigger) == ["workflow_dispatch"], "never on a schedule or an event"
     run = wf["jobs"]["revert"]["steps"][-1]
-    assert "${{" not in run["run"], "inputs reach the script through env, never the shell text"
-    assert {"ISSUE", "COMMENTS", "DELETE_PROPERTIES", "SET_PROPERTIES", "CONFIRM"} <= set(run["env"])
+    assert "${{" not in run["run"], "inputs are read as data, never the shell text"
+    inputs = {"issue": "A-1", "comments": "1,2", "delete_properties": "p",
+              "set_properties": "q=1", "confirm": "REVERT"}
+    planned = dict(job_runner.plan(JOBS["revert-writes"], "manual", inputs))["revert"]
+    assert planned[3:] == ["--issue", "A-1", "--comments", "1,2", "--delete-properties", "p",
+                           "--set-properties", "q=1", "--confirm", "REVERT"]
+    assert JOBS["revert-writes"].steps[0].summary

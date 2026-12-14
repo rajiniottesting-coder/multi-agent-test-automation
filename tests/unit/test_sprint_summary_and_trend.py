@@ -203,9 +203,16 @@ def test_agent5_puts_the_chart_under_the_rendered_report():
 
 
 def test_reports_workflow_can_force_the_sprint_summary():
+    from core import job_runner as jr
+    from scripts.qa_job import JOBS
     root = Path(__file__).resolve().parents[2] / ".github/workflows"
     wf = (root / "reports.yml").read_text()
-    assert "sprint_summary:" in wf and "--sprint-summary" in wf and "steps.pages.outputs.base_url" in wf
+    assert "sprint_summary:" in wf and "SITE_URL: ${{ steps.pages.outputs.base_url }}" in wf
+    build = next(s for s in JOBS["reports"].steps if s.id == "build")
+    forced = jr.argv_of(build, jr.Ctx("manual", {"sprint_summary": "true"},
+                                      base_env={"SITE_URL": "https://x/"}))
+    assert forced[-4:] == ["--site-url", "https://x/", "--sprint-summary", "force"]
+    assert jr.argv_of(build, jr.Ctx("pipeline", {}))[-1] == "auto"
     assert 'pip install --require-hashes -r "$QA_FRAMEWORK_ROOT/requirements.lock"' in (root / "agent4_runner.yml").read_text().split("Run Agent 5")[0][-2500:]
     assert "matplotlib" in (root.parents[1] / "requirements.txt").read_text()
 
@@ -213,10 +220,10 @@ def test_reports_workflow_can_force_the_sprint_summary():
 def test_the_reports_run_knows_the_board():
     """13 Nov 2026, first live run: no sprint was read - the board was not passed."""
     wf = (Path(__file__).resolve().parents[2] / ".github/workflows/reports.yml").read_text()
-    build = wf[wf.index("- name: Build the site"):wf.index("- name: Keep a copy")]
     # The board (Jira's JIRA_BOARD_ID) is one of the names the tracker's
-    # adapter declares; the tracker-settings step hands those on.
-    before = wf[:wf.index("- name: Build the site")]
+    # adapter declares; the tracker-settings step hands those on, before the
+    # job's site phase builds the pages.
+    before = wf[:wf.index("qa job reports --phase site")]
     assert "uses: ./.github/actions/tracker-settings" in before
     from integrations import tracker
     assert "JIRA_BOARD_ID" in tracker.optional_env("jira")

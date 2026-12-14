@@ -43,7 +43,7 @@ logger = logging.getLogger("explore_missing_pages")
 
 AGENT_NAME = "Agent 2 (Coder, page exploration)"
 # The link's text CONTENT, not innerText: innerText is the letter case CSS shows
-# (`POLO` for a link written `Polo`), and a name is taken from these words.
+# (`ACME` for a link written `Acme`), and a name is taken from these words.
 _LINKS_JS = ("els => els.map(e => ({href: e.getAttribute('href') || '', "
              "text: ((e.textContent || '').replace(/\\s+/g, ' ').trim() "
              "|| e.getAttribute('aria-label') || e.title || '').trim()}))")
@@ -99,6 +99,12 @@ def read_page(stub: dict, name: str) -> tuple:
     if name in (drift.get("unreachable_pages") or []):
         why = ((drift.get("unreachable_reasons") or {}).get(name) or {}).get("reason")
         return None, f"it did not load ({why or 'unreachable'})"
+    if name in (drift.get("pages_not_rendered") or []):
+        # Loaded, but none of its keys appeared (a blocked or empty answer, a
+        # page still painting): not a redirect (10 Dec 2026, live: a page not
+        # rendered was reported as having sent the browser elsewhere).
+        return None, ("it loaded but did not render - none of its expected elements "
+                      "appeared; check the application and the sign-in")
     if name not in (drift.get("pages") or {}):
         return None, "it sent the browser to another page (signed in), so it was not read"
     return drift, ""
@@ -315,7 +321,7 @@ def explore_elements(req: dict, *, tracker, host, inventory: dict, original: str
     for page in sorted(needs)[:3]:
         drift, problem = read_page(inventory, page)
         if drift is None:
-            problems.append(f"`{page}` {problem}")
+            problems.append(f"`{page}`: {problem}")      # "`orders`: it did not load (...)"
             continue
         drift, template = pe.template_content(drift, page, inventory)
         upd = iu.build_update(drift, inventory, used,

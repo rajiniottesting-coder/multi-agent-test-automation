@@ -1,10 +1,11 @@
 """Onboarding readiness for an application outside this repository (design E2).
 
-Agent 0 can be attached to a running suite once five things hold. Each is a
+Agent 0 can be attached to a running suite once these things hold. Each is a
 check here, and each miss says what to do about it:
 
   1. tracker adapter    the configured tracker is registered and complete
   2. repo-host adapter  the configured repository host is registered and complete
+     model provider     the configured model provider is registered and complete
   3. graph builder      a layer 1 builder exists for the suite's language
   4. layout + inventory the directories the builder reads exist; the inventory
                         loads; pages carry Components (layer 2 pre-filter)
@@ -247,12 +248,13 @@ def graph_checks(root: Path, language: str, inventory_file: str | None
 def marker_checks(graph) -> list[Check]:
     if graph is None or not graph.scenarios:
         return []
+    from integrations.tracker import marker_label
     unmarked = [s.title for s in graph.scenarios if not s.jira_key]
     if not unmarked:
         return [Check("markers", OK, f"all {len(graph.scenarios)} scenario(s) carry a marker")]
     return [Check("markers", WARN,
                   f"{len(unmarked)} of {len(graph.scenarios)} scenario(s) have no "
-                  f"# JIRA: marker, e.g. {unmarked[0]!r}. Agent 0 can find them but "
+                  f"# {marker_label()}: marker, e.g. {unmarked[0]!r}. Agent 0 can find them but "
                   f"cannot revise them or name an owner",
                   "Run `python scripts/backfill_markers.py propose`, review the "
                   "proposals, then `apply`.")]
@@ -285,6 +287,22 @@ def configured_adapters(root: Path | str) -> tuple[str, str]:
         tracker_type = (data.get("tracker") or {}).get("type") or tracker_type
         host_type = (data.get("repo_host") or {}).get("type") or host_type
     return tracker_type, host_type
+
+
+def configured_model_provider(root: Path | str) -> str:
+    """The model provider's type for the application at `root`: its own
+    config.yaml's model_provider.type, else this deployment's."""
+    from core import yaml_io
+    from integrations import model_provider
+    kind = model_provider.configured_type()
+    cfg_path = Path(root) / "config" / "config.yaml"
+    if cfg_path.is_file():
+        try:
+            data = yaml_io.load_file(cfg_path) or {}
+        except Exception:                                          # noqa: BLE001
+            data = {}
+        kind = (data.get("model_provider") or {}).get("type") or kind
+    return str(kind)
 
 
 def notes_checks(root: Path, budget: int | None = None) -> list[Check]:
@@ -348,14 +366,24 @@ def run_checks(root: Path | str, *, language: str = "python-pytest-bdd",
     from integrations.tracker import Tracker
 
     root = Path(root)
+    # The project's own adapters (tracker / repo_host.adapter_module) register
+    # before they are checked - the project at `root`, not only this process's.
+    from integrations import project_adapters
+    for section in project_adapters.SECTIONS:
+        project_adapters.ensure(section, root)
     default_tracker, default_host = configured_adapters(root)
     tracker = tracker or default_tracker
     repo_host = repo_host or default_host
+    from integrations import model_provider as providers
+    from integrations.model_provider import ModelProvider
     checks = [
         adapter_check("tracker", tracker.strip().lower(), Tracker,
                       trackers.registered_types(), trackers.get_tracker),
         adapter_check("repo host", repo_host.strip().lower(), RepoHost,
                       hosts.registered_types(), hosts.get_repo_host),
+        adapter_check("model provider", configured_model_provider(root).strip().lower(),
+                      ModelProvider, providers.registered_types(),
+                      lambda name, fresh=True: providers.get_provider(name)),
     ]
     checks += config_checks(root)
     checks += layout_checks(root)

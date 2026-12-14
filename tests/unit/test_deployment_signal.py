@@ -157,11 +157,22 @@ def test_the_webhook_payload_is_read_as_keys():
 
 
 def test_the_workflow_passes_the_payload_through_the_environment():
+    """The stories reach the script as an argument the framework builds from
+    the input or the deployment's payload (core.ci_env.payload) - never text
+    spliced into a command."""
+    from core import job_runner
+    from scripts.qa_job import JOBS
     wf = (Path(__file__).resolve().parents[2] / ".github" / "workflows"
           / "deployment_signal.yml").read_text()
-    assert "types: [deployed]" in wf and "client_payload.stories" in wf
+    assert "types: [deployed]" in wf
     run_line = [line for line in wf.splitlines() if line.strip().startswith("run: python")][0]
     assert "${{" not in run_line, "the caller's text never lands in the script"
+    job = JOBS["deployment-signal"]
+    by_hand = dict(job_runner.plan(job, "manual", {"stories": "PRJ-1,PRJ-2"}))["signal"]
+    assert by_hand[3:] == ["--stories", "PRJ-1,PRJ-2"]
+    hooked = dict(job_runner.plan(job, "dispatch", {}, payload={"stories": ["PRJ-3"]}))["signal"]
+    assert hooked[3:] == ["--stories", '["PRJ-3"]']
+    assert job.steps[0].creds == ("agent",)
 
 
 def test_agent5_says_the_failures_are_expected(world):

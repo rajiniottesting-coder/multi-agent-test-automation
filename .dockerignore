@@ -34,3 +34,11 @@ tests/step_defs/*
 !tests/step_defs/__init__.py
 !tests/step_defs/conftest.py
 docs/TEST_TRACK.md
+# The image is a runtime: the framework's manual and its history (README,
+# docs/ - they describe this repository's own example projects) stay in the
+# repository; the upgrade notes a project reads to upgrade are kept.
+README.md
+docs/*
+!docs/UPGRADING.md
+.gitattributes
+.gitignore

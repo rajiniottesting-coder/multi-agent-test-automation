@@ -38,7 +38,16 @@ LOGIN = "tests.step_defs.test_module_a"
 CART = "tests.step_defs.test_module_b"
 
 
-def sample_run(run_id=1, started="2026-11-12T20:30:00Z"):
+# The site shows the runs of the last `reporting.window_days` (30) days, so a
+# test whose runs must appear dates them from today: a fixed date drops out of
+# the window a month after the test was written (11 Dec 2026: the same-minute
+# test failed on every run once its 11 Nov runs were 30 days old).
+_TODAY = dt.datetime.now(dt.timezone.utc).date()
+RECENT = (_TODAY - dt.timedelta(days=2)).isoformat()          # the latest run's day
+EARLIER = (_TODAY - dt.timedelta(days=3)).isoformat()         # the run before it
+
+
+def sample_run(run_id=1, started=f"{RECENT}T20:30:00Z"):
     return {"id": run_id, "started": started, "event": "schedule", "head_sha": "abc",
             "url": f"https://ci/{run_id}", "conclusion": "success"}
 
@@ -91,7 +100,7 @@ def test_append_is_idempotent_by_run(tmp_path):
     assert len(runs) == 1 and runs[0]["tests"] == 5
     assert (runs[0]["passed"], runs[0]["failed"], runs[0]["flaky"],
             runs[0]["outage"], runs[0]["skipped"]) == (1, 1, 1, 1, 1)
-    assert (tmp_path / "results" / "2026-11.jsonl").is_file()
+    assert (tmp_path / "results" / f"{RECENT[:7]}.jsonl").is_file()     # one file per month
     assert len(rs.read_results(tmp_path)) == 5
 
 
@@ -132,7 +141,7 @@ def _run(i, event="schedule", conclusion="success", status="completed"):
 def test_record_takes_full_runs_once(tmp_path, monkeypatch):
     from scripts import record_results as rr
     monkeypatch.setattr(rr, "_tracer", lambda features: (lambda t: {}))
-    host = FakeHost([_run(5, "pull_request"), _run(4, "push"), _run(3, "workflow_dispatch"),
+    host = FakeHost([_run(5, "pull_request"), _run(4, "push"), _run(3, "manual"),
                      _run(2, conclusion="cancelled"), _run(1, status="in_progress")],
                     {3: sample_xml()})
     c = rr.record(tmp_path, host, tmp_path, "main", 30)
@@ -167,8 +176,8 @@ def test_record_cli_never_fails_the_run(tmp_path, monkeypatch):
 # ── report numbers (RP3) ────────────────────────────────────────────────
 
 def _store_with_two_runs(tmp_path):
-    rs.append(tmp_path, sample_run(1, "2026-11-11T20:30:00Z"),
-              rs.case_records(sample_xml(), sample_run(1, "2026-11-11T20:30:00Z"),
+    rs.append(tmp_path, sample_run(1, f"{EARLIER}T20:30:00Z"),
+              rs.case_records(sample_xml(), sample_run(1, f"{EARLIER}T20:30:00Z"),
                               trace=lambda t: {"owner": "ST-1"} if "module_a" in t else {}))
     second = junit((LOGIN, "test_valid_login", "passed", 4.5, None, ""),
                    (LOGIN, "test_bad_login", "passed", 2, {"flaky": "1"}, ""),
@@ -193,7 +202,7 @@ def test_kpis_trend_and_rankings(tmp_path):
     assert k["flaky"] == 2 and k["tests"] == 5
     t = rd.trend(runs)
     assert t["run"] == [1, 2] and t["failed"] == [1, 0] and t["flaky"] == [1, 1]
-    assert t["started"][0] == "2026-11-11 20:30"
+    assert t["started"][0] == f"{EARLIER} 20:30"
     slow = rd.slowest(results)
     assert slow[0]["test"].endswith("test_bad_login") and slow[0]["max_s"] == 7.2
     flaky = rd.flaky_ranking(results)
@@ -540,22 +549,34 @@ def test_reporting_settings_have_defaults():
 
 
 def test_reports_workflow_publishes_only_new_results():
+    from core import job_runner as jr
+    from scripts.qa_job import JOBS
     wf = (Path(__file__).resolve().parents[2] / ".github/workflows/reports.yml").read_text()
     assert 'workflows: ["Agent 4 - Runner"]' in wf
-    assert "steps.record.outputs.recorded != '0'" in wf
     assert "actions/deploy-pages" in wf and "cancel-in-progress: false" in wf
-    assert "secrets.GH_APP_PRIVATE_KEY" in wf and "add-mask" in wf
+    assert "secrets.GH_APP_PRIVATE_KEY" in wf
+    job = JOBS["reports"]
+    nothing_new = {"record": {"outputs": {"recorded": "0"}}}
+    assert [i for i, _ in jr.plan(job, "pipeline", assume=nothing_new)] == ["store", "record"]
+    assert [i for i, _ in jr.plan(job, "manual", assume=nothing_new)][-1] == "save"
+    assert "save" in [i for i, _ in jr.plan(job, "pipeline", assume={
+        "record": {"outputs": {"recorded": "2"}}})]
+    import inspect
+    from scripts import reports_store
+    assert "ci_env.mask(" in inspect.getsource(reports_store.open_store), \
+        "the store's git credential is masked"
     # Pages switched off costs the publishing only: recorded, built, kept on the store
     import yaml
     steps = {st.get("name"): st for st in yaml.safe_load(wf)["jobs"]["publish"]["steps"]}
     # ...asked quietly (no error, no warning when Pages is a chosen "off")
     assert "repos/$GITHUB_REPOSITORY/pages" in steps["Is GitHub Pages on?"]["run"]
+    assert steps["Is GitHub Pages on?"]["if"] == "steps.store.outputs.publish == 'true'"
     check = steps["Is GitHub Pages on?"]["run"]
     assert "Pages is not enabled" not in steps and "::warning::" not in check
     # only "Not Found" is off; any other failure is asked again, then fails loudly
     assert '*"HTTP 404"*)' in check and "::error::Could not ask GitHub" in check
-    for name in ("Build the site", "Keep a copy of the pages on the store", "Save the results store"):
-        assert "has_pages" not in steps[name]["if"], name
+    site = next(n for n in steps if "--phase site" in str(steps[n].get("run")))
+    assert "has_pages" not in steps[site]["if"], "built and kept whether Pages is on or not"
     for name in ("Configure Pages", "Upload the site", "Deploy to GitHub Pages"):
         assert steps[name]["if"] == "steps.has_pages.outputs.on == 'true'", name
     assert "steps.has_pages.outputs.on" in steps["Summary"]["run"]
@@ -568,8 +589,10 @@ def test_allure_history_survives_the_cache():
     a4 = (root / "agent4_runner.yml").read_text()
     path = a4[a4.index("name: pytest-report-"):]
     assert path.index("!reports/allure-report/") < path.index("reports/allure-report/history/")
-    assert "Restore Allure history from the results store" in a4
-    assert "store/allure-history" in (root / "reports.yml").read_text()
+    from scripts.qa_job import JOBS
+    assert any(s.id == "allure_history" for s in JOBS["agent4-test"].steps)
+    store = (root.parents[1] / "scripts" / "reports_store.py").read_text()
+    assert '"allure-history"' in store
 
 
 def test_latest_run_lists_what_needs_a_look_failed_first(tmp_path):
@@ -592,12 +615,12 @@ def test_runs_in_the_same_minute_get_a_bar_each(tmp_path):
     from scripts import build_site as bs
     store = tmp_path / "store"
     for i in (1, 2):
-        run = sample_run(i, "2026-11-11T03:05:00Z")
+        run = sample_run(i, f"{RECENT}T03:05:00Z")
         rs.append(store, run, rs.case_records(sample_xml(), run))
     out = tmp_path / "site"
     assert bs.main(["--store", str(store), "--out", str(out), "--no-tracker"]) == 0
     page = (out / "history.html").read_text(encoding="utf-8")
-    assert '"x": ["1", "2"]' in page and 'ticktext:["2026-11-11 03:05", "2026-11-11 03:05"]' in page
+    assert '"x": ["1", "2"]' in page and 'ticktext:["%s 03:05", "%s 03:05"]' % (RECENT, RECENT) in page
 
 
 def test_a_story_without_a_coverage_map_lists_its_test_cases_not_gaps():
@@ -692,3 +715,50 @@ def test_a_reworded_row_says_so():
     ac2 = next(r for r in rows if r["criterion"] == "AC2")
     assert (ac2["test_case"], ac2["result"]) == ("TC-2", "passed")
     assert "earlier title" in _test_case_cell(ac2)
+
+
+def test_the_store_opens_through_the_hosts_git_sign_in_and_takes_the_allure_report(
+        tmp_path, monkeypatch, capsys):
+    """scripts/reports_store.py: git signs in as the repository host says
+    (the credential masked), and the latest run's one-file Allure report and
+    its history come from the run's artifact - or a note page when it is gone."""
+    import io
+    import json
+    import subprocess
+    import zipfile
+    from types import SimpleNamespace as NS
+    from scripts import reports_store
+    calls, masked = [], []
+    host = NS(git_http_auth=lambda token: ("http.x.extraheader", f"AUTH basic {token}-b64"),
+              git_identity=lambda: ("bot", "bot@x"))
+    monkeypatch.setattr(reports_store, "_host", lambda: (NS(credentials=lambda: ("TOK", "R")), host))
+    monkeypatch.setattr(reports_store, "_git", lambda *a, cwd=None, check=True: calls.append(a))
+    monkeypatch.setattr(reports_store, "_branch", lambda: "store-branch")
+    monkeypatch.setattr(reports_store.ci_env, "mask", masked.append)
+    monkeypatch.setattr(reports_store.subprocess, "run",
+                        lambda cmd, **k: subprocess.CompletedProcess(cmd, 2))     # no branch yet
+    monkeypatch.setenv("TOK", "t0k")
+    assert reports_store.open_store(tmp_path / "store") == 0
+    assert ("config", "--local", "http.x.extraheader", "AUTH basic t0k-b64") in calls
+    assert masked == ["t0k-b64"]
+    assert calls[-1][:4] == ("worktree", "add", "--orphan", "-b")
+    store, site = tmp_path / "s", tmp_path / "site"
+    store.mkdir()
+    (store / "runs.jsonl").write_text(json.dumps({"run_id": 42}) + "\n")
+    monkeypatch.setattr("core.results_store.read_runs", lambda s: [{"run_id": 42}])
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("allure-single/index.html", "<html>report</html>")
+        zf.writestr("allure-report/history/history.json", "[]")
+    asked = []
+    host.run_artifact_zip = lambda run, name: asked.append((run, name)) or buf.getvalue()
+    assert reports_store.take_allure(store, site) == 0
+    assert asked == [("42", "pytest-report-42")]
+    assert (site / "allure" / "index.html").read_text() == "<html>report</html>"
+    assert (store / "allure-history" / "history.json").is_file()
+    host.run_artifact_zip = lambda run, name: None
+    assert reports_store.take_allure(store, site) == 0
+    assert "no longer available" in (site / "allure" / "index.html").read_text()
+    host.run_artifact_zip = lambda run, name: b"PK\x03\x04 cut short"
+    assert reports_store.take_allure(store, site) == 0, "a corrupt artifact is not a failure"
+    assert "no longer available" in (site / "allure" / "index.html").read_text()

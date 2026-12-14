@@ -11,7 +11,7 @@
 #
 # WHAT IT DOES:
 #   For each Story with label `ai-ready` (and not `ai-processed` or
-#   `ai-skip`), Agent 1 calls the LLM to draft Jira Test Case issues
+#   `ai-skip`), Agent 1 calls the LLM to draft Test Case issues in the tracker
 #   (typically 3-7 per story), links them to the parent Story, and
 #   adds the `ai-processed` label so the next scan skips it.
 #
@@ -28,16 +28,17 @@
 #   processing, expand the cron range or trigger manually.
 #
 # REQUIRED REPO SECRETS:
-#   - OPENAI_API_KEY  (LLM API key / bearer token)
-#   - JIRA_URL, JIRA_EMAIL, JIRA_API_TOKEN, JIRA_PROJECT_KEY
+#   - the model provider's key (model_provider.type; the default
+#     openai_compatible provider: OPENAI_API_KEY) - .github/actions/model-settings
+#   - the tracker adapter's settings - .github/actions/tracker-settings
 #
 # REQUIRED REPO VARIABLES (Settings -> Secrets and variables -> Variables):
-#   - OPENAI_API_BASE  (LLM API base URL)
-#   - LLM_MODEL        (e.g., claude-opus-4-6, gpt-4o)
+#   - the model provider's endpoint (openai_compatible: OPENAI_API_BASE)
+#   - LLM_MODEL        (optional: model_provider.default_model in config.yaml)
 #   - LLM_MODEL_LIGHT  (optional) cheaper model for Agents 1 & 5 only.
 #                      Agents 2 & 3 always use LLM_MODEL.
 #
-# NOTE: Agent 1 does NOT push code or open PRs — it only writes to Jira.
+# NOTE: Agent 1 does NOT push code or open PRs — it only writes to the tracker.
 #   No GitHub PAT or contents:write permission is needed here.
 # ─────────────────────────────────────────────────────────────
 
@@ -47,11 +48,11 @@ on:
   workflow_dispatch:
     inputs:
       story_key:
-        description: "Optional: process a single story (e.g., SCRUM-30). Leave blank to scan all ai-ready stories."
+        description: "Optional: process a single story (e.g., PRJ-30). Leave blank to scan all ai-ready stories."
         required: false
         default: ""
       dry_run:
-        description: "Dry run — generate test case drafts but don't create Jira tickets"
+        description: "Dry run — generate test case drafts but don't create tracker issues"
         required: false
         type: boolean
         default: false
@@ -91,15 +92,17 @@ on:
 # rule through repository_dispatch: GitHub drops most scheduled runs of a
 # quiet repository (3 Nov 2026: none had started by 14:00 IST).
 
-# Agent 1 only writes to Jira — no contents/pull-requests permissions needed.
+# Agent 1 only writes to the tracker — no contents/pull-requests permissions needed.
 permissions:
   contents: read
   actions: write        # start the next scan while stories wait (core/handoff.py)
+  # the framework's image (QA_IMAGE) from ghcr.io, public or private
+  packages: read
 
 # Prevent overlapping scans. If a previous scan is still running when the
 # next cron fires, the new run waits in a queue rather than starting in
 # parallel. Without this, two concurrent scans could race to label the
-# same story and create duplicate Jira test case issues.
+# same story and create duplicate test case issues.
 concurrency:
   group: agent1-analyst
   cancel-in-progress: false
@@ -108,6 +111,15 @@ jobs:
   analyze:
     name: Draft Test Cases
     runs-on: ubuntu-latest
+    # The framework's container image, when the project runs from it (the
+    # variable QA_IMAGE, e.g. <registry>/qa-agents-framework:<version>): every
+    # step runs inside it and .github/actions/qa-framework finds the framework
+    # there. Unset (empty), the job runs on the runner as before. bash -e is
+    # the runner's own default shell; a container's would be sh.
+    container: ${{ vars.QA_IMAGE }}
+    defaults:
+      run:
+        shell: bash -e {0}
     timeout-minutes: 10  # cap: 2 stories × ~2 min/story + setup overhead
 
     steps:
@@ -128,7 +140,8 @@ jobs:
           # repository_dispatch: client_payload.project
           project: ${{ github.event.inputs.project || github.event.client_payload.project }}
 
-      - name: Set up Python 3.13
+      - if: env.QA_IN_IMAGE != 'true'
+        name: Set up Python 3.13
         uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5
         with:
           python-version: "3.13"
@@ -137,6 +150,9 @@ jobs:
       - name: Install Python dependencies
         id: deps
         run: |
+          # Image mode: the step succeeds (a later step reads its outcome); the
+          # framework's image has them already.
+          if [ "${QA_IN_IMAGE:-}" = "true" ]; then echo "The framework's image has them already."; exit 0; fi
           python -m pip install --upgrade pip
           pip install --require-hashes -r "$QA_FRAMEWORK_ROOT/requirements.lock"
 
@@ -148,94 +164,34 @@ jobs:
           secrets: ${{ toJSON(secrets) }}
           vars: ${{ toJSON(vars) }}
 
-      - name: Record the stories waiting before the run
-        # The restart step below starts this agent again only if the run took
-        # one of these: a story it skips (a blocked one) stays waiting, and
-        # restarting would repeat the skip (core/handoff.py).
-        if: github.event.inputs.dry_run != 'true'
-        continue-on-error: true
-        run: python -m scripts.start_agent --agent agent1_analyst --record-waiting reports/handoff_waiting.json
+      - name: The model provider's settings (the ones its adapter declares)
+        # Every later step of the job has them; the job runner (core/job_runner.py)
+        # gives the provider's key to the agents' own steps only.
+        if: ${{ !cancelled() }}
+        uses: ./.github/actions/model-settings
+        with:
+          secrets: ${{ toJSON(secrets) }}
+          vars: ${{ toJSON(vars) }}
 
-      - name: Run Agent 1
-        working-directory: ${{ env.QA_DIR || '.' }}
+      - name: Agent 1 (qa job agent1 - the steps, their order and conditions)
+        # The job's steps - record the stories waiting, run Agent 1 (a story
+        # or a scan), start it again while stories wait - are the framework's
+        # (scripts/qa_job.py), the same on every CI system. This file keeps
+        # what is GitHub's: the triggers, the secrets, the checkout.
+        # Not when the run stopped before its checkout and dependencies:
+        # there is no script to start (12 Nov 2026: 'No module named
+        # scripts' after a red first step).
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         env:
-          # Inputs reach the script as variables, never as text spliced into it.
-          IN_STORY_KEY: ${{ github.event.inputs.story_key }}
-          IN_SPRINT: ${{ github.event.inputs.sprint }}
-          IN_DRY_RUN: ${{ github.event.inputs.dry_run }}
-          # LLM credentials (any OpenAI-compatible endpoint)
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-          OPENAI_API_BASE: ${{ vars.OPENAI_API_BASE }}
-          # Model routing (backlog 1.2). Agent 1 designs test cases — a
-          # Sonnet-class model handles this well at a fraction of Opus pricing.
-          # Kept in the Anthropic family so structured-output behaviour and the
-          # tuned prompt rules carry over unchanged. Override with the
-          # LLM_MODEL_LIGHT repo variable; falls back to LLM_MODEL, then Opus.
-          LLM_MODEL: ${{ vars.LLM_MODEL_LIGHT || vars.LLM_MODEL || 'claude-opus-4-6' }}
-          # A provider outage (5xx, timeout) falls back once to this model;
-          # the run says so where it posts (core/llm_client.py).
-          LLM_MODEL_FALLBACK: ${{ vars.LLM_MODEL_FALLBACK || vars.LLM_MODEL || 'claude-opus-4-6' }}
-
-          # Optional pricing (USD per 1M tokens) for real cost numbers in logs.
-          # Set as repo Variables; leave unset to log token counts only.
+          QA_JOB_STATUS: ${{ job.status }}
+          # The model: its key (only the agent's own step gets it) and routing
+          # (Agent 1: LLM_MODEL_LIGHT, else LLM_MODEL, else the framework's default).
+          LLM_MODEL_LIGHT: ${{ vars.LLM_MODEL_LIGHT }}
+          LLM_MODEL: ${{ vars.LLM_MODEL }}
+          LLM_MODEL_FALLBACK: ${{ vars.LLM_MODEL_FALLBACK }}
           LLM_PRICE_INPUT_PER_1M: ${{ vars.LLM_PRICE_INPUT_PER_1M }}
           LLM_PRICE_OUTPUT_PER_1M: ${{ vars.LLM_PRICE_OUTPUT_PER_1M }}
-
-          # Jira credentials
-          # Optional — needed only when config.yaml uses sprint: "auto".
-        run: |
-          # Pick the right CLI mode based on trigger:
-          #   - workflow_dispatch with story_key → process that single story
-          #   - workflow_dispatch with no story_key → scan mode
-          #   - schedule (cron) → always scan mode (no inputs available)
-          # Optional flags as arrays: an empty one passes nothing, and a flag
-          # with a value stays one argument each (shellcheck SC2086).
-          DRY_RUN_FLAG=()
-          if [ "$IN_DRY_RUN" = "true" ]; then
-            DRY_RUN_FLAG=(--dry-run)
-          fi
-
-          # Build optional --sprint flag. Only used in scan mode.
-          # Cron runs never have inputs, so this is always blank on schedule trigger.
-          # One argument however many words the sprint's name has ("SCRUM
-          # Sprint 1" was split into three before).
-          SPRINT_FLAG=()
-          if [ -n "$IN_SPRINT" ]; then
-            SPRINT_FLAG=(--sprint "$IN_SPRINT")
-          fi
-
-          if [ -n "$IN_STORY_KEY" ]; then
-            echo "Mode: single story ($IN_STORY_KEY) — manual trigger"
-            python -m agents.agent1_analyst --story "$IN_STORY_KEY" "${DRY_RUN_FLAG[@]}"
-          else
-            echo "Mode: scan (process up to max_stories_per_run from config.yaml)"
-            echo "Trigger: ${{ github.event_name }}"
-            python -m agents.agent1_analyst --scan "${DRY_RUN_FLAG[@]}" "${SPRINT_FLAG[@]}"
-          fi
-
-      - name: Start Agent 1 again while stories wait
-        # More stories waited than max_stories_per_run: the next run starts
-        # now instead of at a schedule GitHub may drop (core/handoff.py).
-        # Also after a red run: a run is red when one story needs a person,
-        # and on 4 Nov 2026 that stopped the chain for every other story
-        # waiting (the schedule, its only other path, rarely starts). No retry
-        # loop: it starts again only if the run took a story that waited
-        # (core/handoff.py), and handoff.max_chain bounds it.
-        # Not when the run stopped before its checkout and dependencies:
-        # there is no script to start, and nothing ran that a restart
-        # follows (12 Nov 2026: 'No module named scripts' after a red
-        # first step).
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' && github.event.inputs.dry_run != 'true' }}
-        continue-on-error: true
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          GITHUB_REPO: ${{ github.repository }}
-          CHAIN: ${{ github.event.inputs.chain }}
-          STORY_KEY: ${{ github.event.inputs.story_key }}
-        # A one-story run took only its own story: judged by what waited
-        # before it, it would never start the scan the waiting stories need
-        # (its own start may have stood back for this run - core/handoff.py).
-        run: |
-          WAITED=(--waiting-before reports/handoff_waiting.json)
-          if [ -n "$STORY_KEY" ]; then WAITED=(); fi
-          python -m scripts.start_agent --agent agent1_analyst --previous-chain "$CHAIN" "${WAITED[@]}"
+          # The run's own token and repository: the restart starts this workflow.
+          QA_RUN_TOKEN: ${{ github.token }}
+          QA_RUN_REPO: ${{ github.repository }}
+        run: python -m scripts.qa job agent1

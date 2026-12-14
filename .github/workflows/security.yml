@@ -4,7 +4,8 @@
 #   - Dependencies: pip-audit reads requirements.lock (hashes checked) against
 #     the Python vulnerability databases. A finding fails the check unless
 #     SECURITY.md accepts it - each accepted id is listed there with its reason
-#     and passed below with --ignore-vuln.
+#     and how long it holds; an acceptance "until a fixed release" ends when the
+#     fix is published (scripts/audit_dependencies.py decides each finding).
 #   - Secrets: detect-secrets reads every tracked file; a finding the audited
 #     .secrets.baseline does not hold (by file and secret hash, not line) fails
 #     the check: remove the secret and rotate it, or - when it is not one - add
@@ -47,12 +48,10 @@ jobs:
         run: pip install --require-hashes -r requirements-security.lock
 
       - name: Known vulnerabilities in the locked dependencies
-        # GHSA-6w46-j5rx-g56g (pytest's /tmp/pytest-of-<user> directory, a
-        # local-user attack): accepted in SECURITY.md until pytest-playwright
-        # allows pytest 9.
-        run: |
-          pip-audit --progress-spinner off --require-hashes --disable-pip \
-            -r requirements.lock --ignore-vuln GHSA-6w46-j5rx-g56g
+        # Each finding is decided by SECURITY.md's "Accepted vulnerabilities"
+        # table, never by a list here: not named there fails; accepted "until a
+        # fixed release" fails once that release is out.
+        run: python -m scripts.audit_dependencies --requirements requirements.lock
 
       - name: Secrets in the tracked files
         # By file and secret hash, never by line: a line added above a known

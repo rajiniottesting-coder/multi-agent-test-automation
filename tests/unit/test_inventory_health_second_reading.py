@@ -152,19 +152,35 @@ def _steps():
 
 
 def test_the_workflow_verifies_once_more_only_when_the_application_is_up():
-    s = _steps()
-    retry = s["retry"]
-    assert "steps.verify.outputs.code != '0'" in retry["if"]
-    assert "d.get('available') is True" in retry["run"]
-    assert "check_inventory_staleness" in retry["run"]
-    assert retry["run"].index("rm -f reports/drift.json") \
-        < retry["run"].index("check_inventory_staleness"), \
+    """Inventory Health runs `qa job inventory-health`: a second reading only
+    after a failed first one and only when the probe found the application up;
+    the first reading's report removed before it; the report step after,
+    with the tracker's settings handed on before its phase."""
+    from core import job_runner as jr
+    from scripts.qa_job import JOBS
+    job = JOBS["inventory-health"]
+    by = {s.id: s for s in job.steps}
+    probe_up = {"reports/app_probe.json": {"available": True}}
+    failed = {"verify": {"outputs": {"code": "1"}}}
+    retry = dict(jr.plan(job, "schedule", assume=failed, files=probe_up))["retry"]
+    assert retry[2] == "scripts.check_inventory_staleness"
+    assert by["retry"].remove == ("reports/drift.json",), \
         "the first reading's report is never handed on in place of the second"
-    names = list(s)
-    assert names.index("probe") < names.index("retry") < names.index("Report")
-    report = s["Report"]
-    assert report["env"]["RETRY_CODE"] == "${{ steps.retry.outputs.code }}"
-    assert "--alert" in report["run"]
+    down = dict(jr.plan(job, "schedule", assume=failed,
+                        files={"reports/app_probe.json": {"available": False}}))
+    assert down["retry"] is None, "not known to be up: no second reading"
+    passed = [i for i, _ in jr.plan(job, "schedule", assume={"verify": {"outputs": {"code": "0"}}})]
+    assert "retry" not in passed and "probe" not in passed
+    ids = [s.id for s in job.steps]
+    assert ids.index("probe") < ids.index("retry") < ids.index("report")
+    report = dict(jr.plan(job, "schedule", assume={**failed, "retry": {"outputs": {"code": "0"}}},
+                          files=probe_up))["report"]
+    assert report[report.index("--retry-code") + 1] == "0" and "--alert" in report
+    assert by["report"].phase == "report" and by["retry"].phase == "check"
+    s = _steps()
     uses = [str(v.get("uses", "")) for v in s.values()]
+    names = list(s)
     at = next(i for i, u in enumerate(uses) if u.endswith("/actions/tracker-settings"))
-    assert names.index("retry") < at < names.index("Report"), "the tracker's settings reach the report"
+    report_step = next(i for i, n in enumerate(names) if "--phase report" in str(s[n].get("run")))
+    check_step = names.index("check")
+    assert check_step < at < report_step, "the tracker's settings reach the report"

@@ -337,6 +337,8 @@ def test_the_nightly_run_has_its_own_group_and_no_story_report():
 
 
 def test_the_triage_runs_only_after_runs_on_main():
+    from core import job_runner as jr
+    from scripts.qa_job import JOBS
     triage = _wf()["jobs"]["triage"]
     cond = triage["if"]
     assert triage["needs"] == "test" and cond.startswith(
@@ -350,8 +352,12 @@ def test_the_triage_runs_only_after_runs_on_main():
     steps = triage["steps"]
     download = next(s for s in steps if "Download" in s["name"])
     assert download.get("continue-on-error") is True, "a missing report is triaged, not a crash"
-    assert "scripts.triage_failures" in steps[-1]["run"]
-    assert _wf()["jobs"]["test"]["outputs"]["push_e2e"] == "${{ steps.changes.outputs.inventory }}"
+    assert "qa job agent4-triage --phase triage" in steps[-1]["run"]
+    assert [i for i, _ in jr.plan(JOBS["agent4-triage"], "schedule")][-1] == "triage"
+    assert _wf()["jobs"]["test"]["outputs"]["push_e2e"] == "${{ steps.detect.outputs.push_e2e }}"
+    c = jr.Ctx("push", {}, steps={"changes": {"outcome": "success",
+                                               "outputs": {"inventory": "false"}}})
+    assert JOBS["agent4-test"].exports["push_e2e"](c) == "false"
 
 
 def test_the_settings_are_shipped():

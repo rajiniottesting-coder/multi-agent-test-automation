@@ -109,6 +109,7 @@ def run(tracker, junit: Path, run_url: str, features_dir: Path, dry_run: bool = 
     untraced = list(result.get("unmapped") or [])
     stale = list(result.get("stale_trace") or [])
     if untraced or stale:
+        from integrations.tracker import marker_label
         alert(tracker, UNMAPPED, f"{len(untraced) + len(stale)} defect trace(s) on main need "
                                  "a person",
               f"Run: {run_url}\n\n"
@@ -117,7 +118,7 @@ def run(tracker, junit: Path, run_url: str, features_dir: Path, dry_run: bool = 
               + ("Traced to an issue that no longer exists (a deleted or moved test case "
                  "or story - fix the scenario's marker or `defects.trace_owners`):\n"
                  + "\n".join(f"- {k}" for k in stale[:25]) + "\n\n" if stale else "")
-              + "For an untraced one, nothing traces its test: no `# JIRA:` marker on the scenario, no "
+              + f"For an untraced one, nothing traces its test: no `# {marker_label()}:` marker on the scenario, no "
                 "story shared by the marked scenarios of its feature file, and no "
                 "`defects.trace_owners` entry for the file. Add a marker (scripts/"
                 "backfill_markers.py), or map the file in config.yaml. The next update "

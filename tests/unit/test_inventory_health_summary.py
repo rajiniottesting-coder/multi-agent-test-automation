@@ -177,28 +177,33 @@ def _steps():
 
 
 def test_the_check_runs_only_when_the_verifier_did_not_pass_and_spends_nothing():
-    steps = _steps()
-    names = [s.get("name") or "" for s in steps]
-    i_verify = next(i for i, s in enumerate(steps) if s.get("id") == "verify")
-    i_probe = next(i for i, s in enumerate(steps) if s.get("id") == "probe")
-    i_report = names.index("Report")
-    assert i_verify < i_probe < i_report
-    probe = steps[i_probe]
-    assert "steps.verify.outputs.code != '0'" in probe["if"]
-    assert probe.get("continue-on-error") is True
-    assert "scripts.app_probe" in probe["run"] and "reports/app_probe.json" in probe["run"]
-    assert "secrets." not in str(probe), "public pages: the check holds no credential"
-    assert not any(k for k in (probe.get("env") or {}) if "KEY" in k or "TOKEN" in k), \
-        "no model and no token"
+    from core import job_runner as jr
+    from scripts.qa_job import JOBS
+    job = JOBS["inventory-health"]
+    by = {s.id: s for s in job.steps}
+    ids = [s.id for s in job.steps]
+    assert ids.index("verify") < ids.index("probe") < ids.index("report")
+    probe = by["probe"]
+    assert probe.allow_failure
+    assert [i for i, _ in jr.plan(job, "schedule", assume={"verify": {"outputs": {"code": "0"}}})
+            ].count("probe") == 0
+    argv = dict(jr.plan(job, "schedule", assume={"verify": {"outputs": {"code": "1"}}}))["probe"]
+    assert argv[2:] == ["scripts.app_probe", "--report", "reports/app_probe.json"]
+    assert probe.creds == (), "public pages: the check holds no credential - no model, no token"
 
 
 def test_the_report_uses_the_script_and_keeps_the_evidence():
-    steps = _steps()
-    report = next(s for s in steps if s.get("name") == "Report")
-    assert report["if"] == "always()"
-    assert "scripts.inventory_health_report" in report["run"]
-    assert "--app-probe reports/app_probe.json" in report["run"]
+    from core import job_runner as jr
+    from scripts.qa_job import JOBS
+    job = JOBS["inventory-health"]
+    by = {s.id: s for s in job.steps}
+    report = by["report"]
+    assert report.when(jr.Ctx("schedule", {}, failed=True)), "always"
+    argv = dict(jr.plan(job, "schedule"))["report"]
+    assert argv[2] == "scripts.inventory_health_report"
+    assert argv[argv.index("--app-probe") + 1] == "reports/app_probe.json"
     assert "PYEOF" not in WF.read_text(encoding="utf-8"), "one summary, in one tested place"
+    steps = _steps()
     upload = next(s for s in steps if s.get("name") == "Upload report")
     assert "reports/app_probe.json" in upload["with"]["path"]
 

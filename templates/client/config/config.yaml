@@ -32,8 +32,9 @@
 #
 #   jira   - Atlassian Jira (default; adapter: integrations/jira_client.py)
 #
-# To add another: implement the Protocol, register it in tracker._ADAPTERS
-# (or call tracker.register_adapter at startup), then set the name here.
+# To add another: implement the Protocol in a module of this project that calls
+# tracker.register_adapter, name it in tracker.adapter_module below, then set
+# the name here - the framework (a release or the container image) is not edited.
 # ────────────────────────────────────────────────────────────
 # ────────────────────────────────────────────────────────────
 # Code host
@@ -49,6 +50,25 @@
 # ────────────────────────────────────────────────────────────
 repo_host:
   type: "github"
+  # Another platform: the project's own adapter (the RepoHost Protocol),
+  # imported before the host is looked up - a path from the project root or a
+  # dotted name (docs/REUSE_FOR_NEW_PROJECT.md). The framework is not edited.
+  # adapter_module: "adapters/gitlab_host.py"
+
+# ────────────────────────────────────────────────────────────
+# The model provider - which model API the agents call
+# (integrations/model_provider.py). The built-in "openai_compatible" serves
+# any endpoint speaking the OpenAI /v1/chat/completions protocol (OpenAI,
+# Azure OpenAI, LiteLLM and other gateways, self-hosted servers) and reads
+# OPENAI_API_KEY (secret) and OPENAI_API_BASE (variable). Another API: the
+# project's own provider module, which registers itself and declares its
+# variables (docs/REUSE_FOR_NEW_PROJECT.md). default_model: the model when
+# LLM_MODEL is not set.
+# ────────────────────────────────────────────────────────────
+model_provider:
+  type: "openai_compatible"
+  default_model: "claude-opus-4-6"
+  # adapter_module: "adapters/my_model_provider.py"
 
 # ────────────────────────────────────────────────────────────
 # Board column automation  (optional)
@@ -89,6 +109,10 @@ status_workflow:
 
 tracker:
   type: "jira"
+  # Another tracker: the project's own adapter (the Tracker Protocol),
+  # imported before the tracker is looked up - a path from the project root or
+  # a dotted name (docs/REUSE_FOR_NEW_PROJECT.md). The framework is not edited.
+  # adapter_module: "adapters/linear_tracker.py"
   # One tracker request may take this long before it fails; the client
   # retries it with backoff. A hung connection no longer holds the job.
   request_timeout_s: 60
@@ -226,10 +250,13 @@ flaky_tests:
 # Agent 3's review (X7): the whole review prompt (instructions, references,
 # inventory and the changed files) stays under max_prompt_tokens; a larger
 # change is reviewed in parts - one model call each - at most max_parts; files
-# beyond them are named on the review as not reviewed.
+# beyond them are named on the review as not reviewed. max_output_tokens: room
+# for one part's answer, the model's reasoning included; a model with a lower
+# output limit needs a lower value.
 review:
   max_prompt_tokens: 100000
   max_parts: 3
+  max_output_tokens: 16384
 
 reporting:
   enabled: true

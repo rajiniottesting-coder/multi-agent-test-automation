@@ -596,16 +596,19 @@ def test_a_live_run_opens_the_proposal_and_respects_keys_in_flight(script_env, c
 # ── the workflow, the config and the host protocol ──────────────────────
 
 def test_the_drift_job_proposes_the_update_after_its_analysis():
-    wf = yaml.safe_load((ROOT / ".github/workflows/agent0_impact.yml").read_text(encoding="utf-8"))
-    steps = wf["jobs"]["drift"]["steps"]
-    names = [s.get("name", "") for s in steps]
-    i = names.index("Propose the inventory update as a pull request")
-    assert i > names.index("Check the inventory, then analyse the drift")
-    step = steps[i]
-    assert step["if"] == "always()"
-    assert "scripts.propose_inventory_update" in step["run"] and "--dry-run" in step["run"]
+    from core import job_runner as jr
+    from scripts.qa_job import JOBS
+    job = JOBS["agent0-drift"]
+    ids = [s.id for s in job.steps]
+    assert ids.index("propose") > ids.index("analyse")
+    files = {"reports/drift.json": True}
+    after_red = [i for i, _ in jr.plan(job, "manual", {}, files=files,
+                                       assume={"analyse": {"outcome": "failure"}})]
+    assert "propose" in after_red, "always()"
+    planned = dict(jr.plan(job, "manual", {"dry_run": "true"}, files=files))["propose"]
+    assert planned[2] == "scripts.propose_inventory_update" and "--dry-run" in planned
     # the agents' identity (F-30): its PR fires Agents 3 and 4, unlike the built-in token
-    assert step["env"]["GITHUB_TOKEN"] == "${{ steps.identity.outputs.token }}"
+    assert job.steps[ids.index("propose")].creds == ("agent",)
 
 
 def test_config_and_defaults_agree():

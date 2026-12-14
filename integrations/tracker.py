@@ -29,19 +29,21 @@ ADDING A TRACKER
 ----------------
 1. Write a class implementing `Tracker` (no inheritance needed — this is a
    structural Protocol, so a class matching the shape simply *is* a Tracker).
-2. Register it in `_ADAPTERS` below.
+2. Register it: `register_adapter("<name>", factory, required_env=[...],
+   optional_env=[...], issue_url=(variable, template))`, in a module of the
+   PROJECT that config.yaml names (`tracker.adapter_module`: a path from the
+   project root or a dotted name - integrations/project_adapters.py). The
+   framework imports it before any lookup, so a project consuming a release
+   or the container image adds a tracker without editing the framework.
 3. Set `tracker.type` in config.yaml.
-4. Replace the credential env vars in the workflows that talk to the tracker
-   (every workflow passing JIRA_* variables - `grep -l JIRA_
-   .github/workflows/*.yml` lists them). Each passes the adapter's variables
-   through an `env:` block, so a new adapter reading different names needs
-   them supplied.
+4. The variables it declares reach every job by their names
+   (.github/actions/tracker-settings, scripts/tracker_settings.py) and the
+   setup check asks for them: no workflow names a tracker's settings.
 5. If the tracker's issue ids are not PROJ-123, set `tracker.key_pattern` in
    config.yaml (key_pattern() below): branch names, scenario markers, coverage
    maps, reports and scripts all read keys through key_regex().
 
-Nothing in agents/ changes. Steps 1-3 and 5 are the Python contract; step 4 is
-the credential plumbing, which the Protocol deliberately does not cover.
+Nothing in agents/, core/ or the workflows changes.
 
 TEXT IS MARKDOWN
 ----------------
@@ -373,6 +375,14 @@ _ADAPTERS: dict[str, Any] = {
     "jira": _jira_adapter,
 }
 
+def _project_adapter() -> str:
+    """The project's own adapter module (`tracker.adapter_module`), imported
+    once before any lookup; "" or why it did not load
+    (integrations/project_adapters.py)."""
+    from integrations import project_adapters
+    return project_adapters.ensure("tracker")
+
+
 _cached: dict[str, Tracker] = {}
 
 # How each tracker shows one issue in a browser, built from its environment
@@ -386,6 +396,7 @@ _ISSUE_URLS: dict[str, tuple[str, str]] = {
 def issue_url(key: str, tracker_type: Optional[str] = None) -> Optional[str]:
     """The browser link of issue `key`, or None when it cannot be built (no
     key, an unknown tracker, or its base URL not set). Never raises."""
+    _project_adapter()
     try:
         kind = (tracker_type or _configured_type()).strip().lower()
         env, template = _ISSUE_URLS.get(kind, (None, None))
@@ -414,11 +425,15 @@ def get_tracker(tracker_type: Optional[str] = None, *, fresh: bool = False) -> T
     if not fresh and tracker_type in _cached:
         return _cached[tracker_type]
 
+    why = _project_adapter()
     if tracker_type not in _ADAPTERS:
         raise ValueError(
             f"Unknown tracker type {tracker_type!r}. "
             f"Available: {', '.join(sorted(_ADAPTERS))}. "
-            f"Add an adapter to integrations/tracker.py to support a new tool."
+            + (f"{why}. " if why else "")
+            + "Write an adapter for the Tracker Protocol (integrations/tracker.py) and "
+              "name its module in config.yaml tracker.adapter_module "
+              "(docs/REUSE_FOR_NEW_PROJECT.md)."
         )
 
     instance = _ADAPTERS[tracker_type]()
@@ -655,11 +670,13 @@ _OPTIONAL_ENV: dict[str, list] = {"jira": ["JIRA_BOARD_ID"]}
 def required_env(tracker_type: Optional[str] = None) -> list:
     """The variables the configured tracker adapter needs (empty when it
     declared none)."""
+    _project_adapter()
     return list(_REQUIRED_ENV.get((tracker_type or _configured_type()).strip().lower(), []))
 
 
 def optional_env(tracker_type: Optional[str] = None) -> list:
     """The variables the configured tracker adapter reads when they are set."""
+    _project_adapter()
     return list(_OPTIONAL_ENV.get((tracker_type or _configured_type()).strip().lower(), []))
 
 
@@ -687,6 +704,7 @@ def register_adapter(name: str, factory, required_env: Optional[list] = None,
 
 def registered_types() -> list[str]:
     """Names of the tracker adapters that can be constructed by name (E2)."""
+    _project_adapter()
     return sorted(_ADAPTERS)
 
 

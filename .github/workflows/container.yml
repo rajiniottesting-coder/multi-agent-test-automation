@@ -12,7 +12,12 @@
 # The checks: the image reports its version; a project made from
 # templates/client/ syncs its runtime files, passes the onboarding check (the
 # inventory a new project has not built is its one failure) and collects its
-# suite - all with the image's framework only.
+# suite - all with the image's framework only. Then the image, pushed as a CI
+# tag, runs a client project's GitHub job as its container (image mode: the
+# project's QA_IMAGE variable) - started with `sync --new` in the image, with
+# nothing of the framework's repository. A release tag also ships the image as
+# one file (docker save) on the release, for a project that loads it with no
+# registry at all.
 name: Container image
 
 on:
@@ -22,6 +27,8 @@ on:
       - ".dockerignore"
       - "requirements.lock"
       - "scripts/qa.py"
+      - "scripts/client_sync.py"
+      - ".github/actions/qa-framework/**"
       - ".github/workflows/container.yml"
   push:
     tags: ["v*"]
@@ -35,10 +42,14 @@ on:
         description: "The project folder mounted at /project for that dry run (examples/<app>; blank: this repository)"
         required: false
         default: "examples/todomvc"
+      consumer:
+        description: "Optional: a project in a public repository of its own (owner/name) - its checks and browser tests run on the image"
+        required: false
+        default: ""
 
 permissions:
   contents: read
-  packages: write        # push the image to GHCR - used only for a tag
+  packages: write        # push the image to GHCR: a tag's release, and the CI tag image mode runs
 
 concurrency:
   group: container-${{ github.ref }}
@@ -49,6 +60,8 @@ jobs:
     name: Build, check and publish the image
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    outputs:
+      ci_image: ${{ steps.ci.outputs.image }}
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
@@ -74,6 +87,65 @@ jobs:
             'import sys; from pathlib import Path; from scripts.release import contents_problems; p = contents_problems(Path("/opt/qa-framework")); [print(f"::error::the image: {x}") for x in p]; sys.exit(1 if p else 0)'
           docker run --rm --entrypoint sh qa-agents-framework:check -c \
             'for p in actionlint-py shellcheck-py; do if pip show -q "$p" 2>/dev/null; then echo "::error::the image holds the dev-only $p"; exit 1; fi; done; ! command -v shellcheck'
+          # The image is reused by other projects: no file in it names an
+          # application of this repository - its name, host, tracker key prefix
+          # or login roles, read from this repository's own projects
+          # (scripts/release.py app_identifiers).
+          docker run --rm -v "$GITHUB_WORKSPACE:/src:ro" --entrypoint python qa-agents-framework:check -c \
+            'import sys; from pathlib import Path; from scripts.release import app_identifiers, neutrality_problems
+          ids = app_identifiers(Path("/src")); p = neutrality_problems(Path("/opt/qa-framework"), ids)
+          print(f"application identifiers checked: {sorted(ids)}")
+          [print(f"::error::the image: {x}") for x in p]; sys.exit(1 if p or not ids else 0)'
+          # Every command the image offers - each agent and step - imports with
+          # the image's own dependencies (a module needing a package left out
+          # of the runtime lock fails here, not in a project's run). And so
+          # does every other module of the framework the image holds - the
+          # ones a job step runs by `python -m` that no command names.
+          docker run --rm --entrypoint python qa-agents-framework:check -c \
+            'import importlib, sys; from pathlib import Path; from scripts.qa import COMMANDS; bad = []
+          for name, (module, _) in sorted(COMMANDS.items()):
+              try:
+                  importlib.import_module(module)
+              except Exception as e:
+                  bad.append(f"{name} ({module}): {type(e).__name__}: {e}")
+          [print(f"::error::the image cannot run {b}") for b in bad]
+          print(f"{len(COMMANDS) - len(bad)} of {len(COMMANDS)} commands import in the image")
+          root = Path("/opt/qa-framework"); mods = sorted(
+              ".".join(f.relative_to(root).with_suffix("").parts)
+              for d in ("agents", "core", "integrations", "inventory_tools", "scripts", "validators", "config")
+              for f in (root / d).rglob("*.py") if f.name != "__init__.py")
+          missing = []
+          for module in mods:
+              try:
+                  importlib.import_module(module)
+              except BaseException as e:
+                  missing.append(f"{module}: {type(e).__name__}: {e}")
+          [print(f"::error::the image cannot import {m}") for m in missing]
+          print(f"{len(mods) - len(missing)} of {len(mods)} framework modules import in the image")
+          sys.exit(1 if bad or missing or not mods else 0)'
+          # Every job of the pipeline (scripts/qa_job.py JOBS) builds its
+          # steps in the image - each agent's and each maintenance job's.
+          docker run --rm --entrypoint python qa-agents-framework:check -c \
+            'import subprocess, sys; from scripts.qa_job import JOBS
+          bad = []
+          for n in sorted(JOBS):
+              r = subprocess.run([sys.executable, "-m", "scripts.qa", "job", n, "--plan"],
+                                 capture_output=True, text=True)
+              if r.returncode:
+                  bad.append(n)
+                  why = (r.stderr or r.stdout).strip()[-500:].replace(chr(10), " | ")
+                  print(f"::error::the image cannot plan the job {n}: {why}")
+          print(f"{len(JOBS) - len(bad)} of {len(JOBS)} jobs plan in the image")
+          sys.exit(1 if bad or not JOBS else 0)'
+          # Agent 4's report step renders the Allure report with what the image
+          # holds - no network, so neither the Allure CLI nor Java is fetched.
+          ALLURE_PROJECT="$RUNNER_TEMP/allure-project"
+          mkdir -p "$ALLURE_PROJECT/reports/allure-results"
+          printf '%s' '{"uuid":"0f0e0d0c-0000-4000-8000-000000000001","name":"sample","fullName":"sample","status":"passed","start":1,"stop":2}' \
+            > "$ALLURE_PROJECT/reports/allure-results/0f0e0d0c-0000-4000-8000-000000000001-result.json"
+          docker run --rm --network none -v "$ALLURE_PROJECT:/project" qa-agents-framework:check agent4-step allure
+          test -s "$ALLURE_PROJECT/reports/allure-single/index.html"
+          echo "the Allure report renders in the image, offline"
 
       - name: A project made from the template runs on the image
         run: |
@@ -103,6 +175,101 @@ jobs:
           set -e
           [ "$code" = 0 ] || [ "$code" = 5 ] || { echo "::error::collection failed ($code)"; exit 1; }
 
+      - name: A project's own tracker, repository host and model provider load in the image
+        # A project on other tools names its adapter modules in its own
+        # config.yaml (tracker / repo_host / model_provider.adapter_module);
+        # the image imports them from /project before it looks the tools up.
+        # Built here from the Protocols, so no tool is named; the image is not
+        # changed.
+        run: |
+          PROJECT="$RUNNER_TEMP/own-adapters"
+          cp -r templates/client "$PROJECT"
+          mkdir -p "$PROJECT/adapters"
+          cat > "$PROJECT/adapters/demo_tools.py" <<'PY'
+          from core.onboarding import protocol_members
+          from integrations import model_provider, repo_host, tracker
+
+          def _stub(proto):
+              return type("Demo" + proto.__name__, (), {
+                  m: (lambda self, *a, **k: None) for m in protocol_members(proto)})
+
+          tracker.register_adapter("demo-tracker", _stub(tracker.Tracker), required_env=[])
+          repo_host.register_adapter("demo-host", _stub(repo_host.RepoHost), required_env=[])
+          model_provider.register_provider("demo-model", _stub(model_provider.ModelProvider),
+                                           required_env=[])
+          PY
+          sed -i 's/^\(\s*\)type: "jira"/\1type: "demo-tracker"\n\1adapter_module: "adapters\/demo_tools.py"/' "$PROJECT/config/config.yaml"
+          sed -i 's/^\(\s*\)type: "github"/\1type: "demo-host"\n\1adapter_module: "adapters.demo_tools"/' "$PROJECT/config/config.yaml"
+          sed -i 's/^\(\s*\)type: "openai_compatible"/\1type: "demo-model"\n\1adapter_module: "adapters\/demo_tools.py"/' "$PROJECT/config/config.yaml"
+          chmod -R a+rwX "$PROJECT"
+          set +e
+          docker run --rm -v "$PROJECT:/project" qa-agents-framework:check onboard --root . \
+            | tee "$RUNNER_TEMP/own-adapters.txt"
+          set -e
+          grep -q "\[OK  \] tracker adapter: 'demo-tracker' is registered and complete" "$RUNNER_TEMP/own-adapters.txt" \
+            || { echo "::error::the project's own tracker adapter did not load in the image"; exit 1; }
+          grep -q "\[OK  \] repo host adapter: 'demo-host' is registered and complete" "$RUNNER_TEMP/own-adapters.txt" \
+            || { echo "::error::the project's own repository-host adapter did not load in the image"; exit 1; }
+          grep -q "\[OK  \] model provider adapter: 'demo-model' is registered and complete" "$RUNNER_TEMP/own-adapters.txt" \
+            || { echo "::error::the project's own model provider did not load in the image"; exit 1; }
+
+      - name: The application's login secrets (APP_USER_*, APP_PASSWORD*)
+        if: github.event_name == 'workflow_dispatch' && github.event.inputs.consumer != ''
+        uses: ./.github/actions/app-secrets
+        with:
+          secrets: ${{ toJSON(secrets) }}
+
+      - name: A consumer project in its own repository runs on the image (by hand)
+        # What a project consuming the shipped image does on any CI: mount
+        # itself at /project and run the image's commands - the readiness
+        # checks, its synced files, and its browser tests with the workers
+        # and browsers its test_run names. Only `docker run`; nothing here
+        # is particular to this CI.
+        if: github.event_name == 'workflow_dispatch' && github.event.inputs.consumer != ''
+        env:
+          CONSUMER: ${{ github.event.inputs.consumer }}
+        run: |
+          case "$CONSUMER" in */*) ;; *) echo "::error::consumer is owner/name"; exit 1;; esac
+          SRC="$RUNNER_TEMP/consumer"
+          git clone --depth 1 "https://github.com/$CONSUMER.git" "$SRC"
+          chmod -R a+rwX "$SRC"
+          # The application's login secrets the step above handed on, by name.
+          APP_ENV=()
+          while IFS= read -r name; do APP_ENV+=(-e "$name"); done \
+            < <(compgen -e | grep -E '^APP_(USER|PASSWORD)' || true)
+          echo "login secrets handed to the image: $(( ${#APP_ENV[@]} / 2 ))"
+          run() { docker run --rm -v "$SRC:/project" "${APP_ENV[@]}" -e CI=true qa-agents-framework:check "$@"; }
+          run version
+          set +e
+          run sync --root . --check; echo "sync check exit: $? (a project pinned to an older framework differs by design)"
+          run onboard --root . | tee "$RUNNER_TEMP/consumer-onboard.txt"
+          set -e
+          if grep "\[FAIL\]" "$RUNNER_TEMP/consumer-onboard.txt"; then
+            echo "::error::the consumer project fails a readiness check on the image"; exit 1
+          fi
+          # Agent 4's steps as commands, as templates/ci runs them on any CI:
+          # the workers and browsers come from the consumer's test_run.
+          mkdir -p "$SRC/reports" && : > "$SRC/agent4.env" && chmod -R a+rwX "$SRC"
+          out() { sed -n "s/^$1=//p" "$SRC/agent4.env" | tail -1; }
+          step() { docker run --rm -v "$SRC:/project" "${APP_ENV[@]}" -e CI=true \
+                     -e QA_OUTPUT_FILE=/project/agent4.env qa-agents-framework:check "$@"; }
+          py() { docker run --rm -v "$SRC:/project" "${APP_ENV[@]}" -e CI=true \
+                   --entrypoint python qa-agents-framework:check -m "$@"; }
+          step agent4-step test-run
+          echo "consumer test_run: workers=$(out workers) browsers=$(out browsers) test_data=$(out test_data)"
+          step agent4-step run --workers "$(out workers)"
+          py scripts.collapse_junit_reruns reports/junit.xml
+          py scripts.app_probe --report reports/app_probe.json || true
+          step agent4-step retry --workers "$(out workers)"
+          py scripts.finalise_junit reports/junit.xml --retry reports/junit-retry.xml --app-probe reports/app_probe.json
+          set +e
+          py scripts.run_summary | tee "$RUNNER_TEMP/consumer-summary.txt"
+          py scripts.finalise_junit --verdict reports/junit.xml --exit-code "$(out exit_code)" --expected-failures
+          code=$?
+          set -e
+          { echo "## Consumer $CONSUMER on the image"; cat "$RUNNER_TEMP/consumer-summary.txt"; } >> "$GITHUB_STEP_SUMMARY"
+          [ "$code" = 0 ] || { echo "::error::the consumer's browser tests failed on the image ($code)"; exit 1; }
+
       - name: The tracker's settings (the ones its adapter declares)
         if: github.event_name == 'workflow_dispatch' && github.event.inputs.story_key != ''
         env:
@@ -112,13 +279,21 @@ jobs:
           secrets: ${{ toJSON(secrets) }}
           vars: ${{ toJSON(vars) }}
 
+      - name: The model provider's settings (the ones its adapter declares)
+        # For the dry run below only (a run by hand with a story key).
+        if: github.event_name == 'workflow_dispatch' && github.event.inputs.story_key != ''
+        env:
+          QA_PROJECT_ROOT: ${{ github.workspace }}/${{ github.event.inputs.project }}
+        uses: ./.github/actions/model-settings
+        with:
+          secrets: ${{ toJSON(secrets) }}
+          vars: ${{ toJSON(vars) }}
+
       - name: Agent 1 from the image, dry run (by hand, with a story key)
         if: github.event_name == 'workflow_dispatch' && github.event.inputs.story_key != ''
         env:
           IN_STORY_KEY: ${{ github.event.inputs.story_key }}
           IN_PROJECT: ${{ github.event.inputs.project }}
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-          OPENAI_API_BASE: ${{ vars.OPENAI_API_BASE }}
           LLM_MODEL: ${{ vars.LLM_MODEL_LIGHT || vars.LLM_MODEL }}
           LLM_PRICE_INPUT_PER_1M: ${{ vars.LLM_PRICE_INPUT_PER_1M }}
           LLM_PRICE_OUTPUT_PER_1M: ${{ vars.LLM_PRICE_OUTPUT_PER_1M }}
@@ -126,13 +301,31 @@ jobs:
           python3 scripts/qa_project.py --project "$IN_PROJECT" >/dev/null   # a project folder, or refused
           SRC="$GITHUB_WORKSPACE/${IN_PROJECT:-.}"
           chmod -R a+rwX "$SRC"
-          # The tracker's settings by name (the step above handed them on).
+          # The tracker's and the model provider's settings by name (the
+          # steps above handed them on).
           TRACKER_ENV=()
-          for name in ${TRACKER_ENV_NAMES//,/ }; do TRACKER_ENV+=(-e "$name"); done
+          for name in ${TRACKER_ENV_NAMES//,/ } ${MODEL_ENV_NAMES//,/ }; do TRACKER_ENV+=(-e "$name"); done
           docker run --rm -v "$SRC:/project" \
-            -e OPENAI_API_KEY -e OPENAI_API_BASE -e LLM_MODEL -e LLM_PRICE_INPUT_PER_1M \
+            -e LLM_MODEL -e LLM_PRICE_INPUT_PER_1M \
             -e LLM_PRICE_OUTPUT_PER_1M "${TRACKER_ENV[@]}" -e CI=true \
             qa-agents-framework:check agent1 --story "$IN_STORY_KEY" --dry-run
+
+      - name: Push the CI tag the image-mode job runs
+        # Not for a pull request from a fork (its token cannot push). One tag
+        # per branch or pull request, replaced on each run.
+        id: ci
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OWNER: ${{ github.repository_owner }}
+          REF: ${{ github.ref_name }}
+        run: |
+          SLUG=$(echo "$REF" | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9\n' '-')
+          IMAGE="ghcr.io/$(echo "$OWNER" | tr '[:upper:]' '[:lower:]')/qa-agents-framework:ci-$SLUG"
+          echo "$GH_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker tag qa-agents-framework:check "$IMAGE"
+          docker push "$IMAGE"
+          echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
 
       - name: Publish the image (a release tag)
         if: startsWith(github.ref, 'refs/tags/v')
@@ -147,3 +340,135 @@ jobs:
           docker tag qa-agents-framework:check "$IMAGE"
           docker push "$IMAGE"
           echo "## Published $IMAGE" >> "$GITHUB_STEP_SUMMARY"
+
+  client-in-image:
+    # A client project's job as GitHub runs it in image mode (the project's
+    # QA_IMAGE variable is the job's `container`): the project is started in
+    # the image (`sync --new`: the template, the runtime files, the pipeline),
+    # its own copy of .github/actions/qa-framework finds the image's framework
+    # and checks nothing out, and the agents' commands run - as the image's
+    # user, in the runner's workspace.
+    name: A client project's job runs in the image (image mode)
+    needs: image
+    if: needs.image.outputs.ci_image != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    container:
+      image: ${{ needs.image.outputs.ci_image }}
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
+    defaults:
+      run:
+        shell: bash -e {0}
+    steps:
+      - name: The project's repository (as a client job starts)
+        # A client job starts with its checkout; the runner fetches the
+        # actions a job names before the container starts. A job that named
+        # none would have the actions folder created by Docker for the
+        # container (as root), and the project's own qa-framework action could
+        # not be fetched into it (run 48799793668: "Access to the path
+        # '.../_actions/_temp_...' is denied").
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+        with:
+          sparse-checkout: README.md
+          path: repository-checkout
+
+      - name: A new project, from the image alone
+        run: |
+          python -m scripts.client_sync --root "$GITHUB_WORKSPACE" --new
+          python -m scripts.client_sync --root "$GITHUB_WORKSPACE" --check
+          test -f "$GITHUB_WORKSPACE/.github/actions/qa-framework/action.yml"
+
+      - name: Find the framework (the project's own copy of the action)
+        id: fw
+        uses: ./.github/actions/qa-framework
+
+      - name: Which project
+        uses: ./.github/actions/qa-project
+
+      - name: The job runs the image's framework, nothing checked out
+        env:
+          MODE: ${{ steps.fw.outputs.mode }}
+        run: |
+          echo "mode=$MODE root=$QA_FRAMEWORK_ROOT project=$QA_PROJECT_ROOT in_image=$QA_IN_IMAGE uid=$(id -u)"
+          test "$MODE" = image && test "$QA_IN_IMAGE" = true
+          test "$QA_FRAMEWORK_ROOT" = /opt/qa-framework && test "$QA_PROJECT_ROOT" = "$GITHUB_WORKSPACE"
+          test ! -e "$GITHUB_WORKSPACE/.qa-framework"
+          # The tools the synced pipeline calls besides Python (Dockerfile).
+          for tool in gh git java; do command -v "$tool" >/dev/null || { echo "::error::the image has no $tool"; exit 1; }; done
+          gh --version | head -1
+          python -m scripts.onboarding_check --root "$QA_PROJECT_ROOT" | tee "$RUNNER_TEMP/onboard.txt"
+          grep -q "\[OK  \] config: schema" "$RUNNER_TEMP/onboard.txt"
+          if grep "\[FAIL\]" "$RUNNER_TEMP/onboard.txt" | grep -v "\[FAIL\] inventory:"; then
+            echo "::error::the new project fails a check other than its inventory"; exit 1
+          fi
+          python -m scripts.agent4_steps test-run
+          python -m pytest --collect-only -q -p no:cacheprovider tests/step_defs || [ $? -eq 5 ]
+
+      - name: Agent 4's report renders in the job
+        run: |
+          mkdir -p reports/allure-results
+          printf '%s' '{"uuid":"0f0e0d0c-0000-4000-8000-000000000002","name":"sample","fullName":"sample","status":"passed","start":1,"stop":2}' \
+            > reports/allure-results/0f0e0d0c-0000-4000-8000-000000000002-result.json
+          python -m scripts.agent4_steps allure
+          test -s reports/allure-single/index.html
+          echo "image mode: the job ran from the image alone"
+
+  image-file:
+    # A release's image as one file on the release: `docker load -i <file>`
+    # on any machine, then push it to the project's own registry - nothing of
+    # this repository or its registry is needed afterwards.
+    name: Ship the image as a file (a release tag)
+    needs: image
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: write      # upload to the release
+      packages: read
+    steps:
+      - name: Save the published image
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OWNER: ${{ github.repository_owner }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          VERSION="${TAG#v}"
+          IMAGE="ghcr.io/$(echo "$OWNER" | tr '[:upper:]' '[:lower:]')/qa-agents-framework:$VERSION"
+          echo "$GH_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker pull "$IMAGE"
+          docker tag "$IMAGE" "qa-agents-framework:$VERSION"
+          FILE="qa-agents-framework-$VERSION-image.tar.gz"
+          docker save "qa-agents-framework:$VERSION" | gzip -6 > "$FILE"
+          sha256sum "$FILE" > "$FILE.sha256"
+          SIZE=$(stat -c %s "$FILE")
+          echo "FILE=$FILE" >> "$GITHUB_ENV"
+          echo "SIZE=$SIZE" >> "$GITHUB_ENV"
+          echo "$FILE: $SIZE bytes ($((SIZE / 1048576)) MiB); docker load -i $FILE gives qa-agents-framework:$VERSION" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep it with the run
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+        with:
+          name: image-file
+          path: |
+            ${{ env.FILE }}
+            ${{ env.FILE }}.sha256
+          retention-days: 90
+          compression-level: 0
+
+      - name: Attach it to the release
+        # The Release workflow creates the release from the same tag; wait for
+        # it. GitHub takes files up to 2 GiB.
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if [ "$SIZE" -ge 2147483648 ]; then
+            echo "::warning::the image file is $SIZE bytes, over GitHub's 2 GiB for a release file - it is kept as this run's artifact only"
+            exit 0
+          fi
+          for _ in $(seq 1 40); do gh release view "$TAG" >/dev/null 2>&1 && break; sleep 30; done
+          gh release upload "$TAG" "$FILE" "$FILE.sha256" --clobber
+          echo "attached to release $TAG: $FILE" >> "$GITHUB_STEP_SUMMARY"

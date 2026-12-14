@@ -101,7 +101,8 @@ make the pipeline DO. The table above answers it row by row; in short:
   lock and `detect-secrets` on every tracked file (`scripts/check_secrets.py`:
   compared with the audited baseline by file and secret hash, so a moved line
   is not a new finding), on every pull request, on `main`, weekly and by hand.
-  A new finding turns it red.
+  A new finding turns it red; a vulnerability is accepted only in the table
+  below, never in the workflow (`scripts/audit_dependencies.py`).
 - **Dependabot** proposes minor and patch updates for the pinned actions weekly; a new major version (which can change an action's inputs) is moved to by a person on purpose.
   GitHub runs a Dependabot pull request's workflows with the **Dependabot**
   secrets, not the Actions secrets: add the same names under *Settings ->
@@ -112,9 +113,20 @@ make the pipeline DO. The table above answers it row by row; in short:
 
 ### Accepted vulnerabilities
 
-| Id | Package | Why accepted | Review when |
+The Security workflow decides every finding by this table
+(`scripts/audit_dependencies.py`): a finding no row names (by its id or an
+alias) fails the check. A row accepted until **a fixed release** ends by itself:
+the check fails as soon as the package publishes a fixed version, so the
+upgrade cannot be forgotten. A row accepted until anything else holds until a
+person removes it. A row that names no current finding is reported as stale.
+
+| Id | Package | Why accepted | Accepted until |
 |---|---|---|---|
-| GHSA-6w46-j5rx-g56g (CVE-2025-71176) | pytest 8.3.3 (fixed in 9.0.3) | A local user on the same machine can pre-create `/tmp/pytest-of-<user>`. The pipeline runs on single-use GitHub-hosted runners; `pytest-playwright` 0.5.2 requires pytest below 9, and moving to it upgrades the whole browser stack. On a shared machine, run pytest with `--basetemp` pointing to a private directory | When `pytest-playwright` is upgraded |
+| GHSA-6w46-j5rx-g56g (CVE-2025-71176) | pytest 8.3.3 (fixed in 9.0.3) | A local user on the same machine can pre-create `/tmp/pytest-of-<user>`. The pipeline runs on single-use GitHub-hosted runners; `pytest-playwright` 0.5.2 requires pytest below 9, and moving to it upgrades the whole browser stack. On a shared machine, run pytest with `--basetemp` pointing to a private directory | `pytest-playwright` is upgraded |
+| PYSEC-2026-4403 (CVE-2026-111182, GHSA-8w9h-qcf8-jg86) | orjson 3.13.0 (no fixed release; every release from 3.10.6 affected) | Colliding keys in `orjson.loads()` can substitute one JSON object key for another. orjson comes only through the model client (`langchain-openai` -> `langsmith`), whose orjson calls serve LangSmith tracing, which the framework never turns on; each run is on a single-use runner. Accepted 11 Dec 2026 | A fixed release |
+| PYSEC-2026-4404 (CVE-2026-111186, GHSA-gxwc-9pfr-x84p) | orjson 3.13.0 (no fixed release) | Heap buffer overflow in `orjson.dumps()` when strings are followed by numbers. Same reach as above: only LangSmith tracing, off | A fixed release |
+| PYSEC-2026-4405 (CVE-2026-111189, GHSA-xx49-6mph-j9xm) | orjson 3.13.0 (no fixed release) | Use-after-free in `orjson.loads()` on a released memoryview. Same reach as above | A fixed release |
+| PYSEC-2026-4406 (CVE-2026-120506, GHSA-x24x-6cph-g679) | orjson 3.13.0 (no fixed release; 3.10.6 to 3.13.0 affected) | Heap buffer overflow in `orjson.dumps()` when closing nested arrays. Same reach as above | A fixed release |
 
 ## Secrets
 
