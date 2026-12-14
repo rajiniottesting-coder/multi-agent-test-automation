@@ -161,12 +161,19 @@ NOT_WORDING = frozenset({
     "_VERIFICATION_STATUS"})
 
 
+def _named(path: tuple, key: str) -> bool:
+    """A NOT_WORDING field: one of the inventory's own (top level) or a page's
+    (pages.<page>.<field>) - never an element or a note that happens to share
+    its name (elements.url, elements_notes.conditional)."""
+    return key in NOT_WORDING and (len(path) == 0 or (len(path) == 2 and path[0] == "pages"))
+
+
 def _walk(node, path=()):
     """(path, string) for every string VALUE in a JSON document that can be
-    the application's wording (not under a NOT_WORDING key)."""
+    the application's wording (not a NOT_WORDING field)."""
     if isinstance(node, dict):
         for k, v in node.items():
-            if k in NOT_WORDING:
+            if _named(path, k):
                 continue
             yield from _walk(v, path + (str(k),))
     elif isinstance(node, list):
@@ -176,12 +183,12 @@ def _walk(node, path=()):
         yield path, node
 
 
-def _replace_values(node, old: str, new: str):
+def _replace_values(node, old: str, new: str, path=()):
     if isinstance(node, dict):
-        return {k: v if k in NOT_WORDING else _replace_values(v, old, new)
+        return {k: v if _named(path, k) else _replace_values(v, old, new, path + (str(k),))
                 for k, v in node.items()}
     if isinstance(node, list):
-        return [_replace_values(v, old, new) for v in node]
+        return [_replace_values(v, old, new, path + (str(i),)) for i, v in enumerate(node)]
     if isinstance(node, str):
         return node.replace(old, new)
     return node
@@ -482,7 +489,7 @@ def _scoped_value_replace(text: str, old: str, new: str, pages,
 
     def walk(node, path):
         if isinstance(node, dict):
-            return {k: v if k in NOT_WORDING else walk(v, path + (str(k),))
+            return {k: v if _named(path, k) else walk(v, path + (str(k),))
                     for k, v in node.items()}
         if isinstance(node, list):
             return [walk(v, path + (str(i),)) for i, v in enumerate(node)]

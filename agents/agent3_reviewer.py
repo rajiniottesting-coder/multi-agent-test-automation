@@ -1222,6 +1222,32 @@ def format_review_as_markdown(report: ReviewReport, withdrawn_count: int = 0) ->
 # ─────────────────────────────────────────────────────────────
 # Core agent workflow
 # ─────────────────────────────────────────────────────────────
+def _with_patch(path: str, patch) -> str | None:
+    """This checkout's file (the base branch) with only the pull request's
+    changed lines applied - never the pull request's whole copy, which may
+    predate pages and elements merged since. None when a changed line is not
+    in the file exactly once (the update would not apply as written)."""
+    from pathlib import Path
+    from config.paths import PROJECT_ROOT
+    try:
+        text = (Path(PROJECT_ROOT) / path).read_text(encoding="utf-8")
+    except OSError:
+        return None
+    removed, added = [], []
+    for line in str(patch or "").splitlines():
+        if line.startswith("-") and not line.startswith("---"):
+            removed.append(line[1:])
+        elif line.startswith("+") and not line.startswith("+++"):
+            added.append(line[1:])
+    if not removed or len(removed) != len(added):
+        return None
+    for old, new in zip(removed, added):
+        if text.count(old) != 1:
+            return None
+        text = text.replace(old, new, 1)
+    return text
+
+
 def pending_context_update(host, head_branch: str) -> tuple[dict, str]:
     """({path: content}, note) of the story's open context-update pull request.
 
@@ -1243,8 +1269,14 @@ def pending_context_update(host, head_branch: str) -> tuple[dict, str]:
         if not prs:
             return {}, ""
         pr = prs[0]
-        files = {f["filename"]: f["content"] for f in host.get_pr_changed_files(pr["number"])
-                 if f.get("status") in ("added", "modified") and f.get("content") is not None}
+        files = {}
+        for f in host.get_pr_changed_files(pr["number"]):
+            if f.get("status") == "added" and f.get("content") is not None:
+                files[f["filename"]] = f["content"]
+            elif f.get("status") == "modified":
+                now = _with_patch(f["filename"], f.get("patch"))
+                if now is not None:
+                    files[f["filename"]] = now
     except Exception as e:                                         # noqa: BLE001
         logger.warning("Context update of %s not read: %s", m.group(1), e)
         return {}, ""
