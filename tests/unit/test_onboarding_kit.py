@@ -1366,3 +1366,23 @@ def test_a_step_definition_asking_for_a_missing_page_object_fails(synthetic_app)
     assert "fixtures" in {c.name for c in onboarding.run_checks(
         synthetic_app, inventory_file="qa/inventory.json")}
 
+
+
+def test_every_image_mode_job_can_pull_a_private_image_from_ghcr():
+    """A job that runs in the framework's image (`container: QA_IMAGE`) holds
+    `packages: read`, so the runner's own login to ghcr.io can pull the image
+    whether its package is public or private. Without it a private package
+    answers 403 (Setup run 49306780856; probe run on
+    validation/container-credentials: the same image pulled with
+    `packages: read`, refused without)."""
+    import yaml
+    seen = 0
+    for wf in sorted((REPO / ".github" / "workflows").glob("*.yml")):
+        data = yaml.safe_load(wf.read_text())
+        for name, job in (data.get("jobs") or {}).items():
+            if "vars.QA_IMAGE" not in str(job.get("container") or ""):
+                continue
+            seen += 1
+            perms = job.get("permissions") or data.get("permissions") or {}
+            assert perms.get("packages") == "read", f"{wf.name} {name}: no packages: read"
+    assert seen >= 20

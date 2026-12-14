@@ -54,6 +54,8 @@ on:
 
 permissions:
   contents: read
+  # the framework's image (QA_IMAGE) from ghcr.io, public or private
+  packages: read
 
 jobs:
   fix:

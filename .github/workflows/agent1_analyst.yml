@@ -96,6 +96,8 @@ on:
 permissions:
   contents: read
   actions: write        # start the next scan while stories wait (core/handoff.py)
+  # the framework's image (QA_IMAGE) from ghcr.io, public or private
+  packages: read
 
 # Prevent overlapping scans. If a previous scan is still running when the
 # next cron fires, the new run waits in a queue rather than starting in

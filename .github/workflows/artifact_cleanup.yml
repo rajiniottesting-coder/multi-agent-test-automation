@@ -26,6 +26,8 @@ on:
 permissions:
   actions: write                     # list and delete artifacts
   contents: read
+  # the framework's image (QA_IMAGE) from ghcr.io, public or private
+  packages: read
 
 concurrency:
   group: artifact-cleanup

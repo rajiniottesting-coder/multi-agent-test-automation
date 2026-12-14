@@ -44,6 +44,8 @@ permissions:
   actions: read
   pages: write
   id-token: write
+  # the framework's image (QA_IMAGE) from ghcr.io, public or private
+  packages: read
 
 concurrency:
   group: reports
