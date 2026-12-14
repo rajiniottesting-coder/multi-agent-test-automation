@@ -373,6 +373,23 @@ def _gone(tracker, key: str) -> bool:
         return True
 
 
+def _throwaway_of(tracker, owner) -> list:
+    """[the throw-away label] when the story the failing test belongs to
+    carries it (cleanup.delete_label), else []: a defect raised for a
+    throw-away story is throw-away too, so the clean-up and the reports treat
+    it as they treat its story (SCRUM-568, raised for SCRUM-566 on #737,
+    14 Dec 2026, carried only the triage's label). Best-effort."""
+    from core.ops_settings import section
+    throwaway = (section("cleanup").get("delete_label") or "").strip()
+    if not (throwaway and owner):
+        return []
+    try:
+        return [throwaway] if throwaway in (tracker.get_story(owner).get("labels") or []) else []
+    except Exception as e:                                         # noqa: BLE001
+        logger.warning("Story %s not read for its throw-away label: %s", owner, e)
+        return []
+
+
 def _trace(tracker, key: str, state: dict, before: dict, labels: list, s: dict,
            result: dict, dry_run: bool) -> None:
     """Link the defect to its test case and story, give it the story's
@@ -863,6 +880,7 @@ def triage(tracker, root, run_url: str, features_dir: Path, now: _dt.datetime | 
             labels = [s["label"]]
             if not (traced["test_case"] or traced["owner"]) and s.get("unmapped_label"):
                 labels.append(s["unmapped_label"])
+            labels += _throwaway_of(tracker, traced["owner"])
             key = create(s["issue_type"], summary, render(tracker, state), labels)
             result["raised"].append(key)
             failing_tests[test] = key
