@@ -38,3 +38,6 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+# Validation window E389 (never merged): a comment only, so Agent 4 runs and
+# Agent 5 reports on the throw-away story SCRUM-562.
