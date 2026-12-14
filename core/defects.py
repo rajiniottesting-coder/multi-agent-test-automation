@@ -377,8 +377,8 @@ def _throwaway_of(tracker, owner) -> list:
     """[the throw-away label] when the story the failing test belongs to
     carries it (cleanup.delete_label), else []: a defect raised for a
     throw-away story is throw-away too, so the clean-up and the reports treat
-    it as they treat its story (SCRUM-568, raised for SCRUM-566 on #737,
-    14 Dec 2026, carried only the triage's label). Best-effort."""
+    it as they treat its story (a defect raised for a throw-away story on
+    14 Dec 2026, #737, carried only the triage's label). Best-effort."""
     from core.ops_settings import section
     throwaway = (section("cleanup").get("delete_label") or "").strip()
     if not (throwaway and owner):

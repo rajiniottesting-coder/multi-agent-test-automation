@@ -30,14 +30,14 @@ project must do, or "Nothing to change".
 ### Fixed
 
 - A failure whose comparison already ignored letter case was diagnosed as
-  "letter case" (SCRUM-568: 'practise (window)' against 'practice', compared
-  with casefold): pytest's explanation prints each text and its casefold,
+  "letter case" (#737: two different headings compared with casefold):
+  pytest's explanation prints each text and its casefold,
   which match apart from case. The letter-case reading now needs a comparison
   that did not ignore case.
 
 - A defect raised for a throw-away story (the `cleanup.delete_label` label,
-  `test-data`) carried only the triage's label (SCRUM-568 for SCRUM-566), so
-  the clean-up and the reports treated it as a real defect. It now carries
+  `test-data`) carried only the triage's label (#737's raise-defect), so the
+  clean-up and the reports treated it as a real defect. It now carries
   its story's throw-away label.
 
 - A review fix (`/fix`) that the regeneration did not make in code was still

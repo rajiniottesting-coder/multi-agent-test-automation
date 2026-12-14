@@ -653,7 +653,7 @@ def diagnose(error_text: str) -> Diagnosis:
     text = error_text or ""
     # 4 Nov 2026: "Expected heading 'Order History' in 'ORDER HISTORY'"
     # read as unclassified; the heading was uppercased by CSS.
-    # 14 Dec 2026 (SCRUM-568): a casefolded comparison of two different texts
+    # 14 Dec 2026 (#737's raise-defect): a casefolded comparison of two different texts
     # was read as letter case - pytest printed each text and its casefold.
     if _differs_only_in_case(text) and not _CASE_IGNORED.search(text):
         return _LETTER_CASE
