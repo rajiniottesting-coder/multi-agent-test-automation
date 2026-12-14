@@ -2672,18 +2672,25 @@ def run_update(story_id: str, dry_run: bool = False, skip_if_blocked: bool = Fal
         # pull request was told it had "never been processed with markers",
         # and the label stayed for the next scan).
         if not dry_run:
-            open_pr = None
+            open_pr, looked = None, True
             try:
                 open_pr = get_repo_host().find_open_pr_for_story(story_id)
             except Exception as e:                                 # noqa: BLE001
+                looked = False
                 logger.warning(f"Open pull request of {story_id} not read: {e}")
             regenerate = load_agent_config().get("regenerate_label", "ai-regenerate")
-            why = (f"its scenarios are not on main yet - they are in its open pull request "
-                   f"#{open_pr['number']}. `ai-update` updates merged scenarios: merge that pull "
-                   f"request first, or add `{regenerate}` to regenerate it from the test cases "
-                   f"as they are now" if open_pr else
-                   f"no scenario on main carries its test cases' markers. Add `{regenerate}` "
-                   f"for a first markered generation")
+            if open_pr:
+                why = (f"its scenarios are not on main yet - they are in its open pull request "
+                       f"#{open_pr['number']}. `ai-update` updates merged scenarios: merge that "
+                       f"pull request first, or add `{regenerate}` to regenerate it from the "
+                       f"test cases as they are now")
+            elif looked:
+                why = (f"no scenario on main carries its test cases' markers. Add `{regenerate}` "
+                       f"for a first markered generation")
+            else:
+                why = ("no scenario on main carries its test cases' markers, and its open pull "
+                       "request could not be checked. If one is open, merge it first; else add "
+                       f"`{regenerate}` for a first markered generation")
             _hand_back_update(jira, story_id, RuntimeError(f"Nothing to update for {story_id}: {why}."))
         return {
             "story_id": story_id,

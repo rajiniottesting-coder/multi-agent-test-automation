@@ -573,3 +573,7 @@ def test_an_update_with_nothing_on_main_says_why_once_and_takes_the_label_off(mo
     jira.reset_mock()
     coder.run_update("AB-1")
     assert "no scenario on main carries" in jira.add_comment.call_args[0][1]
+    host.find_open_pr_for_story.side_effect = RuntimeError("502")       # cannot tell
+    jira.reset_mock()
+    coder.run_update("AB-1")
+    assert "could not be checked" in jira.add_comment.call_args[0][1]

@@ -684,6 +684,11 @@ def test_any_wording_that_denies_the_inventory_has_it_counts():
         "PRJ-9: no scenario of its own - the plan's notes: needs a click method on NavPage")
     assert not blocked.says_not_in_inventory(
         "PRJ-9: no scenario of its own - the plan's notes: needs a reader on NavPage")
+    for not_a_page in ("needs a wait on the dialog", "needs scrolling on the list"):
+        assert not blocked.says_not_in_inventory(
+            f"PRJ-9: no scenario of its own - the plan's notes: {not_a_page}")
+    assert blocked.says_not_in_inventory(
+        "PRJ-9: no scenario of its own - the plan's notes: needs the heading on the archive page")
 
 
 def test_a_paraphrased_refusal_is_requested_and_gets_the_inventory_advice(monkeypatch):
