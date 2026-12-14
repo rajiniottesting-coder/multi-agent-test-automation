@@ -242,7 +242,9 @@ _DENIES_INVENTORY = re.compile(
 # the inventory lacks was refused as "change the test case", and nothing was
 # explored).
 _PLAN_SKIP_FORM = re.compile(
-    r"the plan's notes: (needs)\b(?![^;.]*\bmethods?\b)[^;.]*?\bon\s+(?![A-Z][a-z]+[A-Z])\S")
+    r"the plan's notes: (needs)\b(?![^;.]*\bmethods?\b)[^;.]*?\bon\s+"
+    # <page>: a path, a page key (snake_case), or "the ... page"
+    r"(?:/|[a-z0-9]+_[a-z0-9_]+\b|(?:the\s+)?(?:[\w-]+\s+){0,3}page\b)")
 
 # The validators' own wording for an unknown page or element: each has its own
 # reading (pages_missing_from_inventory / elements_missing_from_inventory, which
