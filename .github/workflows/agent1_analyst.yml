@@ -11,7 +11,7 @@
 #
 # WHAT IT DOES:
 #   For each Story with label `ai-ready` (and not `ai-processed` or
-#   `ai-skip`), Agent 1 calls the LLM to draft Jira Test Case issues
+#   `ai-skip`), Agent 1 calls the LLM to draft Test Case issues in the tracker
 #   (typically 3-7 per story), links them to the parent Story, and
 #   adds the `ai-processed` label so the next scan skips it.
 #
@@ -38,7 +38,7 @@
 #   - LLM_MODEL_LIGHT  (optional) cheaper model for Agents 1 & 5 only.
 #                      Agents 2 & 3 always use LLM_MODEL.
 #
-# NOTE: Agent 1 does NOT push code or open PRs — it only writes to Jira.
+# NOTE: Agent 1 does NOT push code or open PRs — it only writes to the tracker.
 #   No GitHub PAT or contents:write permission is needed here.
 # ─────────────────────────────────────────────────────────────
 
@@ -52,7 +52,7 @@ on:
         required: false
         default: ""
       dry_run:
-        description: "Dry run — generate test case drafts but don't create Jira tickets"
+        description: "Dry run — generate test case drafts but don't create tracker issues"
         required: false
         type: boolean
         default: false
@@ -92,7 +92,7 @@ on:
 # rule through repository_dispatch: GitHub drops most scheduled runs of a
 # quiet repository (3 Nov 2026: none had started by 14:00 IST).
 
-# Agent 1 only writes to Jira — no contents/pull-requests permissions needed.
+# Agent 1 only writes to the tracker — no contents/pull-requests permissions needed.
 permissions:
   contents: read
   actions: write        # start the next scan while stories wait (core/handoff.py)
@@ -100,7 +100,7 @@ permissions:
 # Prevent overlapping scans. If a previous scan is still running when the
 # next cron fires, the new run waits in a queue rather than starting in
 # parallel. Without this, two concurrent scans could race to label the
-# same story and create duplicate Jira test case issues.
+# same story and create duplicate test case issues.
 concurrency:
   group: agent1-analyst
   cancel-in-progress: false

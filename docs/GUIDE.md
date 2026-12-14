@@ -415,7 +415,7 @@ Pydantic's `max_length=10` translates to JSON Schema `maxItems`, which some prov
 
 **Triggers:** PR opened, synchronized (new commits), reopened; a push to `main` touching framework paths; manual `workflow_dispatch`; every night at 03:10 IST on `main` (F-21: the whole suite, no story report).
 
-**Why combined with Agent 5 in one workflow?** GitHub Actions has a quirk: workflows triggered by `workflow_run` (cross-workflow) don't appear as PR checks. Combining Agent 4 + Agent 5 into one workflow with two jobs gives both visibility on the PR. Trade-off: Agent 5's check shows as "Agent 4 - Runner / Post Results to Jira" instead of "Agent 5 - Reporter / Post Results to Jira" — cosmetic only.
+**Why combined with Agent 5 in one workflow?** GitHub Actions has a quirk: workflows triggered by `workflow_run` (cross-workflow) don't appear as PR checks. Combining Agent 4 + Agent 5 into one workflow with two jobs gives both visibility on the PR. Trade-off: Agent 5's check shows as "Agent 4 - Runner / Post Results to the Tracker" instead of "Agent 5 - Reporter / Post Results to the Tracker" — cosmetic only.
 
 ### Agent 5: Reporter (`agents/agent5_reporter.py`)
 

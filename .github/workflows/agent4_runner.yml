@@ -1,12 +1,12 @@
 # ─────────────────────────────────────────────────────────────
 # Agent 4 (Runner) + Agent 5 (Reporter) — combined CI workflow
 #
-# This workflow handles BOTH test execution (Agent 4) and Jira reporting
+# This workflow handles BOTH test execution (Agent 4) and tracker reporting
 # (Agent 5) in two sequential jobs within a single workflow file. Both
 # jobs appear as separate checks on the PR:
 #
 #   ✅ Agent 4 - Runner / Run Tests              (test execution)
-#   ✅ Agent 4 - Runner / Post Results to Jira   (Agent 5's reporting)
+#   ✅ Agent 4 - Runner / Post Results to the Tracker   (Agent 5's reporting)
 #
 # WHY ONE WORKFLOW (not split into two):
 #   We previously tried splitting Agent 5 into its own workflow with a
@@ -24,15 +24,15 @@
 #     - Simpler artifact passing (job-to-job within same workflow_run id)
 #
 # COSMETIC TRADE-OFF:
-#   Agent 5's check displays as "Agent 4 - Runner / Post Results to Jira"
-#   instead of "Agent 5 - Reporter / Post Results to Jira". This is because
+#   Agent 5's check displays as "Agent 4 - Runner / Post Results to the Tracker"
+#   instead of "Agent 5 - Reporter / Post Results to the Tracker". This is because
 #   GitHub labels checks as "<workflow-name> / <job-name>". Acceptable
 #   trade-off for getting visibility + reliability.
 #
 # WHEN THIS RUNS:
 #   - PR opened, synchronized (new commits), or reopened
 #   - Push to main touching FRAMEWORK code (see `paths` below). Runs the
-#     unit-test gate ONLY: no browsers, no E2E, no Jira.
+#     unit-test gate ONLY: no browsers, no E2E, no tracker.
 #   - Manual trigger via Actions tab → workflow_dispatch
 #   - Every night on main (F-21): the whole app suite; a run on main is then
 #     triaged into defects (F-22, the `triage` job)
@@ -53,8 +53,8 @@
 #   retry of failures          yes            -              yes               yes
 #   report artifact            yes            -              yes               yes
 #   job summary                yes           yes             yes               yes
-#   Agent 5 -> Jira            yes            -               -                 -
-#   defect triage -> Jira       -        (if E2E ran)   (on main)             yes
+#   Agent 5 -> tracker         yes            -               -                 -
+#   defect triage -> tracker   -        (if E2E ran)   (on main)             yes
 #   ("-" for push: unless a runtime-affecting file changed, then the E2E and
 #   triage run too - see "Detect runtime-affecting changes".)
 # ─────────────────────────────────────────────────────────────
@@ -387,7 +387,7 @@ jobs:
         run: python -m scripts.qa job agent4-test --phase verdict
 
   report:
-    name: Post Results to Jira
+    name: Post Results to the Tracker
     needs: test
     if: always() && github.event_name == 'pull_request' && needs.test.outputs.e2e != 'false'
     runs-on: ubuntu-latest

@@ -77,7 +77,7 @@ def extract_pages(archive: bytes, target: Path) -> int:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--to", required=True, type=Path, help="the folder to keep the reports in")
-    ap.add_argument("--repo", default=None, help="owner/name (default: GITHUB_REPO or origin)")
+    ap.add_argument("--repo", default=None, help="the repository (default: the host adapter's setting, else origin)")
     ap.add_argument("--branch", default=None, help="default: reporting.store_branch")
     args = ap.parse_args(argv)
     try:

@@ -18,7 +18,7 @@
 # COST: one small model call per story mapped (Agent 1's model), recorded on
 #   the story, within its spend budget. A story already mapped costs nothing.
 #
-# Writes to Jira only - no repository write, no agent identity needed.
+# Writes to the tracker only - no repository write, no agent identity needed.
 # ─────────────────────────────────────────────────────────────
 
 name: Agent 1 - Map acceptance coverage
