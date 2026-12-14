@@ -133,6 +133,7 @@ SHOWN, not what it says.
 
 - 'Contact us' in the top navigation opens the Contact Us page, which shows a form with Name, Email, Subject and Message fields. After a successful submission the Home button returns to the home page (`/`).
 - 'Test Cases' in the top navigation opens the Test Cases page (headed "Test Cases"), which lists test case titles as links. Clicking a title expands its steps in place without navigating away.
+- 'API Testing' in the top navigation opens the APIs List page (headed "APIs List for practice"). No login is required. The page lists the practice APIs as links labelled 'API 1' through 'API 14'. There is no 'API 15' or any higher entry.
 
 ## Global rules
 
