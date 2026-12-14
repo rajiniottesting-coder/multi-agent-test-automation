@@ -29,6 +29,24 @@ project must do, or "Nothing to change".
 
 ### Fixed
 
+- Agent 3 reviewed a change story's pull request against today's inventory,
+  so every revised test "could not pass" (#741: request_changes for a
+  selector the story's context-update pull request #740 already updates). It
+  now reads the inventory as the story's open context-update pull request
+  leaves it, and the prompt says the old behaviour stays until deployment.
+
+- A context update's wording change also renamed inventory fields that name
+  things rather than show the application's text (#740: the page's
+  Component "Test Cases", the tracker's label, became "Test Case
+  Catalogue"). Components, addresses, code names and lists of element keys
+  are never edited (`NOT_WORDING`).
+
+- Agent 2's gate let a page object read another page object's element
+  (`NavPage.sel("...")` in the Test Cases page object, #741), side-stepping
+  that page object - a reserved one included; only the repository's unit
+  test caught it, after the pull request opened. The gate now refuses it,
+  naming the page object whose method the step needs.
+
 - A failure whose comparison already ignored letter case was diagnosed as
   "letter case" (#737: two different headings compared with casefold):
   pytest's explanation prints each text and its casefold,

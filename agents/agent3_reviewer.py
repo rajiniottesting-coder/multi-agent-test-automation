@@ -1222,6 +1222,43 @@ def format_review_as_markdown(report: ReviewReport, withdrawn_count: int = 0) ->
 # ─────────────────────────────────────────────────────────────
 # Core agent workflow
 # ─────────────────────────────────────────────────────────────
+def pending_context_update(host, head_branch: str) -> tuple[dict, str]:
+    """({path: content}, note) of the story's open context-update pull request.
+
+    A change story's tests are written for the application AFTER its change,
+    and the inventory values that change with it (a selector matching the old
+    text) arrive in its context-update pull request, merged after deployment.
+    Reviewed against today's inventory, every revised test "cannot pass"
+    (14 Dec 2026, #741: request_changes for a selector #740 already updated).
+    The story's pull request is reviewed against the inventory as that update
+    leaves it, and the prompt says so. ({}, "") for any other pull request, or
+    when the update cannot be read."""
+    from integrations.tracker import key_pattern
+    m = re.match(rf"auto/({key_pattern()})-", head_branch or "")
+    if not m or host is None:
+        return {}, ""
+    try:
+        from core.deployment import _context_prs
+        prs = _context_prs(host, m.group(1))
+        if not prs:
+            return {}, ""
+        pr = prs[0]
+        files = {f["filename"]: f["content"] for f in host.get_pr_changed_files(pr["number"])
+                 if f.get("status") in ("added", "modified") and f.get("content") is not None}
+    except Exception as e:                                         # noqa: BLE001
+        logger.warning("Context update of %s not read: %s", m.group(1), e)
+        return {}, ""
+    if not files:
+        return {}, ""
+    note = (f"(This story's context-update pull request #{pr['number']} - merged once the "
+            f"change is deployed - changes {', '.join(sorted(files))}. The inventory below is "
+            f"shown as it leaves it. Until the change is deployed the application still shows "
+            f"the old behaviour, so a test that fails on it then is expected: do not report a "
+            f"value that pull request already changes as missing.)\n")
+    logger.info("Reviewed against the context update #%s: %s", pr["number"], ", ".join(sorted(files)))
+    return files, note
+
+
 def run(pr_number: int, dry_run: bool = False) -> dict:
     logger.info(f"=== Agent 3 (Reviewer) starting for PR #{pr_number} (dry_run={dry_run}) ===")
 
@@ -1251,7 +1288,8 @@ def run(pr_number: int, dry_run: bool = False) -> dict:
     added = {f["filename"]: f["content"] for f in changed_files
              if f.get("status") == "added" and f.get("content") is not None}
     references = ctx.load_reference_files(pending=added)
-    page_inventory = ctx.load_page_inventory_json(pending=added)
+    overlay, overlay_note = pending_context_update(gh, pr_metadata.get("head_branch") or "")
+    page_inventory = overlay_note + ctx.load_page_inventory_json(pending=added, overlay=overlay)
 
     # 3. REASON: build prompt and call LLM
     prompt_template = load_prompt()

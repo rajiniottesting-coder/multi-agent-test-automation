@@ -920,7 +920,8 @@ class AppContext:
         return out
 
     def load_page_inventory_json(self, components: Optional[list[str]] = None,
-                                 pending: Optional[dict] = None) -> str:
+                                 pending: Optional[dict] = None,
+                                 overlay: Optional[dict] = None) -> str:
         """Read the page inventory JSON as a raw string (for prompt templates
         that interpolate it directly).
 
@@ -967,8 +968,12 @@ class AppContext:
                 f"required JSON shape."
             )
         # `pending`: the inventory a pull request adds, when it is not on disk
-        # yet (see load_reference_files).
-        raw = path.read_text(encoding="utf-8") if path.exists() else added
+        # yet (see load_reference_files). `overlay`: the inventory as another
+        # pull request will leave it (a change story's context update) - read
+        # instead of the file on disk.
+        changed = overlay.get(_normalize_path(self.inventory_file)) if overlay else None
+        raw = changed if changed is not None else (
+            path.read_text(encoding="utf-8") if path.exists() else added)
 
         import json
 

@@ -320,3 +320,39 @@ def test_a_red_run_says_why_a_flaky_scenarios_prediction_keeps_blocking(caplog):
         out = apply(flaky, RunnerEvidence("failure", scenarios))
     assert out.overall_verdict == "request_changes"
     assert any("passed only on the retry (flaky)" in r.getMessage() for r in caplog.records)
+
+
+def test_a_change_storys_pull_request_is_reviewed_against_its_context_update():
+    """#741 (14 Dec 2026): a change story's revised tests were reviewed against
+    today's inventory, so every one "could not pass" - the selector the story
+    changes was already updated in its context-update pull request (#740)."""
+    import json
+    from agents.agent3_reviewer import pending_context_update
+    from core.app_context import AppContext
+    inv_after = json.dumps({"pages": {"p": {"elements": {"h": "h2:has-text('Zq after the update')"}}}})
+
+    class Host:
+        def list_open_prs(self, prefix="", strict=False):
+            return [{"number": 9, "head_ref": prefix + "ab-7"},
+                    {"number": 8, "head_ref": prefix + "ab-70"}]
+
+        def get_pr_changed_files(self, n):
+            assert n == 9
+            return [{"filename": "app_inventory/app.json", "status": "modified",
+                     "content": inv_after}]
+
+    files, note = pending_context_update(Host(), "auto/AB-7-new-heading")
+    assert files == {"app_inventory/app.json": inv_after} and "#9" in note
+    assert "do not report a value that pull request already changes" in note
+    assert pending_context_update(Host(), "feature/x") == ({}, "")      # not a story PR
+
+    class NoUpdate(Host):
+        def list_open_prs(self, prefix="", strict=False):
+            return []
+    assert pending_context_update(NoUpdate(), "auto/AB-7-new-heading") == ({}, "")
+
+    # the inventory is read as the update leaves it
+    ctx = AppContext.load()
+    overlay = {ctx.inventory_file: inv_after}
+    assert "Zq after the update" in ctx.load_page_inventory_json(overlay=overlay)
+    assert "Zq after the update" not in ctx.load_page_inventory_json()
