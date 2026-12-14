@@ -477,6 +477,10 @@ class ReviewFixDecision(BaseModel):
     files: list[str] = Field(
         default_factory=list,
         description="With action fix: the editable file path(s), exactly as listed, that must change")
+    documentation_only: bool = Field(
+        default=False,
+        description="With action fix: true only when the comment asks to change comments or "
+                    "docstrings alone, no code")
     reason: str = Field(
         ...,
         description="One sentence for the reviewer: what will change, or why nothing will")

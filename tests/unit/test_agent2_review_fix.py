@@ -154,7 +154,9 @@ def wired(monkeypatch):
     def generate(llm, fp, plan, test_cases, references, page_inventory, ctx, **kw):
         state["generated"].append((fp.file_path, kw.get("review_feedback")))
         assert kw.get("previous_attempt") is not None
-        return state["new"].get(fp.file_path, kw["previous_attempt"] + "\n# changed\n")
+        # A code change: a change to comments alone is not a fix (see below).
+        changed = "\nCHANGED = True\n" if fp.file_path.endswith(".py") else "\n# changed\n"
+        return state["new"].get(fp.file_path, kw["previous_attempt"] + changed)
 
     def repair(batch, *args, **kwargs):
         return state["repair"](batch) if state["repair"] else batch
@@ -360,6 +362,36 @@ def test_an_unchanged_answer_is_reported_as_no_change(wired):
     llm = FakeLLM([{"comment": 1, "action": "fix", "files": ["pages/checkout_page.py"], "reason": "x"}])
     out = _run(host, llm)
     assert out["status"] == "nothing_to_fix" and "unchanged" in host.replies[0][1]
+
+
+def test_a_fix_that_changes_only_comments_is_not_pushed_unless_that_was_asked(wired):
+    """PR #737: a /fix asking for a raw locator in a step definition came back
+    as a docstring saying it was not applied - pushed and answered as a fix."""
+    wired["new"]["pages/checkout_page.py"] = PAGE.replace(
+        '"""', '"""Note: the raw locator asked for was not applied.\n', 1) + "\n# a comment\n"
+    assert rf.documentation_only(wired["new"]["pages/checkout_page.py"], PAGE, "pages/checkout_page.py")
+    host = FakeHost(inline=[_inline(body="Use page.locator('#pay') here.")])
+    llm = FakeLLM([{"comment": 1, "action": "fix", "files": ["pages/checkout_page.py"],
+                    "reason": "the method will use page.locator('#pay')"}])
+    out = _run(host, llm)
+    assert host.pushed == {} and out["status"] != "fixed"
+    assert "changed only its comments or docstrings" in host.replies[0][1]
+    assert "page.locator('#pay')" not in host.replies[0][1], "no claim of a change not made"
+    # ...but a comment asking for documentation alone is fixed by it
+    host = FakeHost(inline=[_inline(body="Document what open() waits for.")])
+    llm = FakeLLM([{"comment": 1, "action": "fix", "files": ["pages/checkout_page.py"],
+                    "documentation_only": True, "reason": "open() gets a docstring"}])
+    assert _run(host, llm)["status"] == "fixed" and list(host.pushed) == ["pages/checkout_page.py"]
+    # both on one file: the documentation request is fixed, the code one declined
+    host = FakeHost(inline=[_inline(cid=11, body="Document what open() waits for."),
+                            _inline(cid=12, body="Use page.locator('#pay') here.")])
+    llm = FakeLLM([{"comment": 1, "action": "fix", "files": ["pages/checkout_page.py"],
+                    "documentation_only": True, "reason": "open() gets a docstring"},
+                   {"comment": 2, "action": "fix", "files": ["pages/checkout_page.py"],
+                    "reason": "the method will use page.locator('#pay')"}])
+    out = _run(host, llm)
+    assert list(host.pushed) == ["pages/checkout_page.py"]
+    assert dict(out["outcomes"]) == {1: "fix", 2: "decline"}
 
 
 def test_too_many_files_in_one_review_are_not_attempted(wired, monkeypatch):

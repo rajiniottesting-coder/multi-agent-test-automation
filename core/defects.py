@@ -373,6 +373,22 @@ def _gone(tracker, key: str) -> bool:
         return True
 
 
+def _throwaway_of(tracker, owner) -> list:
+    """[the throw-away label] when the story the failing test belongs to
+    carries it (cleanup.delete_label), else []: a defect raised for a
+    throw-away story is throw-away too, so the clean-up and the reports treat
+    it as they treat its story (a defect raised for a throw-away story on
+    14 Dec 2026, #737, carried only the triage's label). Best-effort."""
+    throwaway = (section("cleanup").get("delete_label") or "").strip()
+    if not (throwaway and owner):
+        return []
+    try:
+        return [throwaway] if throwaway in (tracker.get_story(owner).get("labels") or []) else []
+    except Exception as e:                                         # noqa: BLE001
+        logger.warning("Story %s not read for its throw-away label: %s", owner, e)
+        return []
+
+
 def _trace(tracker, key: str, state: dict, before: dict, labels: list, s: dict,
            result: dict, dry_run: bool) -> None:
     """Link the defect to its test case and story, give it the story's
@@ -398,6 +414,11 @@ def _trace(tracker, key: str, state: dict, before: dict, labels: list, s: dict,
             logger.warning("Defect %s: %s not done: %s", key, what, e)
             result["errors"].append((f"{key} {what}", error_text(e)))
 
+    # An open defect raised before its story was throw-away, or before the
+    # throw-away label was copied, gets it when updated (new ones have it).
+    for label in _throwaway_of(tracker, owner) if before else []:
+        if label not in labels:
+            attempt("throw-away label", tracker.add_label, key, label)
     if unmapped:
         if not (tc or owner) and unmapped not in labels:
             attempt("unmapped label", tracker.add_label, key, unmapped)
@@ -863,6 +884,7 @@ def triage(tracker, root, run_url: str, features_dir: Path, now: _dt.datetime | 
             labels = [s["label"]]
             if not (traced["test_case"] or traced["owner"]) and s.get("unmapped_label"):
                 labels.append(s["unmapped_label"])
+            labels += _throwaway_of(tracker, traced["owner"])
             key = create(s["issue_type"], summary, render(tracker, state), labels)
             result["raised"].append(key)
             failing_tests[test] = key

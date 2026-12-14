@@ -29,6 +29,26 @@ project must do, or "Nothing to change".
 
 ### Fixed
 
+- A failure whose comparison already ignored letter case was diagnosed as
+  "letter case" (#737: two different headings compared with casefold):
+  pytest's explanation prints each text and its casefold,
+  which match apart from case. The letter-case reading now needs a comparison
+  that did not ignore case.
+
+- A defect raised for a throw-away story (the `cleanup.delete_label` label,
+  `test-data`) carried only the triage's label (#737's raise-defect), so the
+  clean-up and the reports treated it as a real defect. It now carries
+  its story's throw-away label.
+
+- A review fix (`/fix`) that the regeneration did not make in code was still
+  pushed and answered as made: on #737 a request for a raw locator in a step
+  definition came back as a docstring saying it was not applied, and the
+  reply said the step would use the locator. A fix that changes a Python
+  file's comments or docstrings only is now declined and nothing is pushed
+  for it, unless the comment asked for documentation alone (the triage's new
+  `documentation_only`); the triage also declines a request that breaks the
+  rules every pull request is checked against, naming the rule.
+
 - Image mode (`QA_IMAGE`) could not pull a private image from ghcr.io: the
   jobs' tokens had no `packages` permission, so the runner's login was
   refused (403) - only a public package worked. Every job that runs in the
