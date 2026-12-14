@@ -12,6 +12,14 @@ project must do, or "Nothing to change".
 
 ## [Unreleased]
 
+## [1.0.0-rc.5] - 2026-12-14
+
+The tool-neutral base before GitLab (rc.6) and Azure DevOps (rc.7): every
+pipeline job's steps are the framework's own (`qa job`), credentials reach a
+step by role, and the model provider is an adapter like the tracker and the
+repository host - no tracker, host, CI system or model API is named outside
+its adapter, and no workflow names a provider's settings or a model.
+
 ### Changed
 
 - Every pipeline job's steps are the framework's: `python -m scripts.qa job
