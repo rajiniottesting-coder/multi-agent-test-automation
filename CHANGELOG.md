@@ -27,6 +27,18 @@ project must do, or "Nothing to change".
   to the Tracker* (no required check named the old one), and the comments
   and Agent 1's dry-run description say "the tracker".
 
+### Fixed
+
+- The Setup check in CI reported the model provider's key "not set" though
+  it was (Setup run 49263089420): its step holds no model key - the job
+  runner gives a credential only to the steps of its role - and the check
+  read the value. It now reads the names: model-settings' and
+  tracker-settings' lists of what they handed on (`MODEL_ENV_NAMES`,
+  `TRACKER_ENV_NAMES`), and the job runner's own list of the credentials it
+  held back from the step (`QA_WITHHELD_SETTINGS`, names only - on any CI
+  system). Before 1.0.0-rc.5 the workflow handed the check SET_OPENAI_*
+  flags instead.
+
 ### Upgrade notes
 
 - A client repository re-syncs to take the workflows' new wording; no

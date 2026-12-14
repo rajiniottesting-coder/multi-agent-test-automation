@@ -30,11 +30,14 @@ if str(ROOT) not in sys.path:
 
 from scripts.tracker_settings import hand_on                       # noqa: E402
 
+# The names handed on, no value (see scripts/tracker_settings.NAMES_VAR).
+NAMES_VAR = "MODEL_ENV_NAMES"
+
 
 def main(argv=None) -> int:
     from integrations import model_provider
     return hand_on(model_provider, "model provider", "MODEL_SECRETS_JSON",
-                   "MODEL_VARS_JSON", "MODEL_ENV_NAMES")
+                   "MODEL_VARS_JSON", NAMES_VAR)
 
 
 if __name__ == "__main__":
