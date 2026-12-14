@@ -95,11 +95,12 @@ def install_dev(requirements: Path, lock: Path, target: Path) -> int:
     write the image's own site-packages."""
     import subprocess
     import tempfile
-    with tempfile.NamedTemporaryFile("w", suffix=".lock", delete=False) as f:
-        f.write(dev_lock(requirements.read_text(encoding="utf-8"),
-                         lock.read_text(encoding="utf-8")))
-    return subprocess.call([sys.executable, "-m", "pip", "install", "--require-hashes",
-                            "--no-deps", "--quiet", "--target", str(target), "-r", f.name])
+    with tempfile.TemporaryDirectory() as tmp:
+        dev = Path(tmp) / "dev.lock"
+        dev.write_text(dev_lock(requirements.read_text(encoding="utf-8"),
+                                lock.read_text(encoding="utf-8")), encoding="utf-8")
+        return subprocess.call([sys.executable, "-m", "pip", "install", "--require-hashes",
+                                "--no-deps", "--quiet", "--target", str(target), "-r", str(dev)])
 
 
 def main(argv=None) -> int:
