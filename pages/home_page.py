@@ -9,6 +9,10 @@ so the method is named for what it does — subscribe_to_newsletter(email) —
 rather than a bare verb. The success text is rendered in place after
 subscribing; there is no navigation and no toast.
 
+Navigation to '/' is already provided by open_home_page(base_url), which the
+api-list-navigation feature reuses for its "I am on the home page" step, so no
+new method is added here.
+
 App: https://automationexercise.com
 """
 from typing import Optional
