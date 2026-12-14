@@ -727,7 +727,7 @@ def test_every_synced_job_finds_the_framework_before_it_uses_it():
             assert job["defaults"]["run"]["shell"] == "bash -e {0}", (name, job_name)
             for s in steps:
                 installs = ("setup-python@" in str(s.get("uses", ""))
-                            or "pip install --require-hashes" in str(s.get("run", ""))
+                            or re.search(r"\bpip install\b", str(s.get("run", "")))
                             or "install_browser.sh" in str(s.get("run", ""))
                             or "ms-playwright" in str(s.get("with", "")))
                 # ...skipped, or - when a later step reads its outcome - run
@@ -1148,6 +1148,9 @@ def test_the_framework_action_finds_this_repository_or_a_clients_release(tmp_pat
     assert code != 0                         # an image of another version is refused
     code, out, env, ws = run(None, image)    # the framework's own repository, in the image
     assert code == 0 and out["mode"] == "self" and env["QA_FRAMEWORK_ROOT"] == str(ws / "p")
+    # ...whose checkout runs on the image's Python: nothing is set up again
+    # (Sweeper 49311095525: setup-python in the container, 'lsb_release' not found).
+    assert env["QA_IN_IMAGE"] == "true" and env["PYTHONPATH"].split(":")[0] == str(ws / "p")
 
 
 def test_the_required_settings_are_the_agents_own_as_the_workflows_fill_them():
@@ -1386,3 +1389,4 @@ def test_every_image_mode_job_can_pull_a_private_image_from_ghcr():
             perms = job.get("permissions") or data.get("permissions") or {}
             assert perms.get("packages") == "read", f"{wf.name} {name}: no packages: read"
     assert seen >= 20
+

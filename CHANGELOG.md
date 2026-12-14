@@ -37,6 +37,16 @@ project must do, or "Nothing to change".
   image pulled with it, refused without; a Docker Hub image and an empty
   `QA_IMAGE` are unchanged).
 
+- Image mode in the framework's own repository set up Python and ran pip
+  inside the container (Sweeper 49311095525: setup-python 'Unable to locate
+  executable file: lsb_release'; Artifact cleanup 49311099926: 'pip: cannot
+  execute'): the qa-framework action set `QA_IN_IMAGE` only for a client
+  project. It now sets it whenever the job runs in the framework's image;
+  the checkout's code stays first on PYTHONPATH. Artifact cleanup's and
+  Agent 0's gate's own `pip install` steps are skipped in the image too, and
+  the unit test that checks every image-mode job now catches any `pip
+  install`, not only the hashed requirements.
+
 - Agent 0's pull-request job (a pull request changing pages/ or the
   inventory) failed 'No module named scripts' since 1.0.0-rc.5 (#721):
   it checks the framework out into base/ and runs `python -m scripts.qa`
