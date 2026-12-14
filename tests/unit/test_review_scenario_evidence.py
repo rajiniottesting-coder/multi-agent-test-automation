@@ -362,6 +362,13 @@ def test_a_change_storys_pull_request_is_reviewed_against_its_context_update():
                      "patch": "@@\n-  \"gone\": 1,\n+  \"gone\": 2,\n"}]
     assert pending_context_update(Stale(), "auto/AB-7-new-heading") == ({}, "")
 
+    class Hunk(Host):                        # a hunk placed by its context, adds only
+        def get_pr_changed_files(self, n):
+            return [{"filename": "./" + path, "status": "modified", "content": "{}",
+                     "patch": f"@@ -1,1 +1,2 @@\n {line}\n+{new_line}\n"}]
+    files, _note = pending_context_update(Hunk(), "auto/AB-7-new-heading")
+    assert f"{line}\n{new_line}" in files[path]
+
     class NotesOnly(Host):                   # nothing the review reads changes
         def get_pr_changed_files(self, n):
             return [{"filename": "prompts/app_context/x.md", "status": "added", "content": "x"}]

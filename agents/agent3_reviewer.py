@@ -1223,28 +1223,43 @@ def format_review_as_markdown(report: ReviewReport, withdrawn_count: int = 0) ->
 # Core agent workflow
 # ─────────────────────────────────────────────────────────────
 def _with_patch(path: str, patch) -> str | None:
-    """This checkout's file (the base branch) with only the pull request's
-    changed lines applied - never the pull request's whole copy, which may
-    predate pages and elements merged since. None when a changed line is not
-    in the file exactly once (the update would not apply as written)."""
+    """This checkout's file (the base branch) with the pull request's hunks
+    applied - never the pull request's whole copy, which may predate pages
+    and elements merged since. Each hunk's old block (its context and removed
+    lines, in order) must be in the file exactly once and is replaced by its
+    new block (context and added lines), so a repeated line is placed by its
+    context and a hunk that only adds lines applies too. None when a hunk does
+    not apply (the update would not apply as written)."""
     from pathlib import Path
     from config.paths import PROJECT_ROOT
     try:
         text = (Path(PROJECT_ROOT) / path).read_text(encoding="utf-8")
     except OSError:
         return None
-    removed, added = [], []
+    hunks, old, new = [], None, None
     for line in str(patch or "").splitlines():
-        if line.startswith("-") and not line.startswith("---"):
-            removed.append(line[1:])
-        elif line.startswith("+") and not line.startswith("+++"):
-            added.append(line[1:])
-    if not removed or len(removed) != len(added):
+        if line.startswith("@@"):
+            if old is not None:
+                hunks.append((old, new))
+            old, new = [], []
+        elif old is None or line.startswith("\\"):
+            continue
+        elif line.startswith("-"):
+            old.append(line[1:])
+        elif line.startswith("+"):
+            new.append(line[1:])
+        else:
+            old.append(line[1:])
+            new.append(line[1:])
+    if old is not None:
+        hunks.append((old, new))
+    if not hunks:
         return None
-    for old, new in zip(removed, added):
-        if text.count(old) != 1:
+    for old, new in hunks:
+        before, after = "\n".join(old), "\n".join(new)
+        if not old or text.count(before) != 1:
             return None
-        text = text.replace(old, new, 1)
+        text = text.replace(before, after, 1)
     return text
 
 
@@ -1263,6 +1278,7 @@ def pending_context_update(host, head_branch: str) -> tuple[dict, str]:
     m = re.match(rf"auto/({key_pattern()})-", head_branch or "")
     if not m or host is None:
         return {}, ""
+    from core.app_context import _normalize_path
     try:
         from core.deployment import _context_prs
         prs = _context_prs(host, m.group(1))
@@ -1271,21 +1287,22 @@ def pending_context_update(host, head_branch: str) -> tuple[dict, str]:
         pr = prs[0]
         files = {}
         for f in host.get_pr_changed_files(pr["number"]):
+            name = _normalize_path(f["filename"])
             if f.get("status") == "added" and f.get("content") is not None:
-                files[f["filename"]] = f["content"]
+                files[name] = f["content"]
             elif f.get("status") == "modified":
                 now = _with_patch(f["filename"], f.get("patch"))
                 if now is not None:
-                    files[f["filename"]] = now
+                    files[name] = now
     except Exception as e:                                         # noqa: BLE001
         logger.warning("Context update of %s not read: %s", m.group(1), e)
         return {}, ""
     # Only the inventory reaches the review: without it applied there is
     # nothing to show "as it will be", and the note would claim otherwise.
-    inventory = AppContext.load().inventory_file
+    inventory = _normalize_path(AppContext.load().inventory_file)
     if inventory not in files:
         if files:
-            logger.info("Context update #%s: the inventory is unchanged or its change does not "
+            logger.warning("Context update #%s: the inventory is unchanged or its change does not "
                         "apply to this checkout - reviewed against today's", pr["number"])
         return {}, ""
     note = (f"(This story's context-update pull request #{pr['number']} - merged once the "
