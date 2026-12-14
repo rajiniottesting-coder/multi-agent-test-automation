@@ -35,6 +35,7 @@ def test_a_browser_skip_is_accepted_only_where_no_browser_was_installed():
 
 def test_the_gate_installs_what_the_tests_need_and_refuses_skips():
     from core import job_runner as jr
+    from scripts import qa_job
     from scripts.qa_job import JOBS
     wf = yaml.safe_load((ROOT / ".github" / "workflows" / "agent4_runner.yml")
                         .read_text(encoding="utf-8"))
@@ -47,6 +48,22 @@ def test_the_gate_installs_what_the_tests_need_and_refuses_skips():
                               files={}))
         assert env["UNIT_TESTS_NO_SKIPS"] == "1" and env["UNIT_TESTS_BROWSER"] == seen
     assert any(s.id == "browser" for s in JOBS["agent4-test"].steps)
+    # In the framework's image (no dev-only tool there): this repository's
+    # gate installs them first and puts them on the tests' PATH (Agent 4
+    # 49316898276 skipped the workflow lint there).
+    devtools = next(s for s in JOBS["agent4-test"].steps if s.id == "devtools")
+    ids = [s.id for s in JOBS["agent4-test"].steps]
+    assert ids.index("devtools") < ids.index("unit") and devtools.untrusted and not devtools.creds
+    for image, self_ in (("true", "true"), ("", "true"), ("true", "false")):
+        c = jr.Ctx("push", {"workspace": "/w"}, env={"QA_IN_IMAGE": image, "QA_FRAMEWORK_SELF": self_,
+                                                    "QA_FRAMEWORK_ROOT": "/w"}, files={})
+        assert devtools.when(c) is (image == "true" and self_ == "true")
+    assert jr.argv_of(devtools, c)[1:] == ["/w/scripts/runtime_lock.py", "--install-dev",
+                                           "requirements.txt", "requirements.lock", qa_job._DEVTOOLS]
+    c = jr.Ctx("push", {"workspace": "/w"}, steps={"devtools": {"outcome": "success"}},
+               env={"PATH": "/usr/bin"}, files={})
+    assert unit.env(c)["PATH"] == f"{qa_job._DEVTOOLS}/bin:/usr/bin"
+    assert "PATH" not in unit.env(jr.Ctx("push", {"workspace": "/w"}, files={}))
     needs = (ROOT / "requirements.txt").read_text(encoding="utf-8")
     assert all(p in needs for p in ("actionlint-py", "shellcheck-py", "reportlab", "matplotlib"))
     assert not list(ROOT.glob("requirements*.txt"))[1:], "one requirements file"
