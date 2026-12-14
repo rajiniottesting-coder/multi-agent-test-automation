@@ -172,6 +172,9 @@ def test_the_allure_download_is_checked_against_its_pinned_digest(monkeypatch, t
     import urllib.request
     from scripts import agent4_steps as a4
     monkeypatch.setattr(tempfile, "gettempdir", lambda: str(tmp_path))
+    # Hermetic: the framework's image sets QA_ALLURE_HOME (its own CLI, no
+    # download) - Agent 4 49312350303 ran this test there.
+    monkeypatch.delenv("QA_ALLURE_HOME", raising=False)
     monkeypatch.setattr(urllib.request, "urlretrieve",
                         lambda url, path: Path(path).write_bytes(b"not the release"))
     import pytest as _pytest

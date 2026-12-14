@@ -52,6 +52,8 @@ on:
 
 permissions:
   contents: read
+  # the framework's image (QA_IMAGE) from ghcr.io, public or private
+  packages: read
 
 # One mapping run at a time: two runs could map the same story twice.
 concurrency:

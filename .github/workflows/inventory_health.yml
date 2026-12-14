@@ -78,6 +78,8 @@ permissions:
   contents: read
   # Hands the night's report to Agent 0 (workflow_dispatch of agent0_impact.yml).
   actions: write
+  # the framework's image (QA_IMAGE) from ghcr.io, public or private
+  packages: read
 
 # One at a time. Two concurrent runs would drive two browser sessions against
 # the same demo account and could log each other out.

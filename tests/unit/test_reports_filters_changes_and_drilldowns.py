@@ -175,11 +175,20 @@ def test_without_sprints_there_is_no_sprint_filter():
     assert "id='f-sprint'" not in page and "id='f-story'" in page
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="no node in this checkout")
+def _node() -> str:
+    """node on the PATH, else the one Playwright ships (a runtime dependency):
+    the framework's image has no other (Agent 4 49316898276 skipped this test
+    there, which its unit gate refuses)."""
+    if shutil.which("node"):
+        return "node"
+    from playwright._impl._driver import compute_driver_executable
+    return str(compute_driver_executable()[0])
+
+
 def test_the_matrix_script_is_valid_javascript(tmp_path):
     js = tmp_path / "matrix.js"
     js.write_text(bs._TRACE_JS, encoding="utf-8")
-    r = subprocess.run(["node", "--check", str(js)], capture_output=True, text=True)
+    r = subprocess.run([_node(), "--check", str(js)], capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
 
 

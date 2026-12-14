@@ -359,7 +359,8 @@ def test_the_workflow_runs_by_hand_and_passes_its_inputs_safely():
     assert set(wf[True]) == {"workflow_dispatch"}
     assert set(wf[True]["workflow_dispatch"]["inputs"]) == {"stories", "all", "force",
                                                             "dry_run", "limit"}
-    assert wf["permissions"] == {"contents": "read"}
+    # packages: read - the framework's image (QA_IMAGE) from ghcr.io, public or private
+    assert wf["permissions"] == {"contents": "read", "packages": "read"}
     step = next(s for s in wf["jobs"]["map"]["steps"] if "qa job agent1-coverage" in
                 str(s.get("run", "")))
     assert "${{" not in step["run"], "the inputs are read by the framework, as data"

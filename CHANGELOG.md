@@ -29,6 +29,38 @@ project must do, or "Nothing to change".
 
 ### Fixed
 
+- Image mode (`QA_IMAGE`) could not pull a private image from ghcr.io: the
+  jobs' tokens had no `packages` permission, so the runner's login was
+  refused (403) - only a public package worked. Every job that runs in the
+  image now holds `packages: read`, so the framework's image works from
+  ghcr.io whether its package is public or private (probe: the same private
+  image pulled with it, refused without; a Docker Hub image and an empty
+  `QA_IMAGE` are unchanged).
+
+- Image mode in the framework's own repository set up Python and ran pip
+  inside the container (Sweeper 49311095525: setup-python 'Unable to locate
+  executable file: lsb_release'; Artifact cleanup 49311099926: 'pip: cannot
+  execute'): the qa-framework action set `QA_IN_IMAGE` only for a client
+  project. It now sets it whenever the job runs in the framework's image;
+  the checkout's code stays first on PYTHONPATH, and the checkout is the
+  project (`QA_PROJECT_ROOT`), not the image's default `/project` (Agent 3
+  49313624387 and Inventory Health 49313560947: '/project/config/config.yaml'
+  not found). Agent 4's unit gate there installs the dev-only tools the image
+  leaves out (`runtime_lock.py --install-dev`: actionlint and ShellCheck,
+  hashed, into a temporary folder on the tests' PATH), and the JavaScript
+  check uses Playwright's own node when there is no other - the gate refused
+  both tests' skips (Agent 4 49316898276). Artifact cleanup's and
+  Agent 0's gate's own `pip install` steps are skipped in the image too, and
+  the unit test that checks every image-mode job now catches any `pip
+  install`, not only the hashed requirements.
+
+- Agent 0's pull-request job (a pull request changing pages/ or the
+  inventory) failed 'No module named scripts' since 1.0.0-rc.5 (#721):
+  it checks the framework out into base/ and runs `python -m scripts.qa`
+  from the workspace's root, and in the framework's own repository nothing
+  put base/ on the path. The qa-framework action now exports PYTHONPATH in
+  this repository as it does for a release and the image.
+
 - The Setup check in CI reported the model provider's key "not set" though
   it was (Setup run 49263089420): its step holds no model key - the job
   runner gives a credential only to the steps of its role - and the check

@@ -327,7 +327,8 @@ def test_inventory_health_runs_the_one_check_and_hands_its_report_to_agent0():
     from core import job_runner as jr
     from scripts.qa_job import JOBS
     wf, steps = _health_steps()
-    assert wf["permissions"] == {"contents": "read", "actions": "write"}
+    # packages: read - the framework's image (QA_IMAGE) from ghcr.io, public or private
+    assert wf["permissions"] == {"contents": "read", "actions": "write", "packages": "read"}
     job = JOBS["inventory-health"]
     failed = {"verify": {"outputs": {"code": "1"}}}
     up = {"reports/app_probe.json": {"available": True}, "reports/drift.json": True}

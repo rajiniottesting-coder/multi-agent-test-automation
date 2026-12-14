@@ -133,6 +133,8 @@ permissions:
   # (HTTP 403 "Resource not accessible by integration") and the wait failed
   # open - pull requests never took turns (found 10 Dec 2026, #657).
   actions: read
+  # the framework's image (QA_IMAGE) from ghcr.io, public or private
+  packages: read
 
 jobs:
   # ─────────────────────────────────────────────────────────────
