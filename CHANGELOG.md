@@ -42,7 +42,10 @@ project must do, or "Nothing to change".
   executable file: lsb_release'; Artifact cleanup 49311099926: 'pip: cannot
   execute'): the qa-framework action set `QA_IN_IMAGE` only for a client
   project. It now sets it whenever the job runs in the framework's image;
-  the checkout's code stays first on PYTHONPATH. Artifact cleanup's and
+  the checkout's code stays first on PYTHONPATH, and the checkout is the
+  project (`QA_PROJECT_ROOT`), not the image's default `/project` (Agent 3
+  49313624387 and Inventory Health 49313560947: '/project/config/config.yaml'
+  not found). Artifact cleanup's and
   Agent 0's gate's own `pip install` steps are skipped in the image too, and
   the unit test that checks every image-mode job now catches any `pip
   install`, not only the hashed requirements.

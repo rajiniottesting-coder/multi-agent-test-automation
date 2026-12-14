@@ -99,9 +99,12 @@ runs:
             echo "QA_FRAMEWORK_SELF=true"
             echo "PYTHONPATH=$CHECKOUT${PYTHONPATH:+:$PYTHONPATH}"
             # In the framework's image too (QA_IMAGE): the checkout's code runs
-            # on the image's Python and packages, which are not set up again.
+            # on the image's Python and packages, which are not set up again,
+            # and the checkout is the project - not the image's default
+            # QA_PROJECT_ROOT (/project, a client's mounted folder).
             if [ -n "$IMAGE" ] && [ -f "$IMAGE/core/version.py" ]; then
               echo "QA_IN_IMAGE=true"
+              echo "QA_PROJECT_ROOT=$CHECKOUT"
             fi
           } >> "$GITHUB_ENV"
           {
