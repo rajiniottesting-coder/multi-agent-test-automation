@@ -14,20 +14,20 @@
 #   team). A human-clicked button is the safest production trigger:
 #     - You decide WHEN to spend tokens
 #     - You confirm AGAIN that the queued stories should be processed
-#     - Misclicked Jira labels can't accidentally fire a costly run
+#     - Misclicked tracker labels can't accidentally fire a costly run
 #
 #   Future enhancement: scheduled trigger (cron) once we trust the queue.
 #
 # HUMAN-APPROVAL GATE:
 #   Agent 2's selection criteria (in config/config.yaml) require BOTH:
 #     - `ai-processed`   (Agent 1 finished generating Test Case issues)
-#     - `human-approved` (you reviewed the test cases on Jira and approved)
+#     - `human-approved` (you reviewed the test cases in the tracker and approved)
 #   AND must NOT have:
 #     - `ai-coded`       (Agent 2 already produced a PR — idempotency)
 #     - `ai-skip`        (manual override / opt-out)
 #
 #   This is the architectural checkpoint: AI proposes test cases,
-#   human approves on Jira, AI implements. Catching a bad test case
+#   human approves in the tracker, AI implements. Catching a bad test case
 #   here is cheap; catching it after Agent 2 generates code is wasteful.
 #
 # ─────────────────────────────────────────────────────────────
