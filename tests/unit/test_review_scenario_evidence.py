@@ -325,11 +325,18 @@ def test_a_red_run_says_why_a_flaky_scenarios_prediction_keeps_blocking(caplog):
 def test_a_change_storys_pull_request_is_reviewed_against_its_context_update():
     """#741 (14 Dec 2026): a change story's revised tests were reviewed against
     today's inventory, so every one "could not pass" - the selector the story
-    changes was already updated in its context-update pull request (#740)."""
-    import json
+    changes was already updated in its context-update pull request (#740).
+    Only that pull request's changed lines are applied to this checkout's
+    file - never its whole copy, which may predate later merges."""
     from agents.agent3_reviewer import pending_context_update
     from core.app_context import AppContext
-    inv_after = json.dumps({"pages": {"p": {"elements": {"h": "h2:has-text('Zq after the update')"}}}})
+    ctx = AppContext.load()
+    path = ctx.inventory_file
+    line = next(ln for ln in ctx.inventory_path().read_text(encoding="utf-8").splitlines()
+                if '"elements": {' not in ln and ": \"" in ln and "has-text(" in ln)
+    old_value = line.split(": ", 1)[1]
+    new_line = line.replace(old_value, '"h2:has-text(\'Zq after the update\')",')
+    patch = f"@@ -1,1 +1,1 @@\n-{line}\n+{new_line}\n"
 
     class Host:
         def list_open_prs(self, prefix="", strict=False):
@@ -338,21 +345,24 @@ def test_a_change_storys_pull_request_is_reviewed_against_its_context_update():
 
         def get_pr_changed_files(self, n):
             assert n == 9
-            return [{"filename": "app_inventory/app.json", "status": "modified",
-                     "content": inv_after}]
+            return [{"filename": path, "status": "modified", "patch": patch,
+                     "content": "{\"pages\": {}}"}]                       # a stale whole copy
 
     files, note = pending_context_update(Host(), "auto/AB-7-new-heading")
-    assert files == {"app_inventory/app.json": inv_after} and "#9" in note
-    assert "do not report a value that pull request already changes" in note
+    assert "Zq after the update" in files[path] and '"pages"' in files[path]
+    assert files[path].count("\n") == ctx.inventory_path().read_text(encoding="utf-8").count("\n")
+    assert "#9" in note and "do not report a value that pull request already changes" in note
+    assert "Zq after the update" in ctx.load_page_inventory_json(overlay=files)
+    assert "Zq after the update" not in ctx.load_page_inventory_json()
     assert pending_context_update(Host(), "feature/x") == ({}, "")      # not a story PR
+
+    class Stale(Host):                       # a changed line this file no longer has
+        def get_pr_changed_files(self, n):
+            return [{"filename": path, "status": "modified", "content": "{}",
+                     "patch": "@@\n-  \"gone\": 1,\n+  \"gone\": 2,\n"}]
+    assert pending_context_update(Stale(), "auto/AB-7-new-heading") == ({}, "")
 
     class NoUpdate(Host):
         def list_open_prs(self, prefix="", strict=False):
             return []
     assert pending_context_update(NoUpdate(), "auto/AB-7-new-heading") == ({}, "")
-
-    # the inventory is read as the update leaves it
-    ctx = AppContext.load()
-    overlay = {ctx.inventory_file: inv_after}
-    assert "Zq after the update" in ctx.load_page_inventory_json(overlay=overlay)
-    assert "Zq after the update" not in ctx.load_page_inventory_json()
