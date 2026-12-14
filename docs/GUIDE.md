@@ -2408,7 +2408,8 @@ reads. `--stage` names the step; otherwise the story's labels choose it.
   GitHub's own steps between a job's phases; another CI system writes its
   triggers and runs the same jobs. Credentials: `QA_AGENT_TOKEN` (the agents'
   identity), `QA_RUN_TOKEN` / `QA_RUN_REPO` (the run's own), the model's key
-  and the application's logins - each step gets only the roles it names.
+  and the application's logins - each step gets only the roles it names (the
+  others only by name, in `QA_WITHHELD_SETTINGS`, for the Setup check).
 - **Onboarding from CI.** *Inventory draft* (`inventory_draft.yml`, by hand)
   crawls a project's application from a runner and keeps the draft inventory
   as the run's artifact, for a person to curate and commit.

@@ -325,6 +325,11 @@ def _host_vars() -> Optional[tuple]:
         return None
 
 
+# Set in a step's environment: the credentials the job holds that the step's
+# roles do not name, by name only (step_env).
+WITHHELD = "QA_WITHHELD_SETTINGS"
+
+
 def step_env(step: Step, c: Ctx, host_vars: Optional[tuple] = None) -> dict:
     """The environment `step` runs with: the job's, without every credential
     its roles do not name, plus its own variables."""
@@ -343,6 +348,13 @@ def step_env(step: Step, c: Ctx, host_vars: Optional[tuple] = None) -> dict:
         env.update(llm)
     if "app" in step.creds:
         env.update(app)
+    # The names - never the values - of the credentials the job holds and
+    # this step does not get: a step that only checks a setting is set (the
+    # Setup check) sees it without holding it.
+    withheld = sorted(k for k, v in {**({} if "llm" in step.creds else llm),
+                                     **({} if "app" in step.creds else app)}.items() if v)
+    if withheld:
+        env[WITHHELD] = ",".join(withheld)
     if token_var:
         if "agent" in step.creds:
             env[token_var] = held[AGENT_TOKEN] or host_token

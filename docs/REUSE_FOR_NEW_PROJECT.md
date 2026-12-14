@@ -659,7 +659,10 @@ application's logins (`APP_USER_*`, `APP_PASSWORD*`); each step gets only the
 roles it names (`agent`, `run`, `llm`, `app`), set as the variables the
 configured repository host's adapter reads (`repo_host.credentials()`). The
 unit gate and the probe hold none; only the browser runs get the logins, and
-only after the code-safety check passed.
+only after the code-safety check passed. A step without a role sees the
+names - never the values - of the model's and the logins' credentials the
+job holds (`QA_WITHHELD_SETTINGS`), so the Setup check reports them set on
+any CI system without holding them.
 
 The steps GitHub alone could run are repository-host capabilities: starting
 another pipeline (`dispatch_workflow`), the newest artifact of a name

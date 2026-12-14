@@ -42,6 +42,12 @@ def _object(name: str) -> dict:
     return data if isinstance(data, dict) else {}
 
 
+# The variable the names handed on are listed in (no value): a step that passes
+# them on by name, and the Setup check, which must not hold a credential to
+# see that it is set (core/job_runner.py gives it to its own role's steps only).
+NAMES_VAR = "TRACKER_ENV_NAMES"
+
+
 def settings(names: list, secrets: dict, variables: dict) -> tuple[dict, dict]:
     """(secret values, plain values) for `names`, set ones only - a name
     that is both a secret and a variable is taken from the secrets."""
@@ -78,7 +84,7 @@ def hand_on(adapter, label: str, secrets_var: str, vars_var: str, names_var: str
 def main(argv=None) -> int:
     from integrations import tracker
     return hand_on(tracker, "tracker", "TRACKER_SECRETS_JSON", "TRACKER_VARS_JSON",
-                   "TRACKER_ENV_NAMES")
+                   NAMES_VAR)
 
 
 if __name__ == "__main__":
