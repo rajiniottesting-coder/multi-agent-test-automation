@@ -52,11 +52,17 @@ class ApiListPage(BasePage):
         self.wait_for_url(f"**{expected_path}*", timeout_ms=timeout_ms)
         return self.get_path().rstrip("/") == expected_path.rstrip("/")
 
-    def heading_text(self) -> str:
+    def heading_text(self, timeout_ms: Optional[int] = None) -> str:
         """The page heading's displayed text. WAITS for it to appear.
+
+        Args:
+            timeout_ms: how long to wait for the heading; None uses the
+                        default timeout, like the other readers on this page.
 
         Returned as the page shows it; CSS may change its letter case, so
         callers should compare case-insensitively.
         """
-        self.wait_visible(self.sel("apis_list_for_practice_heading"))
+        self.wait_visible(
+            self.sel("apis_list_for_practice_heading"), timeout_ms=timeout_ms
+        )
         return self.get_text(self.sel("apis_list_for_practice_heading"))
