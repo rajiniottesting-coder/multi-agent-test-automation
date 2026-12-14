@@ -98,9 +98,11 @@ jobs:
           [print(f"::error::the image: {x}") for x in p]; sys.exit(1 if p or not ids else 0)'
           # Every command the image offers - each agent and step - imports with
           # the image's own dependencies (a module needing a package left out
-          # of the runtime lock fails here, not in a project's run).
+          # of the runtime lock fails here, not in a project's run). And so
+          # does every other module of the framework the image holds - the
+          # ones a job step runs by `python -m` that no command names.
           docker run --rm --entrypoint python qa-agents-framework:check -c \
-            'import importlib, sys; from scripts.qa import COMMANDS; bad = []
+            'import importlib, sys; from pathlib import Path; from scripts.qa import COMMANDS; bad = []
           for name, (module, _) in sorted(COMMANDS.items()):
               try:
                   importlib.import_module(module)
@@ -108,7 +110,28 @@ jobs:
                   bad.append(f"{name} ({module}): {type(e).__name__}: {e}")
           [print(f"::error::the image cannot run {b}") for b in bad]
           print(f"{len(COMMANDS) - len(bad)} of {len(COMMANDS)} commands import in the image")
-          sys.exit(1 if bad else 0)'
+          root = Path("/opt/qa-framework"); mods = sorted(
+              ".".join(f.relative_to(root).with_suffix("").parts)
+              for d in ("agents", "core", "integrations", "inventory_tools", "scripts", "validators", "config")
+              for f in (root / d).rglob("*.py") if f.name != "__init__.py")
+          missing = []
+          for module in mods:
+              try:
+                  importlib.import_module(module)
+              except BaseException as e:
+                  missing.append(f"{module}: {type(e).__name__}: {e}")
+          [print(f"::error::the image cannot import {m}") for m in missing]
+          print(f"{len(mods) - len(missing)} of {len(mods)} framework modules import in the image")
+          sys.exit(1 if bad or missing or not mods else 0)'
+          # Every job of the pipeline (scripts/qa_job.py JOBS) builds its
+          # steps in the image - each agent's and each maintenance job's.
+          docker run --rm --entrypoint python qa-agents-framework:check -c \
+            'import subprocess, sys; from scripts.qa_job import JOBS
+          bad = [n for n in sorted(JOBS) if subprocess.run(
+              [sys.executable, "-m", "scripts.qa", "job", n, "--plan"], capture_output=True).returncode]
+          [print(f"::error::the image cannot plan the job {n}") for n in bad]
+          print(f"{len(JOBS) - len(bad)} of {len(JOBS)} jobs plan in the image")
+          sys.exit(1 if bad or not JOBS else 0)'
           # Agent 4's report step renders the Allure report with what the image
           # holds - no network, so neither the Allure CLI nor Java is fetched.
           ALLURE_PROJECT="$RUNNER_TEMP/allure-project"
@@ -147,18 +170,19 @@ jobs:
           set -e
           [ "$code" = 0 ] || [ "$code" = 5 ] || { echo "::error::collection failed ($code)"; exit 1; }
 
-      - name: A project's own tracker and repository host load in the image
+      - name: A project's own tracker, repository host and model provider load in the image
         # A project on other tools names its adapter modules in its own
-        # config.yaml (tracker / repo_host.adapter_module); the image imports
-        # them from /project before it looks the tools up. Built here from
-        # the Protocols, so no tool is named; the image is not changed.
+        # config.yaml (tracker / repo_host / model_provider.adapter_module);
+        # the image imports them from /project before it looks the tools up.
+        # Built here from the Protocols, so no tool is named; the image is not
+        # changed.
         run: |
           PROJECT="$RUNNER_TEMP/own-adapters"
           cp -r templates/client "$PROJECT"
           mkdir -p "$PROJECT/adapters"
           cat > "$PROJECT/adapters/demo_tools.py" <<'PY'
           from core.onboarding import protocol_members
-          from integrations import repo_host, tracker
+          from integrations import model_provider, repo_host, tracker
 
           def _stub(proto):
               return type("Demo" + proto.__name__, (), {
@@ -166,9 +190,12 @@ jobs:
 
           tracker.register_adapter("demo-tracker", _stub(tracker.Tracker), required_env=[])
           repo_host.register_adapter("demo-host", _stub(repo_host.RepoHost), required_env=[])
+          model_provider.register_provider("demo-model", _stub(model_provider.ModelProvider),
+                                           required_env=[])
           PY
           sed -i 's/^\(\s*\)type: "jira"/\1type: "demo-tracker"\n\1adapter_module: "adapters\/demo_tools.py"/' "$PROJECT/config/config.yaml"
           sed -i 's/^\(\s*\)type: "github"/\1type: "demo-host"\n\1adapter_module: "adapters.demo_tools"/' "$PROJECT/config/config.yaml"
+          sed -i 's/^\(\s*\)type: "openai_compatible"/\1type: "demo-model"\n\1adapter_module: "adapters\/demo_tools.py"/' "$PROJECT/config/config.yaml"
           chmod -R a+rwX "$PROJECT"
           set +e
           docker run --rm -v "$PROJECT:/project" qa-agents-framework:check onboard --root . \
@@ -178,6 +205,8 @@ jobs:
             || { echo "::error::the project's own tracker adapter did not load in the image"; exit 1; }
           grep -q "\[OK  \] repo host adapter: 'demo-host' is registered and complete" "$RUNNER_TEMP/own-adapters.txt" \
             || { echo "::error::the project's own repository-host adapter did not load in the image"; exit 1; }
+          grep -q "\[OK  \] model provider adapter: 'demo-model' is registered and complete" "$RUNNER_TEMP/own-adapters.txt" \
+            || { echo "::error::the project's own model provider did not load in the image"; exit 1; }
 
       - name: The application's login secrets (APP_USER_*, APP_PASSWORD*)
         if: github.event_name == 'workflow_dispatch' && github.event.inputs.consumer != ''
