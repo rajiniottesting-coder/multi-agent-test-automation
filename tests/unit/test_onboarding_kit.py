@@ -960,6 +960,10 @@ def test_the_image_installs_the_lock_without_the_dev_only_tools():
     # a dev-only package another one needs is refused, never left out quietly
     with pytest.raises(SystemExit, match="needs the dev-only"):
         runtime_lock.runtime_lock(req, lock + "orjson==1.0 \\\n    --hash=sha256:aa\n    # via shellcheck-py\n")
+    # ...and the other half, which the framework's own unit gate installs in
+    # the image: only the dev-only entries, every hash kept.
+    dev = runtime_lock.dev_lock(req, lock)
+    assert names(dev) == {"actionlint-py", "shellcheck-py"} and dev.count("--hash=") == dropped
 
 
 # ── P2-16: the setup check (scripts/setup.py, .github/workflows/setup.yml) ──

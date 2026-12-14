@@ -2,6 +2,7 @@
 """The runtime lock: requirements.lock without the development-only tools.
 
     python scripts/runtime_lock.py requirements.txt requirements.lock > runtime.lock
+    python scripts/runtime_lock.py --install-dev requirements.txt requirements.lock <dir>
 
 requirements.txt marks a section `@dev-only`: tools the framework's own unit
 tests use (the workflow lint, actionlint and ShellCheck) and nothing a project,
@@ -77,8 +78,34 @@ def runtime_lock(requirements: str, lock: str) -> str:
     return "\n".join(kept) + "\n"
 
 
+def dev_lock(requirements: str, lock: str) -> str:
+    """The other half: only the `@dev-only` entries, hashes kept."""
+    keep = dev_only(requirements)
+    kept = [line for name, lines in entries(lock) if name in keep for line in lines]
+    found = {name for name, _ in entries(lock) if name in keep}
+    if not keep or found != keep:
+        raise SystemExit(f"{MARKER} packages not in the lock: {sorted(keep - found)}")
+    return "\n".join(kept) + "\n"
+
+
+def install_dev(requirements: Path, lock: Path, target: Path) -> int:
+    """The framework's own unit tests run in its image (QA_IMAGE), which has
+    no dev-only tool: install them - hashes checked, nothing else - into
+    `target` (its bin/ goes on the tests' PATH). The image's user cannot
+    write the image's own site-packages."""
+    import subprocess
+    import tempfile
+    with tempfile.NamedTemporaryFile("w", suffix=".lock", delete=False) as f:
+        f.write(dev_lock(requirements.read_text(encoding="utf-8"),
+                         lock.read_text(encoding="utf-8")))
+    return subprocess.call([sys.executable, "-m", "pip", "install", "--require-hashes",
+                            "--no-deps", "--quiet", "--target", str(target), "-r", f.name])
+
+
 def main(argv=None) -> int:
     args = sys.argv[1:] if argv is None else argv
+    if len(args) == 4 and args[0] == "--install-dev":
+        return install_dev(Path(args[1]), Path(args[2]), Path(args[3]))
     if len(args) != 2:
         print(__doc__.strip().splitlines()[2].strip(), file=sys.stderr)
         return 2

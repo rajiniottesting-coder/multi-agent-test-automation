@@ -45,7 +45,11 @@ project must do, or "Nothing to change".
   the checkout's code stays first on PYTHONPATH, and the checkout is the
   project (`QA_PROJECT_ROOT`), not the image's default `/project` (Agent 3
   49313624387 and Inventory Health 49313560947: '/project/config/config.yaml'
-  not found). Artifact cleanup's and
+  not found). Agent 4's unit gate there installs the dev-only tools the image
+  leaves out (`runtime_lock.py --install-dev`: actionlint and ShellCheck,
+  hashed, into a temporary folder on the tests' PATH), and the JavaScript
+  check uses Playwright's own node when there is no other - the gate refused
+  both tests' skips (Agent 4 49316898276). Artifact cleanup's and
   Agent 0's gate's own `pip install` steps are skipped in the image too, and
   the unit test that checks every image-mode job now catches any `pip
   install`, not only the hashed requirements.
