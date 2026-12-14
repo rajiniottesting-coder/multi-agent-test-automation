@@ -29,6 +29,15 @@ project must do, or "Nothing to change".
 
 ### Fixed
 
+- A review fix (`/fix`) that the regeneration did not make in code was still
+  pushed and answered as made: on #737 a request for a raw locator in a step
+  definition came back as a docstring saying it was not applied, and the
+  reply said the step would use the locator. A fix that changes a Python
+  file's comments or docstrings only is now declined and nothing is pushed
+  for it, unless the comment asked for documentation alone (the triage's new
+  `documentation_only`); the triage also declines a request that breaks the
+  rules every pull request is checked against, naming the rule.
+
 - Image mode (`QA_IMAGE`) could not pull a private image from ghcr.io: the
   jobs' tokens had no `packages` permission, so the runner's login was
   refused (403) - only a public package worked. Every job that runs in the
