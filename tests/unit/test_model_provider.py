@@ -269,3 +269,25 @@ def test_the_support_bundle_names_no_tool():
     packages = support_bundle.packages()
     assert "playwright" in packages and "langchain-openai" in packages
     assert "actionlint-py" not in packages, "a dev-only tool is not a runtime package"
+
+
+def test_the_onboarding_check_asks_for_the_model_provider(providers):
+    """A project's own provider is checked like its tracker and host: by name,
+    constructed, and against the ModelProvider Protocol (the image check
+    builds one the same way - .github/workflows/container.yml)."""
+    from core import onboarding
+    from integrations import model_provider as mp
+    root = providers("model_provider:\n  type: acme\n")
+    mp.register_provider("acme", _Acme, required_env=[])
+    mp.register_provider("half", lambda: SimpleNamespace(chat_model=None), required_env=[])
+
+    def model_check():
+        return next(c for c in onboarding.run_checks(root, inventory_file="none.json")
+                    if c.name == "model provider adapter")
+    assert onboarding.configured_model_provider(root) == "acme"
+    assert model_check().status == onboarding.OK
+    providers("model_provider:\n  type: half\n")
+    check = model_check()
+    assert check.status == onboarding.FAIL and "is_transient" in check.detail
+    providers("model_provider:\n  type: nowhere\n")
+    assert model_check().status == onboarding.FAIL
