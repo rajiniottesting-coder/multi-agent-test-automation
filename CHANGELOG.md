@@ -29,6 +29,13 @@ project must do, or "Nothing to change".
 
 ### Fixed
 
+- Agent 0's pull-request job (a pull request changing pages/ or the
+  inventory) failed 'No module named scripts' since 1.0.0-rc.5 (#721):
+  it checks the framework out into base/ and runs `python -m scripts.qa`
+  from the workspace's root, and in the framework's own repository nothing
+  put base/ on the path. The qa-framework action now exports PYTHONPATH in
+  this repository as it does for a release and the image.
+
 - The Setup check in CI reported the model provider's key "not set" though
   it was (Setup run 49263089420): its step holds no model key - the job
   runner gives a credential only to the steps of its role - and the check
