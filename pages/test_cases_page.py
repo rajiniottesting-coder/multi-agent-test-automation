@@ -25,7 +25,9 @@ NOTE on the "Feedback for Us" section (SCRUM-312): the inventory for the
 `test_cases` page DOES carry a key for the Feedback email link
 (feedback_automationexercise_com_link) and the Feedback section container
 (feedback_element). SCRUM-312 can therefore be fully asserted: the feedback
-email link is reached through the inventory key, no invented selector required.
+section is reached through feedback_element (has_feedback_section) and its
+email link through feedback_automationexercise_com_link
+(has_feedback_email_link), no invented selector required.
 
 NOTE on showing a test case's steps (SCRUM-313 / SCRUM-314): `test_case_steps`
 is a multi_match family — one step item per step, across every (collapsed)
@@ -35,12 +37,34 @@ ONE member of the family to appear (wait_for_any), which is a legal, read-only
 family operation. Steps live inside a collapsible panel that expands in place
 after a title is clicked; clicking does not navigate — the browser stays on the
 Test Cases page, which remaining_on_page() confirms via the URL.
+
+NOTE on the renamed heading (SCRUM-312 / SCRUM-313 / SCRUM-331 revisions): the
+heading now reads "Test Case Catalogue" and "Test Cases" is no longer shown.
+read_catalogue_heading() is the waiting reader for the new text and
+is_heading_absent() the non-waiting probe for the old one. Both go through the
+inventory key test_cases_heading. INVENTORY CAVEAT: that key's selector is
+currently a text-filtered h2 matching "Test Cases"; "Test Case Catalogue" does
+not contain that substring, so once the rename ships the key must be
+re-crawled (and is_loaded(), which probes it, will report "not loaded") until
+the inventory carries a selector that matches the new heading. No selector is
+invented here to work around it. is_heading_absent() proves the page through
+the title-link family and the URL path rather than is_loaded(), so its page
+proof does not depend on the very heading whose text it checks.
+
+NOTE on the top navigation link (SCRUM-312 revision): the nav bar is shared by
+every page, so the inventory lists its "Test Cases" link once, under the `nav`
+entry (test_cases_link), not under `test_cases`. nav_test_cases_link_text()
+reads it through NavPage.sel("test_cases_link") — the nav entry's own inventory
+key — so no selector literal is written here. The link's icon is Font Awesome
+(an empty <i>), so its text carries no ligature noise; the comparison is still
+case-insensitive containment.
 """
 from typing import Optional
 
 import logging
 
 from pages.base_page import BasePage
+from pages.nav_page import NavPage
 
 
 logger = logging.getLogger(__name__)
@@ -108,6 +132,58 @@ class TestCasesPage(BasePage):
         """
         return self.heading_text().strip().casefold() == expected.strip().casefold()
 
+    def read_catalogue_heading(self) -> str:
+        """Visible text of the renamed page heading. WAITS for it to appear.
+
+        For asserting the heading now reads "Test Case Catalogue". Returns the
+        text as rendered (CSS may upper-case it), so callers compare with
+        casefold(). Only call this where the heading IS expected; it raises
+        on timeout if no heading is shown. Use is_heading_absent() to assert
+        that a heading text is NOT shown.
+        """
+        self.wait_visible(self.sel("test_cases_heading"))
+        return self.get_text(self.sel("test_cases_heading")).strip()
+
+    def is_heading_absent(self, text: str) -> bool:
+        """True if no page heading reading `text` is shown, on a proven page.
+
+        For asserting the old heading ("Test Cases") is no longer shown. The
+        heading is a PERMANENT element, so an empty screen would also look
+        "absent": the page is proven first by waiting for at least one test
+        case title link and checking the URL path is this page's. The heading
+        check itself does NOT wait - it reads whatever headings are rendered
+        now (none is fine) and compares their text case-insensitively, since
+        CSS upper-cases the rendered heading.
+        """
+        self.wait_for_any(self.sel("test_case_titles"))
+        if self.get_path().rstrip("/") != self.page_url().rstrip("/"):
+            return False
+        wanted = text.strip().casefold()
+        shown = self.get_all_texts(self.sel("test_cases_heading"))
+        return all(heading.strip().casefold() != wanted for heading in shown)
+
+    def nav_test_cases_link_text(self) -> str:
+        """Visible text of the top navigation "Test Cases" link. WAITS for it.
+
+        The top navigation is shared by every page, so its link is addressed
+        through the `nav` inventory entry's key (test_cases_link, pinned to the
+        header link with nth=0). Only call this where the link IS expected; it
+        raises on timeout if the link never appears.
+        """
+        link = NavPage.sel("test_cases_link")
+        self.wait_visible(link)
+        return self.get_text(link).strip()
+
+    def nav_test_cases_link_reads(self, expected: str) -> bool:
+        """True if the top navigation Test Cases link reads `expected`. WAITS.
+
+        Waits for the nav link, then checks its text contains `expected`,
+        ignoring letter case (CSS may transform the displayed text). Call this
+        where the link is the expected state; it times out if the link is
+        absent.
+        """
+        return expected.strip().casefold() in self.nav_test_cases_link_text().casefold()
+
     def has_title_links(self) -> bool:
         """True once at least one test case title link is rendered. WAITS.
 
@@ -130,6 +206,19 @@ class TestCasesPage(BasePage):
             if href is None:
                 return False
         return True
+
+    def has_feedback_section(self) -> bool:
+        """True once the "Feedback for Us" section is displayed. WAITS for it.
+
+        Probes the inventory's Feedback section container (feedback_element)
+        itself, so a step asserting "the Feedback for Us section is shown" is
+        answered by the section it names, not inferred from another element.
+        Scrolls it into view first, since it sits at the bottom of the page.
+        Call this where the section is the expected state; it waits up to the
+        timeout and times out if absent.
+        """
+        self.scroll_into_view(self.sel("feedback_element"))
+        return self.is_showing(self.sel("feedback_element"))
 
     def has_feedback_email_link(self) -> bool:
         """True once the Feedback for Us email link is displayed. WAITS for it.
