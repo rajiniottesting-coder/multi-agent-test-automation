@@ -174,7 +174,13 @@ def test_every_sel_key_used_exists_in_the_real_inventory():
                     and isinstance(node.args[0], ast.Constant)
                     and isinstance(node.args[0].value, str)):
                 key = node.args[0].value
-                if key not in elements:
+                receiver = node.func.value
+                if not (isinstance(receiver, ast.Name) and receiver.id in {"self", "cls"}):
+                    # The gate's rule too (validate_page_object_selectors).
+                    problems.append(
+                        f"{f.name}:{node.lineno}: sel({key!r}) on {ast.unparse(receiver)} - "
+                        f"a page object reads only its own page's elements")
+                elif key not in elements:
                     problems.append(
                         f"{f.name}:{node.lineno}: sel({key!r}) not in "
                         f"inventory page {page_key!r}")

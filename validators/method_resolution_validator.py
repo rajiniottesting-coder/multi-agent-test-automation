@@ -1496,6 +1496,25 @@ def _sel_keys_used(class_node: ast.ClassDef) -> list[str]:
     return keys
 
 
+def _foreign_sel_calls(class_node: ast.ClassDef) -> list[tuple[str, int]]:
+    """(receiver, lineno) for every `.sel(...)` call on something other than
+    `self` / `cls` - another page object's class or instance."""
+    out: list[tuple[str, int]] = []
+    for node in ast.walk(class_node):
+        if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                and node.func.attr == "sel"):
+            continue
+        value = node.func.value
+        if isinstance(value, ast.Name) and value.id in {"self", "cls"}:
+            continue
+        try:
+            receiver = ast.unparse(value)
+        except Exception:                                          # noqa: BLE001
+            receiver = "another object"
+        out.append((receiver, node.lineno))
+    return out
+
+
 def _strict_uses_of_sel(class_node: ast.ClassDef) -> list[tuple[str, str, int]]:
     """(sel_key, calling_method, lineno) for every self.sel() used STRICTLY.
 
@@ -1691,6 +1710,20 @@ def validate_page_object_selectors(
                 continue
             sel_keys = _sel_keys_used(node)
             inv_page = _class_inventory_page(node)
+
+            # A page object resolves ITS OWN page's elements. Reading another
+            # page object's (`NavPage.sel("link")`) side-steps that page
+            # object - and, when it is reserved, the rule that a person adds
+            # what it lacks (14 Dec 2026, #741: the Test Cases page object read
+            # the reserved menu's link through NavPage.sel).
+            for receiver, lineno in _foreign_sel_calls(node):
+                errors.append(
+                    f"{_ERROR_PREFIX} in '{path}' line {lineno}: class {node.name} "
+                    f"reads another page object's element ({receiver}.sel(...)). A page "
+                    f"object resolves only its own page's elements: call the method "
+                    f"the step needs on {receiver}'s page object; if it has none, a "
+                    f"person adds it there (a reserved page object is never worked "
+                    f"around).")
 
             # A class that never calls sel() and declares no INVENTORY_PAGE is
             # not a page object (a helper, an enum, a mixin) — skip it. Unless
