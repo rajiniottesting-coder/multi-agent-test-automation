@@ -39,7 +39,7 @@ class ApiListPage(BasePage):
             self.sel("apis_list_for_practice_heading"), timeout_ms=timeout_ms
         )
 
-    def is_on_api_list_page(self, timeout_ms: Optional[int] = None) -> bool:
+    def is_at_api_list_url(self, timeout_ms: Optional[int] = None) -> bool:
         """True once the browser's URL path is this page's path (/api_list). WAITS.
 
         Waits for the URL to reach the inventory path, then compares the path
