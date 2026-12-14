@@ -11,7 +11,7 @@ def test_a_case_only_difference_is_diagnosed():
     assert d.label == "letter case" and "casefold" in d.remedy
     assert diagnose("AssertionError: Expected heading 'Order History' in 'Settings'").label != "letter case"
     assert diagnose("assert 2 == 1").label == "count assertion", "other readings unchanged"
-    # SCRUM-568: the comparison already ignored case - pytest printed each
+    # #737's raise-defect: the comparison already ignored case - pytest printed each
     # text and its casefold, which match apart from case - so case is not why
     # it failed.
     msg = ("AssertionError: Expected heading 'APIs List for practise (window)', got "
