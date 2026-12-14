@@ -127,9 +127,14 @@ jobs:
           # steps in the image - each agent's and each maintenance job's.
           docker run --rm --entrypoint python qa-agents-framework:check -c \
             'import subprocess, sys; from scripts.qa_job import JOBS
-          bad = [n for n in sorted(JOBS) if subprocess.run(
-              [sys.executable, "-m", "scripts.qa", "job", n, "--plan"], capture_output=True).returncode]
-          [print(f"::error::the image cannot plan the job {n}") for n in bad]
+          bad = []
+          for n in sorted(JOBS):
+              r = subprocess.run([sys.executable, "-m", "scripts.qa", "job", n, "--plan"],
+                                 capture_output=True, text=True)
+              if r.returncode:
+                  bad.append(n)
+                  why = (r.stderr or r.stdout).strip()[-500:].replace(chr(10), " | ")
+                  print(f"::error::the image cannot plan the job {n}: {why}")
           print(f"{len(JOBS) - len(bad)} of {len(JOBS)} jobs plan in the image")
           sys.exit(1 if bad or not JOBS else 0)'
           # Agent 4's report step renders the Allure report with what the image
