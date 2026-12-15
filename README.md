@@ -368,7 +368,7 @@ multi-agent-test-automation/
 │   ├── prompt_regression.yml        # Replays prompt changes (and models) on fixed cases
 │   ├── setup.yml                    # By hand: the setup check, settings named only
 │   ├── security.yml                 # Secrets scan, dependency audit, code-safety check
-│   ├── container.yml                # The container image: built and checked; published per release tag
+│   ├── container.yml                # The container image: built and checked; published per release tag, ci-main on every merge
 │   └── release.yml                  # A v* tag: checks and publishes the release
 │
 ├── templates/                       # client/: a project in its own repository; ci/: other CI systems
