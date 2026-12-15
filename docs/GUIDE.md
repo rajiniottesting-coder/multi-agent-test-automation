@@ -3288,6 +3288,14 @@ second reading failed too: check the application and the `APP_*` credentials.
 An application that is not up is an alert on the pipeline health issue, not a
 red run.
 
+### Inventory Health says "The inventory was NOT checked — an earlier step of the job failed"
+
+A step before the check failed (checkout, setup, the image), so the verifier
+never ran: the report says nothing about the inventory, the probe and the
+second reading are skipped, and the run stays red. Open the first failed step
+of the job and fix that; then run the workflow again. Before #760 the same run
+read "crashed" (#759 also stopped the probe and retry from running after it).
+
 ### Inventory Health says "Some pages were not read — not drift"
 
 Some pages answered with a timeout, a refusal or a server error, and nothing
