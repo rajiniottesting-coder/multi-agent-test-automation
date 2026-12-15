@@ -1111,11 +1111,13 @@ def _own_handles(elements: dict[str, dict]) -> tuple[dict, list]:
             # still matches the narrowed ones, so a member left shared is
             # pinned by this position, not by its place among the leftovers.
             entry["_pos"] = pos
+            entry["_shared"] = selector
             if (text and len(text) <= 60 and texts.count(text) == 1
                     and '"' not in text and "\\" not in text
                     and not _is_volatile_text(text)):
                 entry["selector"] = f'{selector}:text-is("{text}")'
                 entry["strategy"] = "text-scoped"
+                entry.pop("_shared")
     return out, families
 
 
@@ -1222,8 +1224,11 @@ def build_page_entry(url: str, title: str, descriptors: list[dict],
     _by_selector: dict[str, list[str]] = {}
     for n, e in elements.items():
         _by_selector.setdefault(e["selector"], []).append(n)
+    # A member _own_handles left shared still matches every member in a
+    # browser, even when it is the only one left with the bare selector.
+    _shared_sels = {e["_shared"] for e in elements.values() if e.get("_shared")}
     ambiguous = {sel: sorted(names) for sel, names in _by_selector.items()
-                 if len(names) > 1}
+                 if len(names) > 1 or sel in _shared_sels}
 
     # DISAMBIGUATE duplicates. Ranking is per-element, so three links reading
     # "Canada" each independently rank to role=link[name='Canada'] - a perfectly
@@ -1239,6 +1244,7 @@ def build_page_entry(url: str, title: str, descriptors: list[dict],
     # the reviewer knows to add a data-test attribute in the app.
     _seen: dict[str, int] = {}
     _dupes = {sel for sel, names in _by_selector.items() if len(names) > 1}
+    _dupes |= _shared_sels
     for name, entry_e in elements.items():
         sel = entry_e["selector"]
         if sel in _dupes:
