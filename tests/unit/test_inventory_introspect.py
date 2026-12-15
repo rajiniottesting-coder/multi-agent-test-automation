@@ -1264,6 +1264,18 @@ def test_members_of_a_shared_selector_get_a_handle_of_their_own_not_a_position()
     assert "category_products_links" in declared["multi_match"]
 
 
+def test_a_family_of_links_in_a_collapsed_panel_is_declared_conditional():
+    """Category links inside a closed accordion are hidden at capture: the
+    family they collapse into is declared `conditional`, and the member names
+    it replaced are not (Agent 3 on #747: the family read as stale)."""
+    hidden = [{**_link(f"/category_products/{i}", t), "visible": False}
+              for i, t in ((1, "Dress"), (2, "Tops"))]
+    page = build_page_entry("https://x.com/products", "P",
+                            hidden + [_link("/products", "Products")], "https://x.com")
+    assert page["conditional"] == ["category_products_links"]
+    assert "category_products_links" in page["multi_match"]
+
+
 def test_a_role_selector_shared_by_two_elements_is_still_pinned_by_position():
     """A role= selector already names its text: two buttons reading the same
     name are pinned by position and reported, exactly as before."""

@@ -727,12 +727,16 @@ def split_unnameable(elements: dict, keep: set = frozenset()) -> tuple:
 
 def _with_members_flags(entry: dict, members: list, elements: dict) -> dict:
     """`entry` (a family built from `members`) marked third-party when any
-    member was. A collapse renames its members, so a flag kept by name was
-    lost: a group of ad links became a `links` family read as the application
-    (found live on 1 Dec 2026). The flag travels on the entry instead."""
+    member was, and hidden when every member was. A collapse renames its
+    members, so a flag kept by name was lost: a group of ad links became a
+    `links` family read as the application (found live on 1 Dec 2026), and a
+    family of links in a collapsed panel was not declared `conditional`, so
+    it read as stale the next night (Agent 3 on #747). The flags travel on
+    the entry instead."""
+    flags = {"hidden": all((elements.get(m) or {}).get("hidden") for m in members)}
     if any((elements.get(m) or {}).get("third_party") for m in members):
-        return {**entry, "third_party": True}
-    return entry
+        flags["third_party"] = True
+    return {**entry, **flags}
 
 
 def collapse_structural_siblings(elements: dict, min_family: int = _MIN_COLLAPSE
@@ -1074,8 +1078,7 @@ def _own_handles(elements: dict[str, dict]) -> tuple[dict, list]:
          (click_in_row), as for any repeated widget.
       2. Any other shared plain-CSS selector (toggles all pointing at '#') is
          narrowed per member by its own visible text when no other member
-         shows it - `<css>:text-is("Men")`, strategy `text-scoped` - else, for
-         a link, by its exact destination when no other member has it.
+         shows it - `<css>:text-is("Men")`, strategy `text-scoped`.
 
     A role=/text=/label= selector already names its text and is left alone.
     Volatile text (counts, dates, prices) and text holding a quote or a
@@ -1090,7 +1093,6 @@ def _own_handles(elements: dict[str, dict]) -> tuple[dict, list]:
     for selector, names in groups.items():
         if len(names) < 2 or not _css_part(selector):
             continue
-        css = _css_part(selector)
         if all(elements[n].get("strategy") == "href-prefix" for n in names):
             key = _family_key(selector, names, out)
             first = elements[names[0]]
@@ -1103,8 +1105,7 @@ def _own_handles(elements: dict[str, dict]) -> tuple[dict, list]:
             families.append(key)
             continue
         texts = [elements[n].get("_text", "") for n in names]
-        hrefs = [elements[n].get("_href", "") for n in names]
-        for pos, (name, text, href) in enumerate(zip(names, texts, hrefs)):
+        for pos, (name, text) in enumerate(zip(names, texts)):
             entry = out[name]
             # Its place among ALL members, in page order: the shared selector
             # still matches the narrowed ones, so a member left shared is
@@ -1115,10 +1116,6 @@ def _own_handles(elements: dict[str, dict]) -> tuple[dict, list]:
                     and not _is_volatile_text(text)):
                 entry["selector"] = f'{selector}:text-is("{text}")'
                 entry["strategy"] = "text-scoped"
-            elif (href and hrefs.count(href) == 1 and css.startswith("a[href")
-                  and not href.startswith(("javascript:", "mailto:", "tel:"))):
-                entry["selector"] = selector.replace(css, f"a[href='{_css_escape_value(href)}']")
-                entry["strategy"] = "href"
     return out, families
 
 
@@ -1137,7 +1134,6 @@ def build_page_entry(url: str, title: str, descriptors: list[dict],
     path = url_to_path(url, base_url)
     elements: dict[str, dict] = {}
     used: set[str] = set()
-    hidden_names: set[str] = set()
 
     for d in descriptors:
         tag = (d.get("tag") or "").lower()
@@ -1176,13 +1172,11 @@ def build_page_entry(url: str, title: str, descriptors: list[dict],
             final = f"{name}_{i}"
             i += 1
         used.add(final)
-        if not is_visible:
-            hidden_names.add(final)
         elements[final] = {"selector": selector, "strategy": strategy,
                            "framed": bool(frame_sel), "reveals": reason,
                            "third_party": bool(d.get("thirdParty") or in_ad_frame),
-                           "_text": " ".join(text.split()),
-                           "_href": (attrs.get("href") or "").strip() if tag == "a" else ""}
+                           "hidden": not is_visible,
+                           "_text": " ".join(text.split())}
 
     elements = collapse_repeated_families(elements, test_attrs=test_attrs)
 
@@ -1365,6 +1359,9 @@ def build_page_entry(url: str, title: str, descriptors: list[dict],
                         "a test can reach these only one instance at a time."),
         }
 
+    # From the final keys, after every collapse: a family carries its
+    # members' visibility (_with_members_flags), a removed member is gone.
+    hidden_names = {n for n, e in elements.items() if e.get("hidden")}
     if hidden_names:
         entry["conditional"] = sorted(hidden_names)
         entry["conditional_note"] = (
