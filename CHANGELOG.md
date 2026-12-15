@@ -34,6 +34,11 @@ project must do, or "Nothing to change".
   workflow now also runs on every push to main and pushes `ci-main`: the
   repository's code and the image stay in step.
 
+- A one-story Agent 0 run analysed a change story while the same run's
+  reconcile undid it, so the undone story got a second Impact Review. The
+  scan now waits for reconcile, and a story labelled `impact-reverted` is not
+  analysed (a retry is a person's: remove the label, add `impact-check`).
+
 - `ai-regenerate` on a change story did nothing: regenerate mode skipped the
   change-story work, and a change story owns no test cases of its own, so the
   run ended "no test cases" (Agent 2 49446733734). A regeneration
