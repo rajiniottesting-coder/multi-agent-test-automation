@@ -859,6 +859,24 @@ def test_links_are_read_by_their_text_content_not_the_case_css_shows():
     assert "textContent" in em._LINKS_JS and "innerText" not in em._LINKS_JS
 
 
+def test_two_links_with_one_text_are_told_apart_by_the_group_they_sit_under():
+    """15 Dec 2026: 'Dress' under 'Women' and under 'Kids' - the explorer could
+    not choose. Each candidate carries its group and the prompt shows it."""
+    found = {"products": [{"href": "/category_products/1", "text": "Dress", "under": "Women"},
+                          {"href": "/category_products/4", "text": "Dress", "under": "Kids"},
+                          {"href": "/brand", "text": "Polo", "under": ""}]}
+    cands, _ = pe.candidate_links(found, INV, BASE)
+    by_path = {c["path"]: c for c in cands}
+    assert by_path["/category_products/1"]["under"] == ["Women"]
+    assert by_path["/category_products/4"]["under"] == ["Kids"]
+    assert "under" not in by_path["/brand"]
+    text = pe.link_prompt("{links}", {}, [], [], [], cands)
+    assert "/category_products/1 - link text: 'Dress' (under 'Women') - on: products" in text
+    assert "/brand - link text: 'Polo' - on: products" in text
+    for marker in ("aria-controls", "aria-labelledby", "under:"):
+        assert marker in em._LINKS_JS
+
+
 def test_several_links_under_one_parent_are_one_page_template():
     cands, _ = pe.candidate_links(FAMILY_FOUND, INV, BASE)
     fam = pe.family_of("/catalog/Beta", cands)
