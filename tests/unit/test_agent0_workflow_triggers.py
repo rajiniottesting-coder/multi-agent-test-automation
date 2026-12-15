@@ -21,8 +21,8 @@ def _runs(condition: str, event: str, schedule: str = "", mode: str = "") -> boo
     """Evaluate a job's `if:` for one event (gate enabled). The expressions
     use only ==, !=, && and || over these names, so a direct translation is
     exact."""
-    expr = (condition
-            .replace("always()", "True")
+    expr = (condition.strip().removeprefix("${{").removesuffix("}}")
+            .replace("!cancelled()", "True")
             .replace("needs.reconcile.result", "'success'")
             .replace("needs.gate.outputs.enabled", "'true'")
             .replace("github.event_name", repr(event))
@@ -54,7 +54,7 @@ def test_the_scan_waits_for_reconcile_and_runs_without_it():
     """15 Dec 2026: scan and reconcile ran at once, so a story the run's
     reconcile undid was analysed again and got a second Impact Review."""
     scan = _workflow()["jobs"]["scan"]
-    assert "reconcile" in scan["needs"] and "always()" in scan["if"]
+    assert "reconcile" in scan["needs"] and "!cancelled()" in scan["if"]   # not always()
     assert "needs.reconcile.result != 'cancelled'" in scan["if"]   # skipped or failed: runs
 
 

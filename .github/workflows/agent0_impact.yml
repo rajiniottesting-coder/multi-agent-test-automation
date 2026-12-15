@@ -122,7 +122,7 @@ jobs:
     # failure does not stop the scan; a run without it (another schedule)
     # skips it.
     needs: [gate, reconcile]
-    if: always() && needs.gate.outputs.enabled == 'true' && needs.reconcile.result != 'cancelled' && ((github.event_name == 'workflow_dispatch' && github.event.inputs.mode != 'drift') || github.event_name == 'schedule')
+    if: ${{ !cancelled() && needs.gate.outputs.enabled == 'true' && needs.reconcile.result != 'cancelled' && ((github.event_name == 'workflow_dispatch' && github.event.inputs.mode != 'drift') || github.event_name == 'schedule') }}
     runs-on: ubuntu-latest
     # The framework's container image, when the project runs from it (the
     # variable QA_IMAGE, e.g. <registry>/qa-agents-framework:<version>): every
