@@ -12,6 +12,15 @@ project must do, or "Nothing to change".
 
 ## [Unreleased]
 
+## [1.0.0-rc.5.1] - 2026-12-15
+
+Fixes found by validating rc.5 end to end with the image package private (a
+public and a private round, every agent and workflow, a client project):
+the image follows main after every merge, Agent 0 no longer analyses a story
+its own run undoes, a deployment signal survives an unreadable key,
+explorations propose links by their destination or text and tell same-text
+links apart, and a list an explored page shares is declared `multi_match`.
+
 ### Changed
 
 - The project check (`onboard`, the Setup check's first section) checks the
@@ -178,7 +187,8 @@ project must do, or "Nothing to change".
 ### Upgrade notes
 
 - A client repository re-syncs to take the workflows' new wording; no
-  setting changes.
+  setting changes. A `QA_IMAGE` project takes the 1.0.0-rc.5.1 image; the
+  framework repository's own `ci-main` is now rebuilt on every merge.
 
 ## [1.0.0-rc.5] - 2026-12-14
 
