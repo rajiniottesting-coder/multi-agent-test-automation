@@ -29,11 +29,49 @@ project must do, or "Nothing to change".
 
 ### Fixed
 
+- Agent 3 reviewed a change story's pull request against today's inventory,
+  so every revised test "could not pass" (#741: request_changes for a
+  selector the story's context-update pull request #740 already updates). It
+  now reads the inventory as the story's open context-update pull request
+  leaves it, and the prompt says the old behaviour stays until deployment.
+
+- A context update's wording change also renamed inventory fields that name
+  things rather than show the application's text (#740: the page's
+  Component "Test Cases", the tracker's label, became "Test Case
+  Catalogue"). Components, addresses, code names and lists of element keys
+  are never edited (`NOT_WORDING`).
+
+- Agent 2's gate let a page object read another page object's element
+  (`NavPage.sel("...")` in the Test Cases page object, #741), side-stepping
+  that page object - a reserved one included; only the repository's unit
+  test caught it, after the pull request opened. The gate now refuses it,
+  naming the page object whose method the step needs.
+
 - A failure whose comparison already ignored letter case was diagnosed as
   "letter case" (#737: two different headings compared with casefold):
   pytest's explanation prints each text and its casefold,
   which match apart from case. The letter-case reading now needs a comparison
   that did not ignore case.
+
+- `ai-update` on a story with no markered scenario on main (its scenarios
+  still in its open pull request) only logged "never been processed with
+  markers" and kept the label, so every scan repeated it. It now tells the
+  story once - merge the open pull request #N first, or add `ai-regenerate`
+  - and takes the label off.
+
+- The tracker watcher told the owners of test cases a change story was
+  revising to add `ai-update` (Pipeline health 49373253869: three comments
+  while the change story's pull request was updating those scenarios). A
+  test case a change story still applies (`impact-applied`) is left to it.
+
+- A story whose test cases need a page the inventory lacks was refused as
+  "change the test case" and nothing was explored, when the plan left them
+  out in its own skip form ("needs <the element> on <page>") without the
+  closing "not in the app inventory". That form is read as the inventory
+  lacking it, so the exploration is requested.
+
+- A test case Agent 1 drafted for a throw-away story carried no throw-away
+  label; it now carries its story's, like the story's defects.
 
 - A defect raised for a throw-away story (the `cleanup.delete_label` label,
   `test-data`) carried only the triage's label (#737's raise-defect), so the

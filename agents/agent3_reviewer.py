@@ -1222,6 +1222,98 @@ def format_review_as_markdown(report: ReviewReport, withdrawn_count: int = 0) ->
 # ─────────────────────────────────────────────────────────────
 # Core agent workflow
 # ─────────────────────────────────────────────────────────────
+def _with_patch(path: str, patch) -> str | None:
+    """This checkout's file (the base branch) with the pull request's hunks
+    applied - never the pull request's whole copy, which may predate pages
+    and elements merged since. Each hunk's old block (its context and removed
+    lines, in order) must be in the file exactly once and is replaced by its
+    new block (context and added lines), so a repeated line is placed by its
+    context and a hunk that only adds lines applies too. None when a hunk does
+    not apply (the update would not apply as written)."""
+    from pathlib import Path
+    from config.paths import PROJECT_ROOT
+    try:
+        text = (Path(PROJECT_ROOT) / path).read_text(encoding="utf-8")
+    except OSError:
+        return None
+    hunks, old, new = [], None, None
+    for line in str(patch or "").splitlines():
+        if line.startswith("@@"):
+            if old is not None:
+                hunks.append((old, new))
+            old, new = [], []
+        elif old is None or line.startswith("\\"):
+            continue
+        elif line.startswith("-"):
+            old.append(line[1:])
+        elif line.startswith("+"):
+            new.append(line[1:])
+        else:
+            old.append(line[1:])
+            new.append(line[1:])
+    if old is not None:
+        hunks.append((old, new))
+    if not hunks:
+        return None
+    for old, new in hunks:
+        before, after = "\n".join(old), "\n".join(new)
+        if not old or text.count(before) != 1:
+            return None
+        text = text.replace(before, after, 1)
+    return text
+
+
+def pending_context_update(host, head_branch: str) -> tuple[dict, str]:
+    """({path: content}, note) of the story's open context-update pull request.
+
+    A change story's tests are written for the application AFTER its change,
+    and the inventory values that change with it (a selector matching the old
+    text) arrive in its context-update pull request, merged after deployment.
+    Reviewed against today's inventory, every revised test "cannot pass"
+    (14 Dec 2026, #741: request_changes for a selector #740 already updated).
+    The story's pull request is reviewed against the inventory as that update
+    leaves it, and the prompt says so. ({}, "") for any other pull request, or
+    when the update cannot be read."""
+    from integrations.tracker import key_pattern
+    m = re.match(rf"auto/({key_pattern()})-", head_branch or "")
+    if not m or host is None:
+        return {}, ""
+    from core.app_context import _normalize_path
+    try:
+        from core.deployment import _context_prs
+        prs = _context_prs(host, m.group(1))
+        if not prs:
+            return {}, ""
+        pr = prs[0]
+        files = {}
+        for f in host.get_pr_changed_files(pr["number"]):
+            name = _normalize_path(f["filename"])
+            if f.get("status") == "added" and f.get("content") is not None:
+                files[name] = f["content"]
+            elif f.get("status") == "modified":
+                now = _with_patch(f["filename"], f.get("patch"))
+                if now is not None:
+                    files[name] = now
+    except Exception as e:                                         # noqa: BLE001
+        logger.warning("Context update of %s not read: %s", m.group(1), e)
+        return {}, ""
+    # Only the inventory reaches the review: without it applied there is
+    # nothing to show "as it will be", and the note would claim otherwise.
+    inventory = _normalize_path(AppContext.load().inventory_file)
+    if inventory not in files:
+        if files:
+            logger.warning("Context update #%s: the inventory is unchanged or its change does not "
+                        "apply to this checkout - reviewed against today's", pr["number"])
+        return {}, ""
+    note = (f"(This story's context-update pull request #{pr['number']} - merged once the "
+            f"change is deployed - changes {', '.join(sorted(files))}. The inventory below is "
+            f"shown as it leaves it. Until the change is deployed the application still shows "
+            f"the old behaviour, so a test that fails on it then is expected: do not report a "
+            f"value that pull request already changes as missing.)\n")
+    logger.info("Reviewed against the context update #%s: %s", pr["number"], ", ".join(sorted(files)))
+    return files, note
+
+
 def run(pr_number: int, dry_run: bool = False) -> dict:
     logger.info(f"=== Agent 3 (Reviewer) starting for PR #{pr_number} (dry_run={dry_run}) ===")
 
@@ -1251,7 +1343,8 @@ def run(pr_number: int, dry_run: bool = False) -> dict:
     added = {f["filename"]: f["content"] for f in changed_files
              if f.get("status") == "added" and f.get("content") is not None}
     references = ctx.load_reference_files(pending=added)
-    page_inventory = ctx.load_page_inventory_json(pending=added)
+    overlay, overlay_note = pending_context_update(gh, pr_metadata.get("head_branch") or "")
+    page_inventory = ctx.load_page_inventory_json(pending=added, overlay=overlay)
 
     # 3. REASON: build prompt and call LLM
     prompt_template = load_prompt()
@@ -1264,6 +1357,7 @@ def run(pr_number: int, dry_run: bool = False) -> dict:
         .replace("{reference_feature_content}", references["feature"])
         .replace("{reference_step_def_content}", references["step_def"])
         .replace("{reference_page_object_content}", references["page_object"])
+        .replace("{context_update_note}", overlay_note)
         .replace("{page_inventory_json}", page_inventory)
         .replace("{pr_number}", str(pr_metadata["number"]))
         .replace("{pr_title}", pr_metadata["title"])

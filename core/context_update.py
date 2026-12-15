@@ -149,10 +149,32 @@ def code_sources(root: Path) -> dict:
 # The replacement
 # ─────────────────────────────────────────────────────────────
 
+# Inventory fields that name things rather than show the application's
+# wording: the tracker's Components, addresses, code names, and lists of
+# element keys. A wording change never edits them (14 Dec 2026, #740: a heading
+# renamed from "Test Cases" also renamed the page's Component "Test Cases" -
+# the tracker's label, which every story tagged with it is matched by).
+NOT_WORDING = frozenset({
+    "components", "url", "url_sample", "base_url", "app_name", "page_object_class",
+    "page_object_file", "key_methods", "always", "conditional", "multi_match", "planned",
+    "removed", "row_family", "persistent_state", "_inventory_conventions",
+    "_VERIFICATION_STATUS"})
+
+
+def _named(path: tuple, key: str) -> bool:
+    """A NOT_WORDING field: one of the inventory's own (top level) or a page's
+    (pages.<page>.<field>) - never an element or a note that happens to share
+    its name (elements.url, elements_notes.conditional)."""
+    return key in NOT_WORDING and (len(path) == 0 or (len(path) == 2 and path[0] == "pages"))
+
+
 def _walk(node, path=()):
-    """(path, string) for every string VALUE in a JSON document."""
+    """(path, string) for every string VALUE in a JSON document that can be
+    the application's wording (not a NOT_WORDING field)."""
     if isinstance(node, dict):
         for k, v in node.items():
+            if _named(path, k):
+                continue
             yield from _walk(v, path + (str(k),))
     elif isinstance(node, list):
         for i, v in enumerate(node):
@@ -161,11 +183,12 @@ def _walk(node, path=()):
         yield path, node
 
 
-def _replace_values(node, old: str, new: str):
+def _replace_values(node, old: str, new: str, path=()):
     if isinstance(node, dict):
-        return {k: _replace_values(v, old, new) for k, v in node.items()}
+        return {k: v if _named(path, k) else _replace_values(v, old, new, path + (str(k),))
+                for k, v in node.items()}
     if isinstance(node, list):
-        return [_replace_values(v, old, new) for v in node]
+        return [_replace_values(v, old, new, path + (str(i),)) for i, v in enumerate(node)]
     if isinstance(node, str):
         return node.replace(old, new)
     return node
@@ -466,7 +489,8 @@ def _scoped_value_replace(text: str, old: str, new: str, pages,
 
     def walk(node, path):
         if isinstance(node, dict):
-            return {k: walk(v, path + (str(k),)) for k, v in node.items()}
+            return {k: v if _named(path, k) else walk(v, path + (str(k),))
+                    for k, v in node.items()}
         if isinstance(node, list):
             return [walk(v, path + (str(i),)) for i, v in enumerate(node)]
         on_page = len(path) >= 2 and path[0] == "pages"
