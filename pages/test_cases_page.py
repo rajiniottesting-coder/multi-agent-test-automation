@@ -10,16 +10,28 @@ Conventions (copied from pages/login_page.py):
   - every method uses a BasePage helper; no raw self.page.* calls.
   - no assertions here — those belong in step definitions.
 
-Readiness: the inventory names no explicit `readiness` key, so this page uses
-the heading (test_cases_heading), which is present in every state the page can
-be in — there is no search-driven view that replaces it, and only the title /
-step lists change when a title is clicked.
+Readiness: the inventory names no explicit `readiness` key. This page used to
+probe the heading (test_cases_heading). The 'Test Case Catalogue' story renames
+that heading, and the inventory selector h2:has-text('Test Cases') does not
+match the new heading "Test Case Catalogue". Readiness therefore probes the
+Feedback section container (feedback_element, an id) instead. It is a single
+element present in every state the page can be in: no search-driven view
+replaces it, and clicking a title only expands a panel in place.
 
 NOTE on the heading's case (SCRUM-293): the page renders the heading in capitals
 via CSS (text-transform), so the DOM text reads "TEST CASES" while the test case
 says "Test Cases". heading_matches() therefore compares case-insensitively; the
 raw heading_text() reader is left unchanged for any caller that wants the exact
 rendered text.
+
+NOTE on the renamed heading (Test Case Catalogue): the inventory has no key for
+the new "Test Case Catalogue" heading. read_heading_named() reaches it through
+BasePage's get_role_text("heading", <name>) helper, which addresses the heading
+by ARIA role and accessible name and needs no selector string here. The text it
+returns is as displayed (CSS may upper-case it), so callers compare it
+case-insensitively. The OLD heading is proven gone through its existing
+inventory key (test_cases_heading). It is a permanent element, not
+`conditional`, so is_old_heading_absent() first proves the page has rendered.
 
 NOTE on the "Feedback for Us" section (SCRUM-312): the inventory for the
 `test_cases` page DOES carry a key for the Feedback email link
@@ -70,17 +82,21 @@ class TestCasesPage(BasePage):
 
     # ── queries ──────────────────────────────────────────────
     def is_loaded(self, timeout_ms: Optional[int] = None) -> bool:
-        """True once the Test Cases page is on screen. WAITS for the heading.
+        """True once the Test Cases page is on screen. WAITS for the Feedback section.
+
+        Probes feedback_element, not the heading: the heading is renamed by the
+        'Test Case Catalogue' story and the old heading key no longer matches
+        it. The Feedback section is present in every state of the page.
 
         Call this where being on the page is the expected state. A step asking
         this to branch would pay the full timeout whenever it is not loaded.
         """
-        return self.is_showing(self.sel("test_cases_heading"), timeout_ms=timeout_ms)
+        return self.is_showing(self.sel("feedback_element"), timeout_ms=timeout_ms)
 
     def is_on_test_cases_page(self, timeout_ms: Optional[int] = None) -> bool:
         """True once the browser is on the Test Cases page. WAITS.
 
-        Confirms both that this page's readiness heading is showing AND that
+        Confirms both that this page's readiness element is showing AND that
         the URL path matches the one this page declares in the inventory, so a
         step asserting "I should be on the Test Cases page" is answered
         directly rather than by inference from some other element.
@@ -107,6 +123,30 @@ class TestCasesPage(BasePage):
         for the heading, then compares case-insensitively.
         """
         return self.heading_text().strip().casefold() == expected.strip().casefold()
+
+    def read_heading_named(self, expected_heading: str) -> str:
+        """Visible text of the ARIA heading named `expected_heading`. WAITS for it.
+
+        Addresses the heading by ARIA role and accessible name through
+        BasePage.get_role_text(), because the inventory has no key for the
+        renamed "Test Case Catalogue" heading. Times out if no such heading
+        appears, so call this only where the heading IS expected. The returned
+        text is as displayed (CSS may upper-case it), so compare it
+        case-insensitively.
+        """
+        self.require_own_page()
+        return self.get_role_text("heading", expected_heading)
+
+    def is_old_heading_absent(self) -> bool:
+        """True once the page is shown WITHOUT the old 'Test Cases' heading.
+
+        The old heading is a permanent element of the page, so an absent one is
+        also what an unrendered page looks like. This therefore proves the page
+        first (is_loaded() WAITS for the Feedback section), then uses is_gone(),
+        which returns at once when the heading is absent and waits only while
+        it is still shown.
+        """
+        return self.is_loaded() and self.is_gone(self.sel("test_cases_heading"))
 
     def has_title_links(self) -> bool:
         """True once at least one test case title link is rendered. WAITS.
@@ -158,8 +198,8 @@ class TestCasesPage(BasePage):
 
         Clicking a title expands a panel in place rather than navigating, so
         the URL must be unchanged after the click. Built on is_loaded() (a
-        waiting heading probe) and a trailing-slash-tolerant URL comparison, so
-        it answers "yes, still here" reliably even while the panel is still
+        waiting readiness probe) and a trailing-slash-tolerant URL comparison,
+        so it answers "yes, still here" reliably even while the panel is still
         expanding.
         """
         return self.is_loaded() and self.get_path().rstrip("/") == self.page_url().rstrip("/")
