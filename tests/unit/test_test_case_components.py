@@ -69,3 +69,19 @@ def test_agent1_test_cases_inherit_the_story_components(tmp_path, monkeypatch):
     _hand_over_and_draft(jira, {"SBX-11": "approve"})
     new = [k for k in fake.issues if k not in before and fake.issues[k]["issuetype"] == "Test Case"]
     assert new and all(fake.issues[k]["components"] == ["Login"] for k in new)
+
+
+def test_a_throw_away_storys_test_cases_are_throw_away_too():
+    """14 Dec 2026: every test case Agent 1 drafted for a validation story
+    (test-data) was labelled by hand, else the clean-up never saw it."""
+    from agents.agent1_analyst import inherit_throwaway
+    from core.ops_settings import section
+    throwaway = section("cleanup").get("delete_label")
+    tracker = MagicMock()
+    assert inherit_throwaway(tracker, {"labels": ["ai-ready", throwaway]}, "PROJ-9")
+    tracker.add_label.assert_called_once_with("PROJ-9", throwaway)
+    tracker = MagicMock()
+    assert not inherit_throwaway(tracker, {"labels": ["ai-ready"]}, "PROJ-9")
+    tracker.add_label.assert_not_called()
+    tracker.add_label.side_effect = RuntimeError("403")                 # best-effort
+    assert not inherit_throwaway(tracker, {"labels": [throwaway]}, "PROJ-9")

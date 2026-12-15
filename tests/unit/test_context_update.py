@@ -57,6 +57,25 @@ def test_selectors_and_notes_are_replaced_and_classified():
     assert "Unrelated line." in p.edits["prompts/app_context/a.md"]
 
 
+def test_names_are_not_wording_a_component_or_an_address_keeps_its_text():
+    """#740: a heading renamed from the page's name also renamed the page's
+    Component - the tracker's label every story is matched by."""
+    inv = {"pages": {"listing": {"url": "/press-me", "components": ["Press Me"],
+                                 "planned": ["press_me_link"],
+                                 "elements": {"heading": "h2:has-text('Press Me')"}}}}
+    p = cu.propose({"inv/app.json": json.dumps(inv, indent=2) + "\n"}, [_ch("Press Me", "Tap Me")])
+    page = json.loads(p.edits["inv/app.json"])["pages"]["listing"]
+    assert page["elements"]["heading"] == "h2:has-text('Tap Me')"
+    assert page["components"] == ["Press Me"] and page["url"] == "/press-me"
+    assert page["planned"] == ["press_me_link"]
+    assert {f["where"] for f in p.findings} == {"pages.listing.elements.heading"}
+    # ...an element or a note that shares such a field's name is wording
+    inv["pages"]["listing"]["elements"]["url"] = "a:has-text('Press Me')"
+    p = cu.propose({"inv/app.json": json.dumps(inv, indent=2) + "\n"}, [_ch("Press Me", "Tap Me")])
+    assert json.loads(p.edits["inv/app.json"])["pages"]["listing"]["elements"]["url"] == \
+        "a:has-text('Tap Me')"
+
+
 def test_the_inventory_keeps_its_own_formatting():
     src = _sources()
     p = cu.propose(src, [_ch("Press Me", "Tap Me")])

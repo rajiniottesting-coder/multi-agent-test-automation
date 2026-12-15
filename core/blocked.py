@@ -234,6 +234,18 @@ _DENIES_INVENTORY = re.compile(
     re.I)
 
 
+# The plan's own skip form for a missing element is "Skipped: <KEY> -- needs
+# <the element> on <page>, not in the app inventory" (agent2_coder_plan.md,
+# 3b) - the ONLY skip that form is for. The coverage gate quotes it as "the
+# plan's notes: needs ...". A model that dropped the closing words still
+# says the inventory lacks it (14 Dec 2026, a story needing a category page
+# the inventory lacks was refused as "change the test case", and nothing was
+# explored).
+_PLAN_SKIP_FORM = re.compile(
+    r"the plan's notes: (needs)\b(?![^;.]*\bmethods?\b)[^;.]*?\bon\s+"
+    # <page>: a path, a page key (snake_case), or "the ... page"
+    r"(?:/|[a-z0-9]+_[a-z0-9_]+\b|(?:the\s+)?(?:[\w-]+\s+){0,3}page\b)")
+
 # The validators' own wording for an unknown page or element: each has its own
 # reading (pages_missing_from_inventory / elements_missing_from_inventory, which
 # also tell a misspelling from a missing one), never this one.
@@ -250,6 +262,12 @@ def denial_start(text: str) -> int | None:
     i = text.find(_NOT_IN_INVENTORY)
     m = _DENIES_INVENTORY.search(text)
     starts = [x for x in (i if i >= 0 else None, m.start() if m else None) if x is not None]
+    k = _PLAN_SKIP_FORM.search(text)
+    if not starts and k:
+        # The skip form without its closing words: its first clause ends
+        # where "not in the app inventory" would have followed.
+        end = re.search(r"[;.]\s|$", text[k.end(1):])
+        return k.end(1) + end.start()
     return min(starts) if starts else None
 
 
@@ -259,7 +277,8 @@ def says_not_in_inventory(text: str) -> bool:
     text = str(text or "")
     if _VALIDATOR_WORDING.search(text):
         return False
-    return _NOT_IN_INVENTORY in text or bool(_DENIES_INVENTORY.search(text))
+    return (_NOT_IN_INVENTORY in text or bool(_DENIES_INVENTORY.search(text))
+            or bool(_PLAN_SKIP_FORM.search(text)))
 # validators.step_fidelity: a step whose code acts on or checks another element.
 _STEP_FIDELITY = "Step fidelity error"
 _BORROWED_PAGE = re.compile(r"class (\w+) sets INVENTORY_PAGE = '[^']+', the page \w+ "
