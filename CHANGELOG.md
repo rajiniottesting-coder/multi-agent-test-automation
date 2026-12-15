@@ -31,7 +31,7 @@ project must do, or "Nothing to change".
 
 - `ai-regenerate` on a change story did nothing: regenerate mode skipped the
   change-story work, and a change story owns no test cases of its own, so the
-  run ended "no test cases" (SCRUM-570, Agent 2 49446733734). A regeneration
+  run ended "no test cases" (Agent 2 49446733734). A regeneration
   now redoes the revisions and retirements from main on a fresh `-revN`
   branch.
 

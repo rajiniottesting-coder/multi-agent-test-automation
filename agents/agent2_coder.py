@@ -3610,6 +3610,12 @@ def run(story_id: str, dry_run: bool = False, is_regenerate: bool = False,
             # For each feature file we just generated, fetch the OLD copy
             # from main (if it exists) and run orphan detection.
             for feature_path, new_feature_content in new_feature_files.items():
+                if feature_path in owner_files:
+                    # Another story's file a change story spliced: its other
+                    # scenarios belong to their owners, never orphans of this
+                    # story (it owns no test case there). The splice handles
+                    # retirements itself.
+                    continue
                 try:
                     old_feature_content = _gh_for_read.get_file_content(
                         feature_path, branch="main"

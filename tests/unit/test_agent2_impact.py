@@ -175,13 +175,29 @@ class TestChangeStoryRun:
         (it owns none) and did nothing."""
         fake, jira, root = world
         _hand_over_and_draft(jira, {"SBX-11": "approve", "SBX-12": "retire"}, new=())
-        result, gh, *_ = _run_agent2(jira, root, regenerate=True)
+        import validators.orphan_cleanup as oc
+        seen = []
+        real = oc.cleanup_orphans_after_removal
+
+        def spy(**kw):
+            seen.append(sorted(kw["removed_jira_keys"]))
+            return real(**kw)
+        with patch.object(oc, "cleanup_orphans_after_removal", side_effect=spy):
+            result, gh, *_ = _run_agent2(jira, root, regenerate=True)
+        # only the splice's own retirement: the owner's other scenarios are
+        # never this story's orphans
+        assert seen == [["SBX-12"]]
         assert result["status"] == "pr_opened" and result["revised"] == ["SBX-11"]
         assert result["retired"] == ["SBX-12"]
         assert gh.prs[0]["head_ref"].endswith("-rev2")
-        after = gh.branches[gh.prs[0]["head_ref"]][OWNER_FILE]
+        files = gh.branches[gh.prs[0]["head_ref"]]
+        after = files[OWNER_FILE]
         assert _blocks(after)["SBX-11"].jira_hash == compute_description_hash(
             fake.issues["SBX-11"]["description"])
+        # the owner's other scenarios are not this story's orphans
+        assert "Orphan code cleanup (regenerate mode)" not in gh.prs[0]["body"]
+        assert not any("AI-ORPHAN" in c for p, c in files.items()
+                       if p.startswith("pages/") and c != gh.branches["main"].get(p))
 
     def test_owner_files_are_never_generated_whole(self, world):
         _fake, jira, root = world
