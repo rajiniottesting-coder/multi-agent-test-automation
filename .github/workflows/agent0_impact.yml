@@ -116,8 +116,13 @@ jobs:
 
   scan:
     name: Analyse, hand over, reconcile
-    needs: gate
-    if: needs.gate.outputs.enabled == 'true' && ((github.event_name == 'workflow_dispatch' && github.event.inputs.mode != 'drift') || github.event_name == 'schedule')
+    # After reconcile, when it runs: a story it undoes is labelled
+    # impact-reverted before the analysis reads it (15 Dec 2026: both jobs ran
+    # at once, and the story being undone got a second Impact Review). Its
+    # failure does not stop the scan; a run without it (another schedule)
+    # skips it.
+    needs: [gate, reconcile]
+    if: ${{ !cancelled() && needs.gate.outputs.enabled == 'true' && needs.reconcile.result != 'cancelled' && ((github.event_name == 'workflow_dispatch' && github.event.inputs.mode != 'drift') || github.event_name == 'schedule') }}
     runs-on: ubuntu-latest
     # The framework's container image, when the project runs from it (the
     # variable QA_IMAGE, e.g. <registry>/qa-agents-framework:<version>): every

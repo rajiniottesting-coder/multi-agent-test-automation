@@ -201,13 +201,29 @@ def deployed(tracker, host, result: dict, dry_run: bool = False, s: dict | None 
             result["write_errors"].append((f"{key} deployed", str(e)[:300]))
 
 
-def signal(tracker, keys, s: dict | None = None) -> list:
+def _first_line(e: Exception) -> str:
+    """An error's first line - a tracker client's error can carry the whole
+    response (headers included), which does not belong in a log line."""
+    text = str(e).strip().splitlines()
+    return f"{type(e).__name__}: {text[0] if text else ''}"[:300]
+
+
+def signal(tracker, keys, s: dict | None = None, unreadable: list | None = None) -> list:
     """The webhook: label each pending story deployed. Returns the keys
-    labelled; a story not pending is left as it is (and named in the log)."""
+    labelled; a story not pending is left as it is (and named in the log).
+    A story the tracker cannot read (a wrong or deleted key, no permission)
+    is named in `unreadable` and the other stories are still signalled - one
+    bad key in a deployment's list must not stop the rest."""
     s = s or settings()
     done = []
     for key in [k.strip() for k in keys if k and k.strip()]:
-        story = tracker.get_story(key) or {}
+        try:
+            story = tracker.get_story(key) or {}
+        except Exception as e:                                     # noqa: BLE001
+            logger.warning("%s could not be read - not signalled: %s", key, _first_line(e))
+            if unreadable is not None:
+                unreadable.append(key)
+            continue
         if s["pending_label"] not in (story.get("labels") or []):
             logger.warning("%s is not waiting for a deployment - left as it is.", key)
             continue
