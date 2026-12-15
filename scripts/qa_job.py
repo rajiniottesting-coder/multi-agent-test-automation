@@ -482,12 +482,15 @@ INVENTORY_HEALTH = Job("inventory-health", "Check every inventory selector on th
     Step("verify", "Verify inventory selectors", _staleness, creds=("app",),
          env=lambda c: {"CI": "true"}, dirs=("reports",), log="reports/inventory-health.txt",
          record_code=True, allow_failure=True, phase="check"),
+    # Only a reading that ran and found something is read again: after an
+    # earlier failure verify is skipped (no code), and a second reading then
+    # would be the run's only one, made without what failed (a login, say).
     Step("probe", "Check the application is up",
          [PYTHON, "-m", "scripts.app_probe", "--report", PROBE],
-         when=lambda c: ALWAYS(c) and c.out("verify", "code") != "0",
+         when=lambda c: ALWAYS(c) and c.out("verify", "code") not in ("", "0"),
          env=lambda c: {"CI": "true"}, allow_failure=True, phase="check"),
     Step("retry", "Verify once more when the application is up", _second_reading,
-         when=lambda c: ALWAYS(c) and c.out("verify", "code") != "0",
+         when=lambda c: ALWAYS(c) and c.out("verify", "code") not in ("", "0"),
          say=lambda c: ("" if _app_up(c) is True
                         else "The application is not known to be up: no second reading."),
          creds=("app",), env=lambda c: {"CI": "true"}, remove=(DRIFT,),
