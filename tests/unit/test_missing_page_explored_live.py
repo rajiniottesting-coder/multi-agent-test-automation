@@ -612,6 +612,38 @@ def test_list_items_another_pages_family_covers_are_this_pages_content():
                      "covered_by": "catalogue.item_titles"}]
     assert "report_1_link" in drift["new_element_declarations"]["reports_list"]["shared"]
     assert pe.template_content({}, "reports_list", inv)[1] == []
+    # one member, by its own name: not a family here
+    assert "multi_match" not in out["new_element_declarations"]["reports_list"]
+
+
+def test_a_list_added_as_template_content_is_declared_multi_match():
+    """15 Dec 2026: every item's details link on a new category page
+    was added as one key (the covering family's own selector) and every buy
+    link as another (read on 12 elements), neither declared
+    multi_match - a test would act on the first match only."""
+    inv = {"pages": {"catalogue": {
+        "url": "/catalogue", "elements": {"detail_links": "a[href^='/item/']",
+                                          "buy_buttons": "text=Buy"},
+        "multi_match": ["detail_links", "buy_buttons"]},
+        "category": {"url": "/category/{id}", "elements": {}}}}
+    drift = {"new_element_declarations": {"category": {"multi_match": ["x_links"], "shared": {
+        "view_item_link": {"selector": "a[href^='/item/']", "covered_by": "catalogue.detail_links"},
+        "buy_link": {"selector": "a[href='#buy']", "covered_by": "catalogue.buy_buttons",
+                     "count": 12}}}}}
+    out, rows = pe.template_content(drift, "category", inv)
+    assert out["new_elements"]["category"] == {"view_item_link": "a[href^='/item/']",
+                                                "buy_link": "a[href='#buy']"}
+    assert out["new_element_declarations"]["category"]["multi_match"] == [
+        "x_links", "buy_link", "view_item_link"]
+
+
+def test_list_members_read_as_shared_are_counted():
+    from inventory_tools.introspect import SHARED_ATTR, uncovered_entry
+    row = {"tag": "a", "attrs": {"href": "#buy", SHARED_ATTR: "catalogue.buy_buttons"},
+           "text": "Buy", "visible": True}
+    got = uncovered_entry("https://x.com/category/1", "C", [dict(row), dict(row), dict(row)],
+                          "https://x.com")["shared"]
+    assert [r["count"] for r in got.values()] == [3]
 
 
 def test_the_body_names_the_template_it_shares():

@@ -29,6 +29,12 @@ project must do, or "Nothing to change".
 
 ### Fixed
 
+- A page proposed by an exploration took a list another page declares a family
+  (every item's details link, every buy link) as one key each, without
+  `multi_match`, so a test would act on the first match only. Such a key is
+  now declared `multi_match` on the new page too when it is the covering
+  family's own selector or was read on several elements.
+
 - An exploration could not choose between two links reading the same text in
   two groups ("Dress" under "Women" and under "Kids") and proposed nothing.
   Each link read for an exploration now carries the group it sits under -
