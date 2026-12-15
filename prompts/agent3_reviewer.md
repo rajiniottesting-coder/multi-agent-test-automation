@@ -160,6 +160,7 @@ The PR body lists test case keys (e.g., PRJ-7, PRJ-9). Each one should have a co
 ```
 
 # Application Context (Page Inventory)
+{context_update_note}
 ```json
 {page_inventory_json}
 ```
