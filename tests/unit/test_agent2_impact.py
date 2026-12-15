@@ -64,7 +64,7 @@ def _hand_over_and_draft(jira, decisions, new=("[Edge] Remember-me expires after
     jira.add_label("SBX-5", "human-approved")
 
 
-def _run_agent2(jira, root, *, stale_revision=False, plan_owner_file=True):
+def _run_agent2(jira, root, *, stale_revision=False, plan_owner_file=True, regenerate=False):
     """Agent 2 normal run on SBX-5 with the LLM-facing functions fixed."""
     import agents.agent2_coder as a2
     gh = FakeRepoHost(repo_files(root))
@@ -102,7 +102,7 @@ def _run_agent2(jira, root, *, stale_revision=False, plan_owner_file=True):
                       side_effect=lambda llm, gh_, path, content, sd, *a, **k:
                       (gh_.get_file_content(sd) + "\n# + steps for revised scenarios\n", "spliced")), \
          patch.object(a2, "_validate_generated_files") as validate:
-        result = a2.run("SBX-5")
+        result = a2.run("SBX-5", is_regenerate=regenerate)
     return result, gh, bp, generated_for, validate
 
 
@@ -169,6 +169,35 @@ class TestChangeStoryRun:
         checked = {f.file_path for f in validate.call_args.args[0]}
         assert {OWN_FEATURE, OWNER_FILE, "tests/step_defs/test_sandbox_login.py"} <= checked
         assert "ai-coded" in fake.issues["SBX-5"]["labels"]
+
+    def test_a_regeneration_redoes_the_change_on_a_fresh_branch(self, world):
+        """15 Dec 2026: ai-regenerate on a change story found 'no test cases'
+        (it owns none) and did nothing."""
+        fake, jira, root = world
+        _hand_over_and_draft(jira, {"SBX-11": "approve", "SBX-12": "retire"}, new=())
+        import validators.orphan_cleanup as oc
+        seen = []
+        real = oc.cleanup_orphans_after_removal
+
+        def spy(**kw):
+            seen.append(sorted(kw["removed_jira_keys"]))
+            return real(**kw)
+        with patch.object(oc, "cleanup_orphans_after_removal", side_effect=spy):
+            result, gh, *_ = _run_agent2(jira, root, regenerate=True)
+        # only the splice's own retirement: the owner's other scenarios are
+        # never this story's orphans
+        assert seen == [["SBX-12"]]
+        assert result["status"] == "pr_opened" and result["revised"] == ["SBX-11"]
+        assert result["retired"] == ["SBX-12"]
+        assert gh.prs[0]["head_ref"].endswith("-rev2")
+        files = gh.branches[gh.prs[0]["head_ref"]]
+        after = files[OWNER_FILE]
+        assert _blocks(after)["SBX-11"].jira_hash == compute_description_hash(
+            fake.issues["SBX-11"]["description"])
+        # the owner's other scenarios are not this story's orphans
+        assert "Orphan code cleanup (regenerate mode)" not in gh.prs[0]["body"]
+        assert not any("AI-ORPHAN" in c for p, c in files.items()
+                       if p.startswith("pages/") and c != gh.branches["main"].get(p))
 
     def test_owner_files_are_never_generated_whole(self, world):
         _fake, jira, root = world

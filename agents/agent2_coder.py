@@ -3254,10 +3254,11 @@ def run(story_id: str, dry_run: bool = False, is_regenerate: bool = False,
     # CHANGE-STORY WORK (Agent 0, C4/C5): approved test cases this story
     # revises, and retired ones whose scenarios it removes - all in other
     # stories' feature files. ([], []) for every ordinary story, which then
-    # runs exactly as before.
+    # runs exactly as before. A regeneration redoes it too, from main on a
+    # fresh -revN branch (15 Dec 2026: ai-regenerate on a change story found
+    # "no test cases" - it owns none - and did nothing).
     from agents import agent2_impact
-    revisions, retirements = ([], []) if is_regenerate else \
-        agent2_impact.impacted_for_run(jira, story_id)
+    revisions, retirements = agent2_impact.impacted_for_run(jira, story_id)
     impact_work = bool(revisions or retirements)
 
     # REFUSED BEFORE, NOTHING CHANGED SINCE (core.blocked). The scan used to
@@ -3609,6 +3610,12 @@ def run(story_id: str, dry_run: bool = False, is_regenerate: bool = False,
             # For each feature file we just generated, fetch the OLD copy
             # from main (if it exists) and run orphan detection.
             for feature_path, new_feature_content in new_feature_files.items():
+                if feature_path in owner_files:
+                    # Another story's file a change story spliced: its other
+                    # scenarios belong to their owners, never orphans of this
+                    # story (it owns no test case there). The splice handles
+                    # retirements itself.
+                    continue
                 try:
                     old_feature_content = _gh_for_read.get_file_content(
                         feature_path, branch="main"
