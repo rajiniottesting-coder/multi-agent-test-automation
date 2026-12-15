@@ -29,6 +29,15 @@ project must do, or "Nothing to change".
 
 ### Fixed
 
+- An exploration (and the nightly inventory update) proposed no link found by
+  its destination: every `href` handle counted as "no durable selector", and
+  elements sharing one selector were pinned by position (`>> nth=N`) and
+  refused. Links found by their destination are now durable; links whose
+  destination ends in a record number become one family key declared
+  `multi_match`; other elements sharing a selector are narrowed by their own
+  text (`:text-is(...)`) or exact destination. Only an element with none of
+  these is still pinned by position and left out.
+
 - A deployment signal that named a story the tracker could not read (a
   wrong or deleted key) ended in a traceback and signalled none of the
   others. The story is now named in an error annotation, the other stories

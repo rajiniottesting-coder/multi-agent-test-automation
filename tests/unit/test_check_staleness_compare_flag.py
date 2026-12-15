@@ -135,8 +135,9 @@ def test_every_report_records_when_the_application_was_checked(run, tmp_path):
 
 def test_compare_records_the_generators_declarations_for_uncovered_elements(
         run, tmp_path, monkeypatch):
-    """A hidden element is reported `conditional` and, with an index-pinned
-    family member, `unstable`, so the nightly inventory update never adds it
+    """A hidden element is reported `conditional` and `unstable`, and links
+    with a runtime-id destination one family declared `multi_match` (not two
+    index-pinned members), so the nightly inventory update never adds them
     blindly (an undeclared hidden element would read as stale the next night)."""
     def desc(tag, attrs, text, visible=True):
         return {"tag": tag, "attrs": attrs, "text": text, "renderedText": text, "label": "",
@@ -151,7 +152,8 @@ def test_compare_records_the_generators_declarations_for_uncovered_elements(
     report = json.loads(out_json.read_text(encoding="utf-8"))
     declared = report["new_element_declarations"]["home"]
     assert declared["conditional"] == ["undo_button"]
-    assert {"undo_button", "item_1_link", "item_2_link"} <= set(declared["unstable"])
+    assert "undo_button" in declared["unstable"]
+    assert "item_links" in declared["multi_match"] and "item_links" not in declared["unstable"]
     assert "cancel_button" not in declared["unstable"]
 
 
