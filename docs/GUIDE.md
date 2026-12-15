@@ -339,7 +339,7 @@ attempt.
 | 5 | `validate_no_duplicate_step_definitions` | The same step phrase defined twice in ONE file - the second silently shadows the first. Across files a repeat is safe: steps are module-scoped |
 | 6 | `validate_imports_resolvable` | An import of a module or symbol that does not exist |
 | 7 | `validate_method_resolution` | A step def calling `page.method()` that the page object never defines, or with arguments that do not fit its signature (what a caller passes: never `self` or a classmethod's `cls`; all of a staticmethod's). Also protects tests already on `main`: a regenerated page object may not drop a method a committed step definition calls, nor change a signature so a committed call no longer binds - only breakage this batch caused is reported |
-| 8 | `validate_page_object_selectors` | A literal selector in a page object, an invented inventory key, or a `multi_match` key used strictly |
+| 8 | `validate_page_object_selectors` | A literal selector in a page object, an invented inventory key, a `multi_match` key used strictly, or a page object reading another page object's element (`OtherPage.sel(...)` - a person adds the key to its own page; its own receivers are `self`, `cls`, `super()` and its class) |
 | 9 | `validate_no_unused_step_definitions` | A step definition no scenario uses — usually two phrasings of one step |
 | 10 | `validate_fixtures_exist` | A step def requesting a fixture no conftest provides |
 
@@ -353,6 +353,15 @@ Add label `ai-regenerate` to a parent story. Agent 2 will:
 - Open a fresh PR
 - Remove `ai-regenerate` after success (one-shot signal)
 - The original PR stays open as historical record (close it manually)
+- On a change story, redo the change too: the impacted test cases it revises
+  are spliced again on the fresh branch (never "no test cases"), and only
+  scenarios no other story's file owns are treated as orphans
+
+**Update mode (`ai-update`):** Agent 2 reworks the scenario files that carry the
+story's `# JIRA:` markers. When none is on `main` yet - the story's pull request
+is still open - it hands the label back: one `[agent2:update-stopped]` comment
+naming the open pull request (or saying it could not be checked), and
+`ai-update` is removed, so the next scan does not pick the story again.
 
 **Change stories (`agents/agent2_impact.py`).** For a story with approved
 impacted test cases, Agent 2 also splices each REVISED scenario into the file
@@ -682,6 +691,8 @@ stale. At hand-over Agent 0 proposes the update as a pull request:
 - **Wording** the story replaces (a label, a message) — one model call lists old → new (`prompts/agent0_wording.md`); the replacement is applied exactly to the inventory's values and the notes **that the story's Components select** (the same rule as Agent 1: `core.md` and their modules, their pages plus `always` pages and shared values). The same text elsewhere - another page's selector, another module - is listed under *not changed*, never edited. A story with **no Component** is scoped by the pages **Agent 0's impact analysis** found it changes (its report's element and page seeds - those pages only, never a page that merely shares their Component; their Components choose the notes modules) - so a control repeated on several pages and changed on one changes on that page only; the PR says which pages were read. **When the text is also on a page outside the scope**, only the story's pages' own inventory values change: a notes line, `core.md`, a shared value or an `always` page cannot say which page it means, so each is listed for review instead. With no such page either (an older report, or only shared pages), the replacement is made only when the text is on one inventory page and in one notes module; on two pages or in two modules nothing says which the story means, so it is listed as *not applied*: edit by hand, or tag the Component(s) - a changed story is checked again. A change whose old text appears nowhere is dropped and reported.
 - **Passages the story makes untrue** — behaviour, rules, removed elements. One more call rewrites each such passage (`prompts/agent0_context_notes.md`). A passage not found verbatim is dropped and reported - after the story's own wording replacements are applied to it too, since the wording change may have edited that sentence a moment before. **A rewrite never touches a selector**: the element is live until the change is deployed. (A *wording* change, above, does update a selector that matches on the old text - which is why the PR waits for deployment.) The call reads only what the story's Components select - `core.md`, their modules and their pages' inventory notes, by the same rule as Agent 1 (all of them when none match) - and a rewrite of a file it was not shown is dropped. The run log and the PR body name what it was shown (*Read for this update: notes …; inventory notes of …*), so the scope can be checked without the prompt.
 - **Elements the story removes** — the same call names them (`removed`, as `page.key`, from the element keys it is shown - never selectors). Each one that exists on a page the story's Components select is added to that page's `removed` list in the inventory, and its note starts `REMOVED by <story>` (the model's rewrite of the note, or one written for it - an element with no note gets a new one, an old note is kept after the marker): after deployment the nightly checks read the missing element as expected (present again: drift), Agent 0 seeds nothing from it, and the nightly inventory update deletes the key once no test names it. A reference that is not such an element is dropped and reported.
+- **Names are never wording.** A replacement touches only wording values: a page's `components`, url, `base_url`, page-object names, `multi_match` / `conditional` / `removed` lists and the other structural fields are never edited, so a heading renamed after a Component (the Component "Test Cases") leaves the Component's name as it is.
+- **Agent 3 reviews the change's code against this update.** While the change story's context-update pull request is open, Agent 3 reads the inventory with that pull request's changes applied (*Reviewed against the context update #N*), so a selector the change rewrites is not reported as missing.
 - Code mentioning the old text is listed, not edited — code changes go through the story's own PR.
 - **A story that changes nothing existing** — Agent 0 classified it `new_behaviour` (new functionality, a new journey, or coverage of behaviour already there; its report shows "Change type") — gets no update and no model call: nothing it says can make a note untrue, and asked anyway the model narrowed correct notes to the story's own sentence. What it adds reaches the notes when its tests merge (next section). A report without a change type (written before #247) runs the update as before.
 
@@ -752,7 +763,8 @@ inventory alone:
 | A stale key code names (on `main` or in an open PR) | **Keeps** it and lists it: a page object needs a new selector, or a change story's absence test needs the key |
 | A stale key an open **selector-heal** pull request changes (PW2) | **Keeps** it and lists it with that pull request - never replaced or removed a second way; the live element that pull request gives the key is **not added** under a second name (refused, naming the key) |
 | A live element no selector covers | **Adds** it - the generator's own name and selector **and its declarations** (a family → `multi_match`, a hidden element → `conditional`), the proposals file's refusal rules, at most `max_additions_per_page` per page |
-| An element the generator flags for review (a css fallback, an index-pinned `>> nth=` member, hidden when crawled) | Listed, **never added** |
+| Elements that rank to one shared selector | Each gets a handle of its own before any position is used: links whose destination ends in a record number become **one family key** declared `multi_match` (and `conditional` when all were hidden, as in a closed panel); any other shared plain-CSS selector is narrowed by the member's own visible text (`:text-is("…")`). A link found by its destination (`href`) is a durable handle |
+| An element the generator flags for review (a css fallback, a member still pinned by position `>> nth=` - its text is volatile or shared - hidden when crawled) | Listed, **never added** |
 | A new element that is **gone when the crawl reads the page again** (content that rotates per visit, such as an ad or widget slot - L59) | Listed, **never added**: added, it would be stale by the next night |
 | More than `hold_ratio` of a page's selectors stale | **Leaves the page alone** and lists it: an error page, an outage or a redesign is a person's call |
 | A key declared `removed`, still gone, that no code names any more (on `main` or in an open PR) | **Removes** it with its note and its list entries - its absence test is gone |
@@ -827,7 +839,10 @@ test cases that never reached `main` are retired (reversible), the labels in
 `reconcile.reset_labels` (`ai-processed`, `human-approved`, `ai-coded`,
 `ai-incomplete`, `tests-run`) are removed, the Impact Review is renamed `[undone PR #N] Impact
 Review: …` (so it no longer counts), the card moves to To Do, and one comment
-says how to retry: remove `impact-reverted`, add `impact-check`.
+says how to retry: remove `impact-reverted`, add `impact-check`. Until then Agent
+0 never analyses a story labelled `impact-reverted` (it reports `undone`), and
+in one run the scan waits for reconcile, so a story the run undoes is not
+given a second Impact Review by the same run.
 
 **A retry is its own attempt.** Agent 0 analyses the story afresh and opens a
 new Impact Review. Agent 1 writes `Change applied at: <UTC>` in its gate
@@ -1843,7 +1858,8 @@ A real defect is closed, never deleted: it is the history the defect trend
 and density are built from (D10; on 13 Nov 2026 24 closed defects the nightly
 run had raised were deleted, and their history with them). So a throw-away
 issue carries the label `cleanup.delete_label` (`test-data`); give it to such
-issues only.
+issues only. Agent 1 gives it to the test cases it creates for a story that
+carries it, so a throw-away story's test cases go with it.
 
 The *Delete closed issues* workflow (`.github/workflows/delete_issues.yml`,
 `scripts/delete_issues.py`): *Run workflow* -> keys `PRJ-1, PRJ-2`, confirm
@@ -2123,7 +2139,7 @@ property remembers what was said). Nothing is regenerated, deleted or pushed.
 | | Noticed | Said |
 |---|---|---|
 | R2 | A story's summary or description edited after its test cases were drafted (`ai-processed`), within `story_edit_days` | One `[watch:story-edited]` comment: check the test cases still match (or draft again); after coding (`ai-coded`): add `impact-check` |
-| R3 | A test case edited in the tracker after its scenario was coded (the `# JIRA:` marker's hash differs), or deleted | One `[watch:test-case-changed]` comment on its story: add `ai-update` - or `[watch:test-case-deleted]`: remove or re-point the scenario |
+| R3 | A test case edited in the tracker after its scenario was coded (the `# JIRA:` marker's hash differs), or deleted | One `[watch:test-case-changed]` comment on its story: add `ai-update` - or `[watch:test-case-deleted]`: remove or re-point the scenario. Not for a test case a change story labelled `impact-applied` is revising: that change rewrites its scenario |
 | R4 | A story cancelled (done, with a status, resolution or label in `watch.cancelled` - a workflow without a cancel status closes it as Done and labels it `cancelled`) or deleted while its scenarios still run | Its test cases get the retired label and one comment naming the scenario to remove; its open defects one comment |
 | X5 | An agent pull request (`auto/`) in conflict with main, or behind main on a file it changes | One comment on the pull request: `ai-regenerate` (conflict) or `ai-update` (behind) - never a push |
 | X4 | A story awaiting its deployment now labelled `deployed` | The pending label comes off; one `[deployment]` comment on the story and on its open context-update pull request: merge it now |
@@ -2159,6 +2175,9 @@ fail until the change is deployed - the correct red. With `deployment.enabled`
    The pending label comes off and one reminder - on the story and on its open
    context-update pull request - asks to merge that pull request now. From the
    next run on main the story's failures are real again and raise defects.
+   A key in the signal that the tracker cannot read (a wrong or deleted key,
+   no permission) is named in an error and the run fails (exit 1), but every
+   other story in the same signal is still signalled.
 
 ### A production bug gets a regression test (D3)
 
@@ -2374,7 +2393,9 @@ reads. `--stage` names the step; otherwise the story's labels choose it.
   them - `test`, `version` - with its own
   arguments and exit code. The **container image** (`Dockerfile`, built and
   checked by *Container image*, `container.yml`, and pushed to
-  `ghcr.io/<owner>/qa-agents-framework:<version>` for each release tag)
+  `ghcr.io/<owner>/qa-agents-framework:<version>` for each release tag, and
+  as `ci-main` on every merge to main - the image this repository's own
+  image-mode jobs run, so its code and the image never drift apart)
   holds the framework, the locked dependencies, git, Java and the Allure
   command line, and every browser a project's `test_run.browsers` may list
   (chromium, firefox, webkit; a narrower image:
@@ -3101,7 +3122,10 @@ as before.
    (a path written with spaces is read as the same page the browser shows
    percent-encoded) - else **one light model call** that reads the story,
    its test cases and the refusal against the links - and may answer that
-   none fits. A link that is one of at least `explore_family_min` (3) links
+   none fits. Each link carries the group it sits under, when the page groups
+   its links (the toggle that opens its container, the container's label, or a
+   labelled landmark): two links reading the same text, such as "Dress" under
+   "Women" and under "Kids", are told apart by the group the story names. A link that is one of at least `explore_family_min` (3) links
    under the same parent path (`/brand/a`, `/brand/b`, ...) opens one page of
    a **template**: the page proposed is the template - `url:
    /brand/{brand_id}`, named after the parent segment, read at the chosen link
@@ -3122,8 +3146,10 @@ as before.
    another one (a side panel shown on both is the other page's)
    (`<text>_heading` - the generator never captures a heading), and the items
    of a list another page's **family** key covers (same template: they are this
-   page's content, listed under *Same template as*); an element a single key
-   or an `always` page covers is still shared chrome, not added;
+   page's content, listed under *Same template as*) - such an item is declared
+   `multi_match` on the new page too when it is that family's own selector or
+   was read on several elements; an element a single key or an `always` page
+   covers is still shared chrome, not added;
 4. opens **one pull request** on `live_browser.explore_branch_prefix` adding the
    page in the inventory's own shape - `url`, `components`, `elements`, and
    `multi_match` / `conditional` with their notes when it declares any - and

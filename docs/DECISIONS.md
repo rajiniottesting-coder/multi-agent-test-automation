@@ -439,7 +439,10 @@ person to run scripts by hand.
    `conditional` - without them an added family reads as ambiguous and a hidden
    element as stale the next night), capped per page. Elements the generator
    flags for review (no durable handle, `>> nth=` members, hidden when crawled)
-   are listed, never added; so is an element gone when the crawl reads the page
+   are listed, never added - since 15 Dec 2026 a member of a shared selector is
+   first given a handle of its own (a runtime-id link family as one
+   `multi_match` key, otherwise its own text), so only what has none is pinned
+   by position; so is an element gone when the crawl reads the page
    a second time (content that rotates per visit, such as an ad slot - added 1 Dec
    2026 after one such button was proposed on a different page each night).
 5. **One proposal at a time, never by deleting branches.** An untouched

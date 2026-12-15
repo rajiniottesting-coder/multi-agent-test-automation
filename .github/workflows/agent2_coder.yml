@@ -203,8 +203,6 @@ jobs:
           # run's own token and repository start this workflow again.
           GITHUB_REPO: ${{ vars.GH_REPO || github.repository }}
           QA_AGENT_TOKEN: ${{ steps.identity.outputs.token }}
-          QA_RUN_TOKEN: ${{ github.token }}
-          QA_RUN_REPO: ${{ github.repository }}
         run: python -m scripts.qa job agent2 --phase code
 
       # Agent 2 refused a story for pages the inventory lacks and asked for them
