@@ -171,6 +171,11 @@ def test_the_workflow_verifies_once_more_only_when_the_application_is_up():
     assert down["retry"] is None, "not known to be up: no second reading"
     passed = [i for i, _ in jr.plan(job, "schedule", assume={"verify": {"outputs": {"code": "0"}}})]
     assert "retry" not in passed and "probe" not in passed
+    # 15 Dec 2026 (window run 49582907815): after an earlier failure verify is
+    # skipped - no code - and the "second" reading was the run's only one.
+    skipped = [i for i, _ in jr.plan(job, "schedule", assume={"verify": {"outcome": "skipped"}},
+                                     files=probe_up)]
+    assert "retry" not in skipped and "probe" not in skipped and "keep" in skipped
     ids = [s.id for s in job.steps]
     assert ids.index("probe") < ids.index("retry") < ids.index("report")
     report = dict(jr.plan(job, "schedule", assume={**failed, "retry": {"outputs": {"code": "0"}}},
