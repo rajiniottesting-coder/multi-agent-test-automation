@@ -1241,8 +1241,8 @@ def _link(href, text):
 def test_members_of_a_shared_selector_get_a_handle_of_their_own_not_a_position():
     """Links with a runtime-id destination become ONE family key declared
     multi_match; links sharing any other selector are narrowed by their own
-    text, else their exact destination; only members with neither are pinned
-    by position and reported ambiguous."""
+    text; only members whose text is not their own are pinned by position and
+    reported ambiguous."""
     from inventory_tools.introspect import uncovered_entry
     descriptors = [_link("/category_products/1", "Dress"), _link("/category_products/2", "Tops"),
                    _link("/category_products/4", "Dress"), _link("#", "Men"),

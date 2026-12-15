@@ -1106,7 +1106,7 @@ def _own_handles(elements: dict[str, dict]) -> tuple[dict, list]:
             continue
         texts = [elements[n].get("_text", "") for n in names]
         for pos, (name, text) in enumerate(zip(names, texts)):
-            entry = out[name]
+            entry = out[name] = dict(out[name])     # never the caller's dict
             # Its place among ALL members, in page order: the shared selector
             # still matches the narrowed ones, so a member left shared is
             # pinned by this position, not by its place among the leftovers.
@@ -1203,7 +1203,7 @@ def build_page_entry(url: str, title: str, descriptors: list[dict],
 
     # Elements that rank to one shared selector get a handle of their own
     # before any position is used (_own_handles): runtime-id links become one
-    # family key, the rest are narrowed by their own text or destination. Only
+    # family key, the rest are narrowed by their own text. Only
     # what is still shared after that is ambiguous and pinned by `>> nth=` below.
     elements, _own_families = _own_handles(elements)
     third_party_names = {n for n, e in elements.items() if e.get("third_party")}
