@@ -476,7 +476,11 @@ def template_content(drift: dict, name: str, inventory: dict) -> tuple:
     was proposed with nothing a test needs (17 Nov 2026: every item of a
     list page read as shared with another page's list). Such elements are
     added under the generator's own names and selectors; a single key that
-    covers them (a header, a form field) still marks shared chrome."""
+    covers them (a header, a form field) still marks shared chrome. One that
+    is itself a family on this page - its selector read on several elements
+    (`count`), or the covering family's own selector - is declared
+    `multi_match` here too (15 Dec 2026: every item's details link,
+    added as one key, was not)."""
     import copy as _copy
     out = _copy.deepcopy(drift or {})
     pages = (inventory or {}).get("pages") or {}
@@ -493,10 +497,16 @@ def template_content(drift: dict, name: str, inventory: dict) -> tuple:
             continue
         new[element] = row["selector"]
         shared.pop(element)
+        family_selector = (owner.get("elements") or {}).get(owner_key)
+        if int(row.get("count") or 1) > 1 or row["selector"] == family_selector:
+            mm = declared.setdefault("multi_match", [])
+            if element not in mm:
+                mm.append(element)
         rows.append({"element": element, "selector": row["selector"],
                      "covered_by": row["covered_by"]})
     if rows:
         declared["shared"] = shared
+        out.setdefault("new_element_declarations", {})[name] = declared
     return out, rows
 
 

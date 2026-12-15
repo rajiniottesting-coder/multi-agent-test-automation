@@ -1687,15 +1687,22 @@ def uncovered_entry(url: str, title: str, descriptors: list[dict],
     for names in ((entry.get("_ambiguous_selectors") or {}).get("selectors") or {}).values():
         unstable |= set(names or [])
     # Covered by another page's key (G14): named as the generator would name
-    # it, so the reader recognises it, and never added.
+    # it, so the reader recognises it, and never added. Each is read on its
+    # own, so the members of a list (every item's details link)
+    # come out under one name and selector: `count` says how many did - more
+    # than one is a family wherever it is added (core.page_explore).
     shared: dict = {}
     for d in shared_descriptors(descriptors):
         one = build_page_entry(url, title, [{k: v for k, v in d.items() if k != "_covered_by"}],
                                base_url=base_url, test_attrs=test_attrs)
         for name, value in (one.get("elements") or {}).items():
-            if not name.startswith("_") and name not in shared:
-                shared[name] = {"selector": value.get("selector") if isinstance(value, dict)
-                                else value, "covered_by": d["_covered_by"]}
+            if name.startswith("_"):
+                continue
+            sel = value.get("selector") if isinstance(value, dict) else value
+            if name not in shared:
+                shared[name] = {"selector": sel, "covered_by": d["_covered_by"], "count": 1}
+            elif shared[name]["selector"] == sel:
+                shared[name]["count"] += 1
     return {"elements": elements,
             "multi_match": sorted(n for n in entry.get("multi_match") or [] if n in elements),
             "conditional": sorted(n for n in entry.get("conditional") or [] if n in elements),
