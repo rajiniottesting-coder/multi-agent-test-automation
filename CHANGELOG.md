@@ -29,6 +29,12 @@ project must do, or "Nothing to change".
 
 ### Fixed
 
+- `ai-regenerate` on a change story did nothing: regenerate mode skipped the
+  change-story work, and a change story owns no test cases of its own, so the
+  run ended "no test cases" (SCRUM-570, Agent 2 49446733734). A regeneration
+  now redoes the revisions and retirements from main on a fresh `-revN`
+  branch.
+
 - Agent 3 reviewed a change story's pull request against today's inventory,
   so every revised test "could not pass" (#741: request_changes for a
   selector the story's context-update pull request #740 already updates). It
