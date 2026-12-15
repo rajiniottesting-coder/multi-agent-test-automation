@@ -29,6 +29,19 @@ project must do, or "Nothing to change".
 
 ### Fixed
 
+- An exploration (and the nightly inventory update) proposed no link found by
+  its destination: every `href` handle counted as "no durable selector", and
+  elements sharing one selector were pinned by position (`>> nth=N`) and
+  refused. Links found by their destination are now durable; links whose
+  destination ends in a record number become one family key declared
+  `multi_match` (and `conditional` when all its links were hidden, as in a
+  collapsed panel); other elements sharing a selector are narrowed by their
+  own text (`:text-is(...)`). Only an element with neither is still pinned by
+  position - by its place among all the elements sharing the selector - and
+  left out. A family any collapse makes is now declared `conditional` when
+  every member was hidden; before, the hidden members' names were declared
+  and the family was not.
+
 - A deployment signal that named a story the tracker could not read (a
   wrong or deleted key) ended in a traceback and signalled none of the
   others. The story is now named in an error annotation, the other stories

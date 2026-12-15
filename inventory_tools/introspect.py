@@ -347,9 +347,15 @@ def rank_selector(tag: str, attrs: dict, text: str = "",
 
 
 # strategies that produced a durable handle; anything else ("css") is fragile.
+# A link's destination is one (rank_selector prefers it to the accessible name):
+# `href` / `href-hidden` exact; `href-family` the one key several links with a
+# runtime-id destination collapse into (a single `href-prefix` link is not:
+# it would match every record added later). `text-scoped` is a shared selector
+# narrowed to one member by its own text (_own_handles), never by position.
 _STABLE_STRATEGIES = set(TEST_ID_ATTRS) | {
     "id", "name", "role", "label", "aria-label", "placeholder", "alt", "title",
-    "text", "data-test-prefix", "id-prefix",
+    "text", "data-test-prefix", "id-prefix", "href", "href-hidden", "href-family",
+    "text-scoped",
     *(f"{a}-prefix" for a in TEST_ID_ATTRS),
 }
 
@@ -721,12 +727,16 @@ def split_unnameable(elements: dict, keep: set = frozenset()) -> tuple:
 
 def _with_members_flags(entry: dict, members: list, elements: dict) -> dict:
     """`entry` (a family built from `members`) marked third-party when any
-    member was. A collapse renames its members, so a flag kept by name was
-    lost: a group of ad links became a `links` family read as the application
-    (found live on 1 Dec 2026). The flag travels on the entry instead."""
+    member was, and hidden when every member was. A collapse renames its
+    members, so a flag kept by name was lost: a group of ad links became a
+    `links` family read as the application (found live on 1 Dec 2026), and a
+    family of links in a collapsed panel was not declared `conditional`, so
+    it read as stale the next night (Agent 3 on #747). The flags travel on
+    the entry instead."""
+    flags = {"hidden": all((elements.get(m) or {}).get("hidden") for m in members)}
     if any((elements.get(m) or {}).get("third_party") for m in members):
-        return {**entry, "third_party": True}
-    return entry
+        flags["third_party"] = True
+    return {**entry, **flags}
 
 
 def collapse_structural_siblings(elements: dict, min_family: int = _MIN_COLLAPSE
@@ -1029,6 +1039,88 @@ def _is_capturable(tag: str, attrs: dict, test_attrs: tuple) -> bool:
     return False
 
 
+_ENGINE_PREFIX = re.compile(r"^(?:role|text|label|alt|title)=")
+
+
+def _css_part(selector: str) -> str | None:
+    """The plain CSS a pseudo-class can be appended to: the part after the
+    last frame delimiter, when it uses no other selector engine or chain."""
+    inner = selector.rsplit(FRAME_DELIM, 1)[-1].strip()
+    if not inner or _ENGINE_PREFIX.match(inner) or ">>" in inner:
+        return None
+    return inner
+
+
+def _family_key(selector: str, members: list, elements: dict) -> str:
+    """The name of the family a runtime-id link prefix stands for:
+    `a[href^='/category_products/']` -> `category_products_links`."""
+    m = re.search(r"\[href\^='([^']*)'\]", selector)
+    stem = _slug_to_name((m.group(1) if m else "").strip("/").rsplit("/", 1)[-1]) or "record"
+    key = f"{stem}_links"
+    while key in elements and key not in members:
+        key = "_" + key
+    return key
+
+
+def _own_handles(elements: dict[str, dict]) -> tuple[dict, list]:
+    """Give each member of a shared selector a handle of its own, never its
+    position. Returns (elements, family keys to declare multi_match).
+
+    Several elements can rank to one selector. Pinning each by its position
+    (`>> nth=N`) breaks as soon as the list changes order, so such members
+    were never proposed for the inventory (15 Dec 2026: an exploration found
+    the category links it needed and proposed nothing). Instead:
+
+      1. Links whose destination ends in a record number rank to its prefix
+         (`a[href^='/category_products/']`, strategy `href-prefix`): that
+         prefix already matches them all, so they become ONE family key,
+         declared multi_match - a test reaches a member by its text
+         (click_in_row), as for any repeated widget.
+      2. Any other shared plain-CSS selector (toggles all pointing at '#') is
+         narrowed per member by its own visible text when no other member
+         shows it - `<css>:text-is("Men")`, strategy `text-scoped`.
+
+    A role=/text=/label= selector already names its text and is left alone.
+    Volatile text (counts, dates, prices) and text holding a quote or a
+    backslash are never used. A member with no handle of its own stays shared
+    and is pinned by position and reported ambiguous, as before."""
+    groups: dict[str, list[str]] = {}
+    for name, e in elements.items():
+        if not e.get("family_members_seen"):
+            groups.setdefault(e["selector"], []).append(name)
+    out = dict(elements)
+    families: list = []
+    for selector, names in groups.items():
+        if len(names) < 2 or not _css_part(selector):
+            continue
+        if all(elements[n].get("strategy") == "href-prefix" for n in names):
+            key = _family_key(selector, names, out)
+            first = elements[names[0]]
+            for n in names:
+                out.pop(n, None)
+            out[key] = _with_members_flags(
+                {"selector": selector, "strategy": "href-family",
+                 "framed": first.get("framed", False), "reveals": first.get("reveals")},
+                names, elements)
+            families.append(key)
+            continue
+        texts = [elements[n].get("_text", "") for n in names]
+        for pos, (name, text) in enumerate(zip(names, texts)):
+            entry = out[name] = dict(out[name])     # never the caller's dict
+            # Its place among ALL members, in page order: the shared selector
+            # still matches the narrowed ones, so a member left shared is
+            # pinned by this position, not by its place among the leftovers.
+            entry["_pos"] = pos
+            entry["_shared"] = selector
+            if (text and len(text) <= 60 and texts.count(text) == 1
+                    and '"' not in text and "\\" not in text
+                    and not _is_volatile_text(text)):
+                entry["selector"] = f'{selector}:text-is("{text}")'
+                entry["strategy"] = "text-scoped"
+                entry.pop("_shared")
+    return out, families
+
+
 def build_page_entry(url: str, title: str, descriptors: list[dict],
                      base_url: str = "", test_attrs: tuple = TEST_ID_ATTRS) -> dict:
     """Assemble a draft page dict (schema-shaped) from DOM descriptors.
@@ -1044,7 +1136,6 @@ def build_page_entry(url: str, title: str, descriptors: list[dict],
     path = url_to_path(url, base_url)
     elements: dict[str, dict] = {}
     used: set[str] = set()
-    hidden_names: set[str] = set()
 
     for d in descriptors:
         tag = (d.get("tag") or "").lower()
@@ -1083,11 +1174,11 @@ def build_page_entry(url: str, title: str, descriptors: list[dict],
             final = f"{name}_{i}"
             i += 1
         used.add(final)
-        if not is_visible:
-            hidden_names.add(final)
         elements[final] = {"selector": selector, "strategy": strategy,
                            "framed": bool(frame_sel), "reveals": reason,
-                           "third_party": bool(d.get("thirdParty") or in_ad_frame)}
+                           "third_party": bool(d.get("thirdParty") or in_ad_frame),
+                           "hidden": not is_visible,
+                           "_text": " ".join(text.split())}
 
     elements = collapse_repeated_families(elements, test_attrs=test_attrs)
 
@@ -1110,6 +1201,14 @@ def build_page_entry(url: str, title: str, descriptors: list[dict],
 
     # NOTE: built AFTER disambiguation below so the nth= suffixes are included.
 
+    # Elements that rank to one shared selector get a handle of their own
+    # before any position is used (_own_handles): runtime-id links become one
+    # family key, the rest are narrowed by their own text. Only
+    # what is still shared after that is ambiguous and pinned by `>> nth=` below.
+    elements, _own_families = _own_handles(elements)
+    third_party_names = {n for n, e in elements.items() if e.get("third_party")}
+    _measured_families = list(_measured_families) + _own_families
+
     strategies = {n: e.get("strategy", "css") for n, e in elements.items()}
     unstable = sorted(n for n, e in elements.items()
                       if is_unstable_strategy(e.get("strategy", "css")))
@@ -1125,8 +1224,11 @@ def build_page_entry(url: str, title: str, descriptors: list[dict],
     _by_selector: dict[str, list[str]] = {}
     for n, e in elements.items():
         _by_selector.setdefault(e["selector"], []).append(n)
+    # A member _own_handles left shared still matches every member in a
+    # browser, even when it is the only one left with the bare selector.
+    _shared_sels = {e["_shared"] for e in elements.values() if e.get("_shared")}
     ambiguous = {sel: sorted(names) for sel, names in _by_selector.items()
-                 if len(names) > 1}
+                 if len(names) > 1 or sel in _shared_sels}
 
     # DISAMBIGUATE duplicates. Ranking is per-element, so three links reading
     # "Canada" each independently rank to role=link[name='Canada'] - a perfectly
@@ -1142,12 +1244,13 @@ def build_page_entry(url: str, title: str, descriptors: list[dict],
     # the reviewer knows to add a data-test attribute in the app.
     _seen: dict[str, int] = {}
     _dupes = {sel for sel, names in _by_selector.items() if len(names) > 1}
+    _dupes |= _shared_sels
     for name, entry_e in elements.items():
         sel = entry_e["selector"]
         if sel in _dupes:
-            idx = _seen.get(sel, 0)
+            idx = entry_e.get("_pos", _seen.get(sel, 0))
             entry_e["selector"] = f"{sel} >> nth={idx}"
-            _seen[sel] = idx + 1
+            _seen[sel] = _seen.get(sel, 0) + 1
 
 
     # Families the machine can prove: a collapsed prefix entry stands for
@@ -1262,6 +1365,9 @@ def build_page_entry(url: str, title: str, descriptors: list[dict],
                         "a test can reach these only one instance at a time."),
         }
 
+    # From the final keys, after every collapse: a family carries its
+    # members' visibility (_with_members_flags), a removed member is gone.
+    hidden_names = {n for n, e in elements.items() if e.get("hidden")}
     if hidden_names:
         entry["conditional"] = sorted(hidden_names)
         entry["conditional_note"] = (
