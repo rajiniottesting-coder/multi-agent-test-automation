@@ -337,7 +337,6 @@ jobs:
         if: ${{ !cancelled() }}
         env:
           QA_JOB_STATUS: ${{ job.status }}
-          QA_RUN_TOKEN: ${{ github.token }}
         run: python -m scripts.qa job agent4-test --phase report
 
       - name: Upload test report
@@ -371,7 +370,6 @@ jobs:
         if: ${{ !cancelled() }}
         env:
           QA_JOB_STATUS: ${{ job.status }}
-          QA_RUN_TOKEN: ${{ github.token }}
         run: python -m scripts.qa job agent4-test --phase summary
 
       - name: The tracker's settings (the ones its adapter declares)
@@ -385,7 +383,6 @@ jobs:
         if: ${{ !cancelled() }}
         env:
           QA_JOB_STATUS: ${{ job.status }}
-          QA_RUN_TOKEN: ${{ github.token }}
         run: python -m scripts.qa job agent4-test --phase verdict
 
   report:

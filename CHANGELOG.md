@@ -12,6 +12,21 @@ project must do, or "Nothing to change".
 
 ## [Unreleased]
 
+### Fixed
+
+- Agent 4's report, summary and verdict phases and Agent 2's code phase were
+  handed the run's token though none of their steps uses it; it sat in the
+  process that follows the pull request's code. A phase is now handed a token
+  only when one of its steps names that role (a guard over every workflow).
+- `qa job --names-to-drop` printed a note such as "(the tracker's variables
+  could not be read)" among the variable names, so the GitLab template's
+  `env -u` line ran a word of it as the command. Only names are printed; the
+  note goes to stderr and the runner refuses the step itself.
+
+### Upgrade notes
+
+- A client repository re-syncs (agent2_coder.yml and agent4_runner.yml).
+
 ## [1.0.0-rc.5.1] - 2026-12-15
 
 Fixes found by validating rc.5 end to end with the image package private (a

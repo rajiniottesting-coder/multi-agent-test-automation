@@ -480,6 +480,45 @@ def test_in_every_workflow_the_pull_requests_code_runs_in_a_step_with_no_token()
     assert {"unit", "e2e", "retry"} <= set(checked)
 
 
+def test_a_phase_is_handed_only_the_tokens_its_steps_name():
+    """Agent 3 on #721 (15 Dec 2026): Agent 4's report, summary and verdict
+    phases and Agent 2's code phase were handed the run's token though no step
+    of theirs names the `run` role - it sat in the process that follows the
+    pull request's code. A pipeline step hands a token only to a phase that
+    has a step of that token's role."""
+    import yaml
+    from scripts.qa_job import JOBS
+    role_of = {"QA_RUN_TOKEN": "run", "QA_RUN_REPO": "run", "QA_AGENT_TOKEN": "agent"}
+    seen = 0
+    for path in sorted((ROOT / ".github" / "workflows").glob("*.yml")):
+        for name, job in (yaml.safe_load(path.read_text(encoding="utf-8")).get("jobs") or {}).items():
+            for step in job.get("steps") or []:
+                m = re.search(r"qa job ([a-z0-9-]+)(?: --phase ([a-z0-9-]+))?", step.get("run") or "")
+                if not m:
+                    continue
+                steps = [s for s in JOBS[m.group(1)].steps if m.group(2) in (None, s.phase)]
+                for var, role in role_of.items():
+                    if var in (step.get("env") or {}):
+                        seen += 1
+                        assert any(role in s.creds for s in steps), \
+                            f"{path.name}: {step.get('name')} is handed {var}"
+    assert seen > 20
+
+
+def test_names_to_drop_prints_variable_names_only(monkeypatch, capsys):
+    """An adapter that cannot be read is said on stderr, never as words of the
+    pipeline's `env -u` line (Agent 3 on #721: `env -u (the ...` ran
+    'repository' as the command)."""
+    from scripts import qa_job
+    monkeypatch.setattr(qa_job.job_runner, "untrusted_exposure",
+                        lambda step, env: ["QA_RUN_TOKEN", "(the tracker's variables could not be read)"]
+                        if step.untrusted else [])
+    assert qa_job.main(["agent4-test", "--phase", "selftest", "--names-to-drop"]) == 0
+    out = capsys.readouterr()
+    assert out.out.split() == ["QA_RUN_TOKEN"]
+    assert "could not be read" in out.err
+
+
 def test_a_phase_with_always_steps_is_not_skipped_by_its_pipeline_step():
     """A job's always-steps run after an earlier failure (QA_JOB_STATUS), so
     the pipeline step that starts the phase must run then too."""
