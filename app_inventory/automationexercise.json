@@ -359,6 +359,30 @@
         "apis_list_for_practice_heading": "text=\"APIs List for practice\"",
         "feedback_us_link": "a[href='#feedback']"
       }
+    },
+    "category_products": {
+      "url": "/category_products/{category_products_id}",
+      "components": [
+        "Category Products"
+      ],
+      "elements": {
+        "add_cart_link": "a[href='javascript:void();']",
+        "category_products_links": "a[href^='/category_products/']",
+        "home_link": "a[href='/']",
+        "products_link": "a[href='/products']",
+        "scroll_up_link": "a[href='#top']",
+        "video_tutorials_link": "a[href='https://www.youtube.com/c/AutomationExercise']",
+        "view_product_link": "a[href^='/product_details/']"
+      },
+      "url_sample": "/category_products/1",
+      "multi_match": [
+        "category_products_links"
+      ],
+      "conditional": [
+        "scroll_up_link"
+      ],
+      "multi_match_note": "Keys whose selector matches SEVERAL elements - one per list item. Read them with get_all_texts / get_count; to act on ONE member use click_in_row(). Never click, fill or assert on the family as a whole.",
+      "conditional_note": "Hidden when the page was read: shown only after an interaction (an expanded panel, an opened dialog). A tool that only navigates reads them as absent - that is its reach, not a broken selector."
     }
   },
   "_starting_state": {
