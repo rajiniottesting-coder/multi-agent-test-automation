@@ -2665,10 +2665,33 @@ def run_update(story_id: str, dry_run: bool = False, skip_if_blocked: bool = Fal
     if feature_file_path is None:
         logger.error(
             f"ai-update mode requires existing scenarios for {story_id} carrying "
-            "JIRA markers, but none were found. This story has never been "
-            "processed with markers — use normal mode or ai-regenerate to do "
-            "an initial markered generation."
+            "JIRA markers, but none were found on main."
         )
+        # Said once, the label off: the scan would otherwise repeat this every
+        # time (14 Dec 2026: a story whose scenarios were still in its open
+        # pull request was told it had "never been processed with markers",
+        # and the label stayed for the next scan).
+        if not dry_run:
+            open_pr, looked = None, True
+            try:
+                open_pr = get_repo_host().find_open_pr_for_story(story_id)
+            except Exception as e:                                 # noqa: BLE001
+                looked = False
+                logger.warning(f"Open pull request of {story_id} not read: {e}")
+            regenerate = load_agent_config().get("regenerate_label", "ai-regenerate")
+            if open_pr:
+                why = (f"its scenarios are not on main yet - they are in its open pull request "
+                       f"#{open_pr['number']}. `ai-update` updates merged scenarios: merge that "
+                       f"pull request first, or add `{regenerate}` to regenerate it from the "
+                       f"test cases as they are now")
+            elif looked:
+                why = (f"no scenario on main carries its test cases' markers. Add `{regenerate}` "
+                       f"for a first markered generation")
+            else:
+                why = ("no scenario on main carries its test cases' markers, and its open pull "
+                       "request could not be checked. If one is open, merge it first; else add "
+                       f"`{regenerate}` for a first markered generation")
+            _hand_back_update(jira, story_id, RuntimeError(f"Nothing to update for {story_id}: {why}."))
         return {
             "story_id": story_id,
             "status": "no_markered_file",
@@ -3231,10 +3254,11 @@ def run(story_id: str, dry_run: bool = False, is_regenerate: bool = False,
     # CHANGE-STORY WORK (Agent 0, C4/C5): approved test cases this story
     # revises, and retired ones whose scenarios it removes - all in other
     # stories' feature files. ([], []) for every ordinary story, which then
-    # runs exactly as before.
+    # runs exactly as before. A regeneration redoes it too, from main on a
+    # fresh -revN branch (15 Dec 2026: ai-regenerate on a change story found
+    # "no test cases" - it owns none - and did nothing).
     from agents import agent2_impact
-    revisions, retirements = ([], []) if is_regenerate else \
-        agent2_impact.impacted_for_run(jira, story_id)
+    revisions, retirements = agent2_impact.impacted_for_run(jira, story_id)
     impact_work = bool(revisions or retirements)
 
     # REFUSED BEFORE, NOTHING CHANGED SINCE (core.blocked). The scan used to
@@ -3586,6 +3610,12 @@ def run(story_id: str, dry_run: bool = False, is_regenerate: bool = False,
             # For each feature file we just generated, fetch the OLD copy
             # from main (if it exists) and run orphan detection.
             for feature_path, new_feature_content in new_feature_files.items():
+                if feature_path in owner_files:
+                    # Another story's file a change story spliced: its other
+                    # scenarios belong to their owners, never orphans of this
+                    # story (it owns no test case there). The splice handles
+                    # retirements itself.
+                    continue
                 try:
                     old_feature_content = _gh_for_read.get_file_content(
                         feature_path, branch="main"

@@ -245,6 +245,23 @@ def repeats_of_existing(test_cases, existing) -> list:
             if normalize_scenario_name(plain_test_case_title(tc.title)) in taken]
 
 
+def inherit_throwaway(tracker, story: dict, key: str) -> bool:
+    """A test case drafted for a throw-away story (the cleanup.delete_label
+    label) is throw-away too, so the clean-up and the reports treat it as they
+    treat its story (14 Dec 2026: every test case drafted for a validation
+    story was labelled by hand). Best-effort; True when labelled."""
+    from core.ops_settings import section
+    throwaway = (section("cleanup").get("delete_label") or "").strip()
+    if not throwaway or throwaway not in (story.get("labels") or []):
+        return False
+    try:
+        tracker.add_label(key, throwaway)
+        return True
+    except Exception as e:                                         # noqa: BLE001
+        logger.warning("%s not labelled %s: %s", key, throwaway, e)
+        return False
+
+
 def _coverage_lines(criteria, draft, existing=()) -> list[str]:
     """The draft's coverage map as readable lines, [] when it carries none."""
     from core.acceptance_coverage import index_cases, render_coverage
@@ -486,6 +503,7 @@ def run(story_id: str, dry_run: bool = False, replay: bool = False) -> dict:
         for tc in test_case_list.test_cases:
             issue = jira.create_test_case(tc, parent_story_key=story_id, **comps)
             created_keys.append(issue.key)
+            inherit_throwaway(jira, story, issue.key)
 
         # What verifies each acceptance criterion, where the reviewer reads it.
         # Best-effort: the test cases are already written, so a failed comment

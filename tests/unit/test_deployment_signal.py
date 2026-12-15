@@ -149,6 +149,40 @@ def test_the_signal_labels_only_stories_awaiting_deployment(world):
     assert "deployed" not in fake.issues["SBX-1"]["labels"]
 
 
+def test_a_story_the_tracker_cannot_read_does_not_stop_the_others(world):
+    """15 Dec 2026: a deployment signal named a deleted story and the run
+    ended in a traceback. The story is named; the others are signalled."""
+    fake, jira, _ = world
+    fake.issues["SBX-9"]["labels"].append("awaiting-deployment")
+    real = jira.get_story
+
+    def get_story(key):
+        if key == "SBX-404":
+            raise RuntimeError("HTTP 404: Issue does not exist\nresponse headers = {...}")
+        return real(key)
+    jira.get_story = get_story
+    unreadable = []
+    assert deployment.signal(jira, ["SBX-404", "SBX-9"], unreadable=unreadable) == ["SBX-9"]
+    assert unreadable == ["SBX-404"] and "deployed" in fake.issues["SBX-9"]["labels"]
+
+
+def test_the_script_names_an_unreadable_story_and_fails(world, monkeypatch, capsys):
+    """The run fails (exit 1) on a key the tracker cannot read, while the
+    readable story is still labelled deployed and reminded."""
+    fake, jira, _ = world
+    fake.issues["SBX-9"]["labels"].append("awaiting-deployment")
+    import integrations.repo_host as rh
+    import integrations.tracker as it
+    from scripts import deployment_signal
+    monkeypatch.setattr(it, "get_tracker", lambda: jira)
+    monkeypatch.setattr(rh, "get_repo_host", lambda: Host([]))
+    assert deployment_signal.main(["--stories", "SBX-404,SBX-9"]) == 1
+    out = capsys.readouterr().out
+    assert "SBX-404" in out and "Traceback" not in out
+    assert "deployed" in fake.issues["SBX-9"]["labels"]
+    assert "awaiting-deployment" not in fake.issues["SBX-9"]["labels"]
+
+
 def test_the_webhook_payload_is_read_as_keys():
     from scripts.deployment_signal import keys_of
     assert keys_of('["SBX-1","SBX-22"]') == ["SBX-1", "SBX-22"]

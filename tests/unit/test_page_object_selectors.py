@@ -166,7 +166,14 @@ def test_every_sel_key_used_exists_in_the_real_inventory():
             problems.append(f"{f.name}: INVENTORY_PAGE={page_key!r} not in inventory")
             continue
         elements = (pages[page_key].get("elements") or {})
-        for node in ast.walk(ast.parse(src)):
+        from validators.method_resolution_validator import own_sel_receivers
+        tree = ast.parse(src)
+        owner = {}                      # node -> the class it is in
+        for cls_node in ast.walk(tree):
+            if isinstance(cls_node, ast.ClassDef):
+                for inner in ast.walk(cls_node):
+                    owner.setdefault(id(inner), cls_node.name)
+        for node in ast.walk(tree):
             if (isinstance(node, ast.Call)
                     and isinstance(node.func, ast.Attribute)
                     and node.func.attr == "sel"
@@ -174,7 +181,13 @@ def test_every_sel_key_used_exists_in_the_real_inventory():
                     and isinstance(node.args[0], ast.Constant)
                     and isinstance(node.args[0].value, str)):
                 key = node.args[0].value
-                if key not in elements:
+                receiver = ast.unparse(node.func.value)
+                if receiver not in own_sel_receivers(owner.get(id(node), "")):
+                    # The gate's rule too (validate_page_object_selectors).
+                    problems.append(
+                        f"{f.name}:{node.lineno}: sel({key!r}) on {receiver} - "
+                        f"a page object reads only its own page's elements")
+                elif key not in elements:
                     problems.append(
                         f"{f.name}:{node.lineno}: sel({key!r}) not in "
                         f"inventory page {page_key!r}")

@@ -111,6 +111,20 @@ def test_an_edited_test_case_asks_for_an_update_once(world):
     assert _run(world)["test_case_changed"] == []
 
 
+def test_a_test_case_a_change_story_is_revising_asks_nothing(world):
+    """14 Dec 2026: a change story revised three test cases and its pull
+    request was updating their scenarios; the watcher told each owner to add
+    ai-update, which would only collide with that pull request."""
+    from core.impact_settings import impact_settings
+    fake, *_ = world
+    fake.add("Story", "Change story", key="SBX-9", labels=[impact_settings()["labels"]["applied"]])
+    fake.link("Impacts", "SBX-9", "SBX-5")
+    fake.issues["SBX-5"]["description"] = "Steps: add TWO items"
+    assert _run(world)["test_case_changed"] == []
+    fake.issues["SBX-9"]["labels"] = []                                # merged or undone
+    assert _run(world)["test_case_changed"] == ["SBX-2"]
+
+
 def test_a_deleted_test_case_flags_its_scenario(world):
     fake, *_ = world
     del fake.issues["SBX-6"]

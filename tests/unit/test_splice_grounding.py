@@ -545,3 +545,35 @@ def test_each_kind_of_correction_has_its_own_retry(monkeypatch):
     assert len(llm.prompts) == 3
     assert "This run has just written" in llm.prompts[1]
     assert "Absence step error" in llm.prompts[2]
+
+
+def test_an_update_with_nothing_on_main_says_why_once_and_takes_the_label_off(monkeypatch, tmp_path):
+    """14 Dec 2026: ai-update on a story whose scenarios were still in its open
+    pull request logged 'never been processed with markers', told nobody and
+    kept the label, so every scan repeated it."""
+    from unittest.mock import MagicMock
+    monkeypatch.setattr(coder, "load_agent_config",
+                        lambda *a: {"update_label": "go-update", "regenerate_label": "go-regen"})
+    monkeypatch.setattr(coder, "AppContext", MagicMock())
+    jira = MagicMock()
+    jira.get_story.return_value = {"key": "AB-1", "labels": ["go-update"]}
+    monkeypatch.setattr(coder, "get_tracker", lambda: jira)
+    monkeypatch.setattr(coder, "load_test_cases_for_story",
+                        lambda tracker, key: [{"key": "AB-2", "summary": "s", "description": "d"}])
+    monkeypatch.setattr(coder, "FEATURES_DIR", tmp_path)
+    host = MagicMock()
+    host.find_open_pr_for_story.return_value = {"number": 7, "head_ref": "auto/AB-1-x"}
+    monkeypatch.setattr(coder, "get_repo_host", lambda: host)
+    assert coder.run_update("AB-1")["status"] == "no_markered_file"
+    body = jira.add_comment.call_args[0][1]
+    assert body.startswith(coder.UPDATE_STOPPED) and "open pull request #7" in body
+    assert "go-regen" in body
+    jira.remove_label.assert_called_once_with("AB-1", "go-update")
+    host.find_open_pr_for_story.return_value = None
+    jira.reset_mock()
+    coder.run_update("AB-1")
+    assert "no scenario on main carries" in jira.add_comment.call_args[0][1]
+    host.find_open_pr_for_story.side_effect = RuntimeError("502")       # cannot tell
+    jira.reset_mock()
+    coder.run_update("AB-1")
+    assert "could not be checked" in jira.add_comment.call_args[0][1]

@@ -669,6 +669,26 @@ def test_any_wording_that_denies_the_inventory_has_it_counts():
     for text in ("the inventory was read", "Step fidelity error: the step clicks nothing",
                  "inventory key used: export_button"):
         assert not blocked.says_not_in_inventory(text), text
+    # 14 Dec 2026: the plan's own skip form ("needs <the element> on <page>")
+    # without its closing words still says the inventory lacks it
+    skipped = ("PRJ-9: no scenario of its own in this pull request - the plan's notes: needs "
+               "the 'Archive' link under Reports on reports_list, plus the archive page heading "
+               "on /archive/<id>")
+    assert blocked.says_not_in_inventory(skipped)
+    assert blocked.denial_start(skipped) == len(skipped)      # the clause's end
+    assert pe.requested([skipped], INV)["reasons"] == [skipped]
+    assert not blocked.says_not_in_inventory("the step needs a wait before the click")
+    assert not blocked.says_not_in_inventory(              # no "on <page>": not the form
+        "PRJ-9: no scenario of its own - the plan's notes: needs a method NavPage lacks")
+    assert not blocked.says_not_in_inventory(              # a method on a page object class
+        "PRJ-9: no scenario of its own - the plan's notes: needs a click method on NavPage")
+    assert not blocked.says_not_in_inventory(
+        "PRJ-9: no scenario of its own - the plan's notes: needs a reader on NavPage")
+    for not_a_page in ("needs a wait on the dialog", "needs scrolling on the list"):
+        assert not blocked.says_not_in_inventory(
+            f"PRJ-9: no scenario of its own - the plan's notes: {not_a_page}")
+    assert blocked.says_not_in_inventory(
+        "PRJ-9: no scenario of its own - the plan's notes: needs the heading on the archive page")
 
 
 def test_a_paraphrased_refusal_is_requested_and_gets_the_inventory_advice(monkeypatch):

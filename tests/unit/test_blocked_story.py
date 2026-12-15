@@ -207,6 +207,8 @@ def test_an_update_refused_before_on_the_same_input_is_skipped(monkeypatch):
     tracker.get_comments.return_value = []
     monkeypatch.setattr(a2, "_locate_feature_file_for_story", lambda *a: None)
     monkeypatch.setattr(a2, "build_marker_index", lambda *a: {})
+    monkeypatch.setattr(a2, "get_repo_host", lambda: MagicMock(
+        find_open_pr_for_story=MagicMock(return_value=None)))         # no network
     assert a2.run_update("PROJ-5", skip_if_blocked=True)["status"] != "blocked"
 
 

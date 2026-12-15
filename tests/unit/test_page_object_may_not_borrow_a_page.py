@@ -47,3 +47,25 @@ def test_a_borrowed_page_is_reported_as_a_missing_page():
     text = blocked_comment("AB-1", "0" * 16, [err])
     assert "A new page object (ReportsPage) has no inventory page of its own" in text
     assert "plan_inventory page" in text and "cannot show" not in text
+
+
+def test_a_page_object_may_not_read_another_page_objects_element(menu_project):
+    """#741 (14 Dec 2026): the Test Cases page object read the reserved menu's
+    link through MenuPage.sel(...) - the gate checked only self.sel keys, and
+    only the repository's unit test caught it after the pull request opened."""
+    from validators.method_resolution_validator import validate_page_object_selectors
+    root, inv = menu_project
+    inv["pages"]["reports"] = {"elements": {"title": "h1"}}
+    body = ("    def menu_link_text(self) -> str:\n"
+            "        return self.get_text(MenuPage.sel(\"reports_link\"))\n\n"
+            "    def title(self) -> str:\n        return self.get_text(self.sel(\"title\"))\n")
+    (err,) = validate_page_object_selectors(
+        [_po("pages/reports_page.py", "ReportsPage", "reports", body)], root, inv)
+    assert "reads another page object's element (MenuPage.sel(...))" in err
+    assert "a person adds it there" in err
+    # its own page, however the class is named, is no other page object's
+    own = ("    def t(self) -> str:\n        return self.get_text(type(self).sel(\"title\"))\n\n"
+           "    def u(self) -> str:\n        return self.get_text(ReportsPage.sel(\"title\"))\n\n"
+           "    def v(self) -> str:\n        return self.get_text(super().sel(\"title\"))\n")
+    assert validate_page_object_selectors(
+        [_po("pages/reports_page.py", "ReportsPage", "reports", own)], root, inv) == []
