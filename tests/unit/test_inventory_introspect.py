@@ -1223,3 +1223,78 @@ def test_an_emptiness_message_and_its_rows_are_both_conditional():
             f"health check reports them as drift on any run where they happen "
             f"to be absent."
         )
+
+def test_a_links_destination_is_a_durable_handle():
+    """rank_selector prefers a link's href to its accessible name, so a link
+    found by its destination is not 'no durable selector' (15 Dec 2026: every
+    link an exploration found was refused as fragile). A lone runtime-id
+    prefix is not: it would match every record added later."""
+    for strategy in ("href", "href-hidden", "href-family", "text-scoped"):
+        assert not is_unstable_strategy(strategy)
+    assert is_unstable_strategy("href-prefix") and is_unstable_strategy("css")
+
+
+def _link(href, text):
+    return {"tag": "a", "attrs": {"href": href}, "text": text, "visible": True}
+
+
+def test_members_of_a_shared_selector_get_a_handle_of_their_own_not_a_position():
+    """Links with a runtime-id destination become ONE family key declared
+    multi_match; links sharing any other selector are narrowed by their own
+    text; only members whose text is not their own are pinned by position and
+    reported ambiguous."""
+    from inventory_tools.introspect import uncovered_entry
+    descriptors = [_link("/category_products/1", "Dress"), _link("/category_products/2", "Tops"),
+                   _link("/category_products/4", "Dress"), _link("#", "Men"),
+                   _link("#", "Women"), _link("#", "Kids"), _link("#", "Kids")]
+    page = build_page_entry("https://x.com/products", "P", descriptors, "https://x.com")
+    els = page["elements"]
+    assert els["category_products_links"] == "a[href^='/category_products/']"
+    assert "category_products_links" in page["multi_match"]
+    sels = sorted(els.values())
+    assert "a[href='#']:text-is(\"Men\")" in sels and "a[href='#']:text-is(\"Women\")" in sels
+    pinned = [s for s in sels if ">> nth=" in s]
+    # pinned by their place among ALL four '#' links (Men, Women, Kids, Kids):
+    # the bare selector still matches Men and Women in a browser.
+    assert pinned == ["a[href='#'] >> nth=2", "a[href='#'] >> nth=3"]
+    assert list(page["_ambiguous_selectors"]["selectors"]) == ["a[href='#']"]
+    declared = uncovered_entry("https://x.com/products", "P", descriptors, "https://x.com")
+    by_sel = {v: k for k, v in els.items()}
+    assert set(declared["unstable"]) == {by_sel[s] for s in pinned}
+    assert "category_products_links" in declared["multi_match"]
+
+
+def test_the_one_member_left_shared_is_still_pinned_and_reported():
+    """Men and Women are narrowed by their text; '3 items' (volatile) is not.
+    Left alone with the bare selector, it still matches all three links in a
+    browser: pinned by its place among them and reported ambiguous."""
+    from inventory_tools.introspect import uncovered_entry
+    descriptors = [_link("#", "Men"), _link("#", "Women"), _link("#", "3 items")]
+    page = build_page_entry("https://x.com/p", "P", descriptors, "https://x.com")
+    pinned = [k for k, v in page["elements"].items() if v == "a[href='#'] >> nth=2"]
+    assert len(pinned) == 1
+    assert page["_ambiguous_selectors"]["selectors"] == {"a[href='#']": pinned}
+    assert uncovered_entry("https://x.com/p", "P", descriptors,
+                           "https://x.com")["unstable"] == pinned
+
+
+def test_a_family_of_links_in_a_collapsed_panel_is_declared_conditional():
+    """Category links inside a closed accordion are hidden at capture: the
+    family they collapse into is declared `conditional`, and the member names
+    it replaced are not (Agent 3 on #747: the family read as stale)."""
+    hidden = [{**_link(f"/category_products/{i}", t), "visible": False}
+              for i, t in ((1, "Dress"), (2, "Tops"))]
+    page = build_page_entry("https://x.com/products", "P",
+                            hidden + [_link("/products", "Products")], "https://x.com")
+    assert page["conditional"] == ["category_products_links"]
+    assert "category_products_links" in page["multi_match"]
+
+
+def test_a_role_selector_shared_by_two_elements_is_still_pinned_by_position():
+    """A role= selector already names its text: two buttons reading the same
+    name are pinned by position and reported, exactly as before."""
+    descriptors = [{"tag": "button", "attrs": {}, "text": "Canada", "visible": True},
+                   {"tag": "button", "attrs": {}, "text": "Canada", "visible": True}]
+    page = build_page_entry("https://x.com/f", "F", descriptors, "https://x.com")
+    assert sorted(page["elements"].values()) == ["role=button[name='Canada'] >> nth=0",
+                                                 "role=button[name='Canada'] >> nth=1"]
