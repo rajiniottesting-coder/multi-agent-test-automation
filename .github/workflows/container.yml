@@ -2,6 +2,9 @@
 # uses it, and publish it for a release (P1-9, Dockerfile).
 #
 #   pull request touching the image  -> build and check (nothing published)
+#   push to main                     -> build, check, push the CI tag ci-main:
+#                                      the image follows main's code after every
+#                                      merge, so image mode never runs older code
 #   tag v*                          -> build, check, push to GHCR as
 #                                      ghcr.io/<owner>/qa-agents-framework:<version>
 #   by hand                         -> build and check; with a story key, also
@@ -31,6 +34,10 @@ on:
       - ".github/actions/qa-framework/**"
       - ".github/workflows/container.yml"
   push:
+    # main: the CI tag ci-main is rebuilt on every merge, so the image and the
+    # repository's code never drift apart (15 Dec 2026: two fixes merged
+    # while QA_IMAGE still ran the image of the commit before them).
+    branches: [main]
     tags: ["v*"]
   workflow_dispatch:
     inputs:

@@ -1397,3 +1397,15 @@ def test_every_image_mode_job_can_pull_a_private_image_from_ghcr():
             assert perms.get("packages") == "read", f"{wf.name} {name}: no packages: read"
     assert seen >= 20
 
+
+
+def test_the_image_follows_main_after_every_merge():
+    """The repository's code and the image image mode runs must not drift
+    apart (15 Dec 2026: two fixes merged while QA_IMAGE still ran the image
+    of the commit before them). A push to main rebuilds and pushes ci-main."""
+    import yaml
+    wf = yaml.safe_load((REPO / ".github" / "workflows" / "container.yml").read_text())
+    on = wf[True]
+    assert on["push"]["branches"] == ["main"] and on["push"]["tags"] == ["v*"]
+    push_tag = next(s for s in wf["jobs"]["image"]["steps"] if s.get("id") == "ci")
+    assert "pull_request" in push_tag["if"] and "ci-$SLUG" in push_tag["run"]
