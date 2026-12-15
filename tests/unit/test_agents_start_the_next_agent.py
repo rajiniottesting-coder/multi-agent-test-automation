@@ -363,8 +363,12 @@ def test_a_qa_job_agent_starts_again_while_stories_wait(job_name, workflow, agen
         assert later["if"] == f"${{{{ !cancelled() && steps.{runs[0]['id']}.outcome != 'skipped' }}}}"
     for run in runs:
         assert run["env"]["QA_JOB_STATUS"] == "${{ job.status }}"
-        assert run["env"]["QA_RUN_TOKEN"] == "${{ github.token }}", \
-            "the built-in token: a workflow_dispatch it makes still runs"
+        phase = run["run"].partition("--phase")[2].strip() or None
+        if any("run" in s.creds for s in JOBS[job_name].steps if phase in (None, s.phase)):
+            # the phase that starts the agent again: only it holds the token
+            assert run["env"]["QA_RUN_TOKEN"] == "${{ github.token }}", \
+                "the built-in token: a workflow_dispatch it makes still runs"
+    assert any("QA_RUN_TOKEN" in r["env"] for r in runs), "the restart's phase has it"
     src = (ROOT / "core" / "handoff.py").read_text(encoding="utf-8")
     assert "the run took none of the stories that waited when it began" in src, \
         "the progress rule is what keeps a red run from looping"
