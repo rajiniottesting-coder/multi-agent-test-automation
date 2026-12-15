@@ -54,3 +54,8 @@ def assert_titles_displayed(test_cases_page):
 @then("the feedback email link should be shown")
 def assert_feedback_email_link(test_cases_page):
     assert test_cases_page.has_feedback_email_link(), "Feedback email link is not shown"
+
+
+@then('the "Feedback for Us" section should be shown')
+def assert_feedback_section_shown(test_cases_page):
+    assert test_cases_page.has_feedback_section(), 'The "Feedback for Us" section is not shown'
