@@ -10,7 +10,8 @@ the pending label comes off and one reminder asks to merge the story's
 context-update pull request (core/deployment.py). A story not awaiting a
 deployment is left as it is and named.
 
-Exit 1 when the signal is off, names no story, or a write was refused.
+Exit 1 when the signal is off, names no story, a named story cannot be
+read (the others are still signalled), or a write was refused.
 """
 from __future__ import annotations
 
@@ -56,13 +57,18 @@ def main(argv=None) -> int:
         return 0
     # First the label, then the step that acts on it - on these stories by
     # key: a search right after the label may not see it yet.
-    labelled = deployment.signal(tracker, keys, s)
+    unreadable: list = []
+    labelled = deployment.signal(tracker, keys, s, unreadable=unreadable)
     print(f"labelled {s['deployed_label']}: {labelled or 'none'}")
+    if unreadable:
+        ci_env.annotate("error", f"Not signalled - the tracker could not read "
+                                 f"{', '.join(unreadable)} (a wrong or deleted key, or no "
+                                 f"permission to see it).")
     result = {"deployed": [], "reminded": [], "errors": [], "write_errors": []}
     deployment.deployed(tracker, host, result, s=s, keys=labelled)
     for name, value in result.items():
         print(f"{name}: {value}")
-    return 1 if result["write_errors"] else 0
+    return 1 if result["write_errors"] or unreadable else 0
 
 
 if __name__ == "__main__":
