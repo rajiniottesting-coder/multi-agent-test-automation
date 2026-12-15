@@ -1104,8 +1104,12 @@ def _own_handles(elements: dict[str, dict]) -> tuple[dict, list]:
             continue
         texts = [elements[n].get("_text", "") for n in names]
         hrefs = [elements[n].get("_href", "") for n in names]
-        for name, text, href in zip(names, texts, hrefs):
+        for pos, (name, text, href) in enumerate(zip(names, texts, hrefs)):
             entry = out[name]
+            # Its place among ALL members, in page order: the shared selector
+            # still matches the narrowed ones, so a member left shared is
+            # pinned by this position, not by its place among the leftovers.
+            entry["_pos"] = pos
             if (text and len(text) <= 60 and texts.count(text) == 1
                     and '"' not in text and "\\" not in text
                     and not _is_volatile_text(text)):
@@ -1244,9 +1248,9 @@ def build_page_entry(url: str, title: str, descriptors: list[dict],
     for name, entry_e in elements.items():
         sel = entry_e["selector"]
         if sel in _dupes:
-            idx = _seen.get(sel, 0)
+            idx = entry_e.get("_pos", _seen.get(sel, 0))
             entry_e["selector"] = f"{sel} >> nth={idx}"
-            _seen[sel] = idx + 1
+            _seen[sel] = _seen.get(sel, 0) + 1
 
 
     # Families the machine can prove: a collapsed prefix entry stands for

@@ -1254,7 +1254,9 @@ def test_members_of_a_shared_selector_get_a_handle_of_their_own_not_a_position()
     sels = sorted(els.values())
     assert "a[href='#']:text-is(\"Men\")" in sels and "a[href='#']:text-is(\"Women\")" in sels
     pinned = [s for s in sels if ">> nth=" in s]
-    assert pinned == ["a[href='#'] >> nth=0", "a[href='#'] >> nth=1"]
+    # pinned by their place among ALL four '#' links (Men, Women, Kids, Kids):
+    # the bare selector still matches Men and Women in a browser.
+    assert pinned == ["a[href='#'] >> nth=2", "a[href='#'] >> nth=3"]
     assert list(page["_ambiguous_selectors"]["selectors"]) == ["a[href='#']"]
     declared = uncovered_entry("https://x.com/products", "P", descriptors, "https://x.com")
     by_sel = {v: k for k, v in els.items()}
