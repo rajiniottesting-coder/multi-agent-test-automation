@@ -29,6 +29,21 @@ project must do, or "Nothing to change".
 
 ### Fixed
 
+- A deployment signal that named a story the tracker could not read (a
+  wrong or deleted key) ended in a traceback and signalled none of the
+  others. The story is now named in an error annotation, the other stories
+  are still signalled, and the run exits 1.
+
+- The image image mode runs (`ci-main`) was built only by hand, so it ran
+  older code after each merge until someone rebuilt it. The Container image
+  workflow now also runs on every push to main and pushes `ci-main`: the
+  repository's code and the image stay in step.
+
+- A one-story Agent 0 run analysed a change story while the same run's
+  reconcile undid it, so the undone story got a second Impact Review. The
+  scan now waits for reconcile, and a story labelled `impact-reverted` is not
+  analysed (a retry is a person's: remove the label, add `impact-check`).
+
 - `ai-regenerate` on a change story did nothing: regenerate mode skipped the
   change-story work, and a change story owns no test cases of its own, so the
   run ended "no test cases" (Agent 2 49446733734). A regeneration

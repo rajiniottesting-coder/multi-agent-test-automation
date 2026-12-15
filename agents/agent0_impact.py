@@ -248,6 +248,16 @@ def analyse_and_publish(tracker, story_key: str, llm, settings: dict, root: Path
     re-analyse a story, because that would cost model calls every night."""
     _start_usage()
     story = tracker.get_story(story_key)
+    labels = settings.get("labels") or {}
+    reverted = labels.get("reverted", "impact-reverted")
+    if reverted in (story.get("labels") or []):
+        # Undone by reconcile: a retry is a person's decision (remove the
+        # label, add impact-check). Analysed anyway, a story being undone got
+        # a second Impact Review (15 Dec 2026: a one-story run analysed it
+        # while the same run's reconcile undid it).
+        logger.info("%s is labelled %s - undone; to retry, remove the label and add %s.",
+                    story_key, reverted, labels.get("check", "impact-check"))
+        return {"story": story_key, "action": "undone"}
     if not force and _already_analysed(tracker, story_key, requirement_hash(story), settings):
         if not dry_run:
             tracker.remove_label(story_key, settings["labels"]["check"])
