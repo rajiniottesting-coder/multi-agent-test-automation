@@ -1264,6 +1264,20 @@ def test_members_of_a_shared_selector_get_a_handle_of_their_own_not_a_position()
     assert "category_products_links" in declared["multi_match"]
 
 
+def test_the_one_member_left_shared_is_still_pinned_and_reported():
+    """Men and Women are narrowed by their text; '3 items' (volatile) is not.
+    Left alone with the bare selector, it still matches all three links in a
+    browser: pinned by its place among them and reported ambiguous."""
+    from inventory_tools.introspect import uncovered_entry
+    descriptors = [_link("#", "Men"), _link("#", "Women"), _link("#", "3 items")]
+    page = build_page_entry("https://x.com/p", "P", descriptors, "https://x.com")
+    pinned = [k for k, v in page["elements"].items() if v == "a[href='#'] >> nth=2"]
+    assert len(pinned) == 1
+    assert page["_ambiguous_selectors"]["selectors"] == {"a[href='#']": pinned}
+    assert uncovered_entry("https://x.com/p", "P", descriptors,
+                           "https://x.com")["unstable"] == pinned
+
+
 def test_a_family_of_links_in_a_collapsed_panel_is_declared_conditional():
     """Category links inside a closed accordion are hidden at capture: the
     family they collapse into is declared `conditional`, and the member names
