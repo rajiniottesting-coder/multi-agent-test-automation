@@ -131,6 +131,16 @@ def headline(code: str, probe: dict | None) -> tuple:
                  "carries no `elements_notes`, `multi_match` or `key_methods`, "
                  "and promoting one would delete the curation that prevents "
                  "these failures.", ""], 1)
+    if not code:
+        # No exit code: the verifier never started - a step of the job before
+        # it failed (window run 49591452638, 15 Dec 2026). Saying it crashed
+        # would send a person to the inventory for a pipeline problem.
+        return (["## ❌ The inventory was NOT checked — an earlier step of the job failed", "",
+                 "The verifier did not run, so nothing here says anything about "
+                 "the inventory: **change nothing in it**. Open the job's steps "
+                 "above this report for the one that failed (a setting, the "
+                 "logins, the dependencies); the next run checks again once it "
+                 "is fixed.", ""], 1)
     return ([f"## ❌ Verifier did not complete (exit {code!r})", "",
              "The check crashed rather than reporting a result. The output "
              "below is whatever it managed to produce.", ""], 1)

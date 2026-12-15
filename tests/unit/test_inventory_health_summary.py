@@ -130,13 +130,24 @@ NEW = [sys.executable, "-m", "scripts.inventory_health_report", "--code", "",
 
 
 @pytest.mark.parametrize("code, body", [("0", OUTPUT), ("1", OUTPUT), ("2", OUTPUT),
-                                        ("", ""), ("7", None), ("1", "x" * 9000)])
+                                        ("7", None), ("1", "x" * 9000)])
 def test_without_an_application_finding_the_summary_is_unchanged(tmp_path, code, body):
     before = _run(tmp_path, [sys.executable, "-c", _BEFORE], code, body)
     new = list(NEW)
     new[4] = code
     after = _run(tmp_path, new, code, body)
     assert after == before
+
+
+def test_a_verifier_that_never_ran_is_not_called_a_crash():
+    """15 Dec 2026 (window run 49591452638): a step before the verifier failed,
+    so it never ran - no exit code. The report says the inventory was not
+    checked and why, not that the check crashed; the run stays red."""
+    text, exit_code = ihr.render("", "", None)
+    assert exit_code == 1
+    assert text.startswith("## ❌ The inventory was NOT checked — an earlier step of the job failed")
+    assert "crashed" not in text and "change nothing in it" in text
+    assert ihr.render("7", "", None)[0].startswith("## ❌ Verifier did not complete (exit '7')")
 
 
 @pytest.mark.parametrize("code", ["1", "2", "", "3"])

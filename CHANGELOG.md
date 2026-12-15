@@ -14,6 +14,10 @@ project must do, or "Nothing to change".
 
 ### Fixed
 
+- Inventory Health's report said the verifier "crashed" when it never ran
+  because an earlier step of the job failed. It now says the inventory was
+  not checked and points at the failed step; the run stays red.
+
 - Inventory Health read the application a "second" time after an earlier
   step of its pipeline had failed: its first reading was skipped, so the
   probe and the second reading saw no exit code and ran as the run's only
