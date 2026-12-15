@@ -168,3 +168,18 @@ def test_an_unreadable_report_runs_the_update_as_before(monkeypatch, tmp_path):
     monkeypatch.setattr(a0, "_previous_report", boom)
     out = a0._propose_context(_tracker(), object(), object(), "AB-9", SETTINGS, tmp_path)
     assert seen == [None] and out["context"] == "none"
+
+
+def test_an_undone_story_is_not_analysed_again():
+    """15 Dec 2026: a one-story run analysed a change story while the same
+    run's reconcile undid it - a second Impact Review. An undone story waits
+    for a person (remove impact-reverted, add impact-check)."""
+    from unittest.mock import MagicMock
+    from agents import agent0_impact as a0
+    tracker = MagicMock()
+    tracker.get_story.return_value = {"key": "AB-1", "labels": ["impact-reverted"],
+                                      "summary": "s", "description": "d"}
+    settings = {"labels": {"reverted": "impact-reverted", "check": "impact-check"}}
+    out = a0.analyse_and_publish(tracker, "AB-1", MagicMock(), settings, MagicMock(), force=True)
+    assert out == {"story": "AB-1", "action": "undone"}
+    tracker.add_subtask.assert_not_called()
