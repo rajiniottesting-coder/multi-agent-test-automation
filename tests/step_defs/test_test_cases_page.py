@@ -44,12 +44,13 @@ def click_first_test_case_title(test_cases_page):
 # Then
 # ─────────────────────────────────────────────────────────────
 
-@then('the Test Cases page should be displayed headed "Test Cases"')
-def assert_test_cases_page_heading(test_cases_page):
-    assert test_cases_page.is_loaded(), "Test Cases page did not load"
-    assert test_cases_page.heading_matches("Test Cases"), (
-        f"Expected heading 'Test Cases', got {test_cases_page.heading_text()!r}"
-    )
+# AI-ORPHAN: no scenario in features/test_cases_page.feature uses this step after SCRUM-577 revised or retired SCRUM-313, SCRUM-312. Review before deleting.
+# @then('the Test Cases page should be displayed headed "Test Cases"')
+# def assert_test_cases_page_heading(test_cases_page):
+    # assert test_cases_page.is_loaded(), "Test Cases page did not load"
+    # assert test_cases_page.heading_matches("Test Cases"), (
+        # f"Expected heading 'Test Cases', got {test_cases_page.heading_text()!r}"
+    # )
 
 
 @then("each test case title should be rendered as a clickable link")
@@ -78,4 +79,20 @@ def assert_steps_shown(test_cases_page):
 def assert_still_on_test_cases_page(test_cases_page):
     assert test_cases_page.remaining_on_page(), (
         "Navigated away from the Test Cases page"
+    )
+
+
+@then(parsers.parse('the Test Cases page should be displayed headed "{heading}"'))
+def assert_test_cases_page_heading(test_cases_page, heading):
+    assert test_cases_page.is_loaded(), "Test Cases page did not load"
+    assert test_cases_page.heading_matches(heading), (
+        f"Expected heading {heading!r}, got {test_cases_page.heading_text()!r}"
+    )
+
+
+@then('the old heading "Test Cases" should not be shown')
+def assert_old_heading_not_shown(test_cases_page):
+    assert test_cases_page.is_old_heading_absent(), (
+        f"Old heading 'Test Cases' is still shown; current heading is "
+        f"{test_cases_page.heading_text()!r}"
     )
