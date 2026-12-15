@@ -149,6 +149,23 @@ def test_the_signal_labels_only_stories_awaiting_deployment(world):
     assert "deployed" not in fake.issues["SBX-1"]["labels"]
 
 
+def test_a_story_the_tracker_cannot_read_does_not_stop_the_others(world):
+    """15 Dec 2026: a deployment signal named a deleted story and the run
+    ended in a traceback. The story is named; the others are signalled."""
+    fake, jira, _ = world
+    fake.issues["SBX-9"]["labels"].append("awaiting-deployment")
+    real = jira.get_story
+
+    def get_story(key):
+        if key == "SBX-404":
+            raise RuntimeError("HTTP 404: Issue does not exist\nresponse headers = {...}")
+        return real(key)
+    jira.get_story = get_story
+    unreadable = []
+    assert deployment.signal(jira, ["SBX-404", "SBX-9"], unreadable=unreadable) == ["SBX-9"]
+    assert unreadable == ["SBX-404"] and "deployed" in fake.issues["SBX-9"]["labels"]
+
+
 def test_the_webhook_payload_is_read_as_keys():
     from scripts.deployment_signal import keys_of
     assert keys_of('["SBX-1","SBX-22"]') == ["SBX-1", "SBX-22"]
