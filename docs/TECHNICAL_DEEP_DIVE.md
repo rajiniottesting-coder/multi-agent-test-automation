@@ -1791,7 +1791,19 @@ now also writes `new_element_declarations` per page: the generator's
 `multi_match`, `conditional` and `unstable` names for the uncovered elements
 (`introspect.uncovered_entry()`; `unstable` = `_unstable_selectors` plus every
 member of `_ambiguous_selectors`, i.e. css fallbacks, `>> nth=` members and
-`id-hidden` elements). `build_update(drift, inventory, used, allow_removal=...)`
+`id-hidden` elements). Before any position is used, `introspect._own_handles()`
+gives members of a shared selector a handle of their own: links whose
+destination ends in a record number (`href-prefix`) collapse into one family
+key (strategy `href-family`, declared `multi_match`), any other shared plain-CSS
+selector is narrowed by the member's own non-volatile text (`:text-is(...)`,
+strategy `text-scoped`); a member left shared is pinned by its place among all
+members and reported ambiguous. `href` / `href-hidden` count as durable; a
+lone `href-prefix` link does not (it would match every record added later).
+A collapsed family carries `hidden` when every member was (`_with_members_flags`),
+so `conditional` is built from the final keys. Shared elements read on their
+own carry a `count`; `page_explore.template_content()` declares an added
+template item `multi_match` when it was read on several elements or is the
+covering family's own selector. `build_update(drift, inventory, used, allow_removal=...)`
 is pure: per measured page, `unstable` candidates are set aside (`fragile`); a
 stale key whose name the crawl's `new_elements` also produced is **replaced**
 (same key, new selector, the generator's declarations carried by `_declare`)
