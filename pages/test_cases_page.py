@@ -10,10 +10,13 @@ Conventions (copied from pages/login_page.py):
   - every method uses a BasePage helper; no raw self.page.* calls.
   - no assertions here — those belong in step definitions.
 
-Readiness: the inventory names no explicit `readiness` key, so this page uses
-the heading (test_cases_heading), which is present in every state the page can
-be in — there is no search-driven view that replaces it, and only the title /
-step lists change when a title is clicked.
+Readiness: the inventory names no explicit `readiness` key. This page's
+readiness probe is the "Feedback for Us" section (feedback_element, #feedback).
+It is present in every state the page can be in: there is no search-driven view
+that replaces it, only the title / step lists change when a title is clicked,
+and, unlike the page heading, it is untouched by the heading rename (the old
+heading key "h2:has-text('Test Cases')" cannot match "Test Case Catalogue", so
+a heading-based probe would report "not loaded" for a page that has loaded).
 
 NOTE on the heading's case (SCRUM-293): the page renders the heading in capitals
 via CSS (text-transform), so the DOM text reads "TEST CASES" while the test case
@@ -35,8 +38,18 @@ ONE member of the family to appear (wait_for_any), which is a legal, read-only
 family operation. Steps live inside a collapsible panel that expands in place
 after a title is clicked; clicking does not navigate — the browser stays on the
 Test Cases page, which remaining_on_page() confirms via the URL.
+
+NOTE on the 'Test Case Catalogue' heading: the inventory's only heading key,
+test_cases_heading, is "h2:has-text('Test Cases')". The text "Test Case
+Catalogue" does NOT contain "Test Cases", so that key cannot match the renamed
+heading, and the inventory has no key for the new one. Reading the 'Test Case
+Catalogue' heading text is therefore NOT automated here (rule 15 forbids
+inventing a selector) — the inventory needs a key for the renamed page heading.
+What IS automated is the other half of that expected result:
+is_old_heading_absent() proves the page has rendered (is_loaded()) and then
+that the old 'Test Cases' heading is gone.
 """
-from typing import Optional
+from typing import List, Optional
 
 import logging
 
@@ -70,17 +83,19 @@ class TestCasesPage(BasePage):
 
     # ── queries ──────────────────────────────────────────────
     def is_loaded(self, timeout_ms: Optional[int] = None) -> bool:
-        """True once the Test Cases page is on screen. WAITS for the heading.
+        """True once the Test Cases page is on screen. WAITS for the Feedback section.
 
-        Call this where being on the page is the expected state. A step asking
-        this to branch would pay the full timeout whenever it is not loaded.
+        Probes the "Feedback for Us" section, which is present in every state
+        of this page and unaffected by the heading rename. Call this where
+        being on the page is the expected state. A step asking this to branch
+        would pay the full timeout whenever it is not loaded.
         """
-        return self.is_showing(self.sel("test_cases_heading"), timeout_ms=timeout_ms)
+        return self.is_showing(self.sel("feedback_element"), timeout_ms=timeout_ms)
 
     def is_on_test_cases_page(self, timeout_ms: Optional[int] = None) -> bool:
         """True once the browser is on the Test Cases page. WAITS.
 
-        Confirms both that this page's readiness heading is showing AND that
+        Confirms both that this page's readiness element is showing AND that
         the URL path matches the one this page declares in the inventory, so a
         step asserting "I should be on the Test Cases page" is answered
         directly rather than by inference from some other element.
@@ -158,11 +173,51 @@ class TestCasesPage(BasePage):
 
         Clicking a title expands a panel in place rather than navigating, so
         the URL must be unchanged after the click. Built on is_loaded() (a
-        waiting heading probe) and a trailing-slash-tolerant URL comparison, so
-        it answers "yes, still here" reliably even while the panel is still
+        waiting readiness probe) and a trailing-slash-tolerant URL comparison,
+        so it answers "yes, still here" reliably even while the panel is still
         expanding.
         """
         return self.is_loaded() and self.get_path().rstrip("/") == self.page_url().rstrip("/")
+
+    def has_feedback_section(self) -> bool:
+        """True once the 'Feedback for Us' section (#feedback) is displayed. WAITS.
+
+        Call this where the section is the expected state; it can only answer
+        "no" by running out of time. Pair it with has_feedback_email_link() to
+        assert the section offers an email address as a link.
+        """
+        return self.is_showing(self.sel("feedback_element"))
+
+    def is_old_heading_absent(self) -> bool:
+        """True if the page has rendered and the old 'Test Cases' heading is gone.
+
+        WAITS: first proves the page is really there (is_loaded(), which probes
+        the Feedback section, not the heading) — otherwise an absent heading
+        would also be what a blank or wrong page looks like. Then waits only
+        while the old heading is still shown, returning True at once when it
+        is absent.
+        """
+        return self.is_loaded() and self.is_gone(self.sel("test_cases_heading"))
+
+    def title_link_texts(self) -> List[str]:
+        """Visible text of every test case title link, in page order. WAITS.
+
+        Waits for at least one title link to be rendered, then reads the whole
+        family through the plural reader — never clicked or waited on as one.
+        """
+        self.wait_for_any(self.sel("test_case_titles"))
+        return [text for text in self.get_all_texts(self.sel("test_case_titles")) if text]
+
+    def url_path_unchanged(self) -> bool:
+        """True if the browser address is still the /test_cases path. WAITS.
+
+        Does not depend on the page heading (which has been renamed): waits
+        for the title links to be rendered, then compares the current path to
+        the one this page declares in the inventory, tolerating a trailing
+        slash on either side.
+        """
+        self.wait_for_any(self.sel("test_case_titles"))
+        return self.get_path().rstrip("/") == self.page_url().rstrip("/")
 
     # ── actions ──────────────────────────────────────────────
     def open_first_test_case(self) -> None:
@@ -184,3 +239,15 @@ class TestCasesPage(BasePage):
         """
         self.require_own_page()
         self.click_nth(self.sel("test_case_titles"), 1)
+
+    def expand_first_test_case_steps(self) -> List[str]:
+        """Expand the first test case and return the step texts now visible. WAITS.
+
+        Clicks the first title (expanding its panel in place), waits for at
+        least one step item to exist, then reads the step family. Steps in
+        still-collapsed panels render no visible text, so empty entries are
+        dropped and what remains is the steps shown under the opened title.
+        """
+        self.open_first_test_case()
+        self.wait_for_any(self.sel("test_case_steps"))
+        return [text for text in self.get_all_texts(self.sel("test_case_steps")) if text]
