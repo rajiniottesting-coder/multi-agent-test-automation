@@ -489,7 +489,7 @@ def test_a_phase_is_handed_only_the_tokens_its_steps_name():
     import yaml
     from scripts.qa_job import JOBS
     role_of = {"QA_RUN_TOKEN": "run", "QA_RUN_REPO": "run", "QA_AGENT_TOKEN": "agent"}
-    seen = 0
+    seen = set()
     for path in sorted((ROOT / ".github" / "workflows").glob("*.yml")):
         for name, job in (yaml.safe_load(path.read_text(encoding="utf-8")).get("jobs") or {}).items():
             for step in job.get("steps") or []:
@@ -499,10 +499,12 @@ def test_a_phase_is_handed_only_the_tokens_its_steps_name():
                 steps = [s for s in JOBS[m.group(1)].steps if m.group(2) in (None, s.phase)]
                 for var, role in role_of.items():
                     if var in (step.get("env") or {}):
-                        seen += 1
+                        seen.add((m.group(1), m.group(2), var))
                         assert any(role in s.creds for s in steps), \
                             f"{path.name}: {step.get('name')} is handed {var}"
-    assert seen > 20
+    # the guard read the steps that must keep a token (not a vacuous pass)
+    assert {("agent4-test", "wait", "QA_RUN_TOKEN"), ("agent2", "explore", "QA_RUN_TOKEN"),
+            ("agent2", "code", "QA_AGENT_TOKEN")} <= seen
 
 
 def test_names_to_drop_prints_variable_names_only(monkeypatch, capsys):
