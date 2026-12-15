@@ -246,7 +246,9 @@ def candidate_links(found: dict, inventory: dict, base_url: str, limit: int = 40
     {"path", "texts", "linked_from"}, most-linked first; and the paths left
     out because opening them would change the session or the account.
 
-    `found`: {inventory page: [{"href", "text"}]} read live on each page."""
+    `found`: {inventory page: [{"href", "text", "under"}]} read live on each
+    page; a candidate carries "under" (the groups its links sit in) when
+    any was read."""
     from inventory_tools.introspect import _ASSET, _path_pattern
     host = urlparse(base_url).netloc
     patterns = [_path_pattern((p or {}).get("url") or "/")
@@ -273,6 +275,11 @@ def candidate_links(found: dict, inventory: dict, base_url: str, limit: int = 40
             text = " ".join(str((link or {}).get("text") or "").split())[:80]
             if text and text not in row["texts"] and len(row["texts"]) < 3:
                 row["texts"].append(text)
+            # The group the link sits in ("Women" for its "Dress"): two links
+            # reading the same text are told apart by it.
+            under = " ".join(str((link or {}).get("under") or "").split())[:60]
+            if under and under not in row.setdefault("under", []) and len(row["under"]) < 3:
+                row["under"].append(under)
             if page not in row["linked_from"]:
                 row["linked_from"].append(page)
     out = sorted(rows.values(), key=lambda r: (-len(r["linked_from"]), r["path"]))
@@ -387,7 +394,8 @@ def link_prompt(template: str, story: dict, test_cases, wanted, reasons, candida
         return f"- {tc.get('key', '')} {tc.get('summary', '')}".rstrip()
     links = "\n".join(
         f"{i}. {c['path']} - link text: {', '.join(repr(t) for t in c['texts']) or '(none)'}"
-        f" - on: {', '.join(c['linked_from'])}" for i, c in enumerate(candidates, 1))
+        + (f" (under {', '.join(repr(u) for u in c['under'])})" if c.get("under") else "")
+        + f" - on: {', '.join(c['linked_from'])}" for i, c in enumerate(candidates, 1))
     return (template
             .replace("{story_text}", f"Title: {story.get('summary', '')}\n\n"
                                      f"{(story.get('description') or '')[:3000]}")

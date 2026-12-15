@@ -44,9 +44,34 @@ logger = logging.getLogger("explore_missing_pages")
 AGENT_NAME = "Agent 2 (Coder, page exploration)"
 # The link's text CONTENT, not innerText: innerText is the letter case CSS shows
 # (`ACME` for a link written `Acme`), and a name is taken from these words.
-_LINKS_JS = ("els => els.map(e => ({href: e.getAttribute('href') || '', "
-             "text: ((e.textContent || '').replace(/\\s+/g, ' ').trim() "
-             "|| e.getAttribute('aria-label') || e.title || '').trim()}))")
+# Each link with the label of the group it sits in (`under`): the element that
+# opens or names its container - a toggle pointing at the container's id
+# (href="#id", aria-controls, data-target), the container's aria-labelledby, or
+# a labelled landmark. Two links reading the same text in two groups ("Dress"
+# under "Women" and under "Kids") are then told apart (15 Dec 2026: the
+# explorer could not choose and proposed nothing).
+_LINKS_JS = r"""els => els.map(e => {
+  const t = s => (s || '').replace(/\s+/g, ' ').trim();
+  const q = v => (window.CSS && CSS.escape) ? CSS.escape(v) : v;
+  let under = '';
+  for (let a = e.parentElement, n = 0; a && n < 8 && !under; a = a.parentElement, n++) {
+    if (a.id) {
+      const id = q(a.id);
+      const c = document.querySelector(`[href="#${id}"],[aria-controls="${id}"],` +
+                                       `[data-target="#${id}"],[data-bs-target="#${id}"]`);
+      if (c && !c.contains(e)) under = t(c.textContent) || t(c.getAttribute('aria-label'));
+    }
+    if (!under && a.getAttribute('aria-labelledby')) {
+      const l = document.getElementById(a.getAttribute('aria-labelledby').split(' ')[0]);
+      if (l && !l.contains(e)) under = t(l.textContent);
+    }
+    if (!under && /^(NAV|SECTION|ASIDE|FIELDSET|DETAILS)$/.test(a.tagName))
+      under = t(a.getAttribute('aria-label'));
+  }
+  return {href: e.getAttribute('href') || '',
+          text: (t(e.textContent) || e.getAttribute('aria-label') || e.title || '').trim(),
+          under: under.replace(/^[^\p{L}\p{N}]+/u, '').slice(0, 60)};
+})"""
 
 
 def collect_links(inventory: dict, base_url: str, max_pages: int) -> tuple:
