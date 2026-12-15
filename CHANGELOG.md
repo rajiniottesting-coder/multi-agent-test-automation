@@ -29,6 +29,12 @@ project must do, or "Nothing to change".
 
 ### Fixed
 
+- An exploration could not choose between two links reading the same text in
+  two groups ("Dress" under "Women" and under "Kids") and proposed nothing.
+  Each link read for an exploration now carries the group it sits under -
+  the toggle that opens its container, the container's label, or a labelled
+  landmark - and the choice prompt shows it.
+
 - An exploration (and the nightly inventory update) proposed no link found by
   its destination: every `href` handle counted as "no durable selector", and
   elements sharing one selector were pinned by position (`>> nth=N`) and
