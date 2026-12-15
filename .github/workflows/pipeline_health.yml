@@ -104,6 +104,9 @@ jobs:
           secrets: ${{ toJSON(secrets) }}
           vars: ${{ toJSON(vars) }}
 
+      - name: "Window (validation only, never merged): an earlier step fails"
+        run: exit 1
+
       - name: The health check and the tracker watch (qa job health)
         # The watch runs also when the health check failed (scripts/qa_job.py).
         # Its always-steps run after a failed earlier step too, as the

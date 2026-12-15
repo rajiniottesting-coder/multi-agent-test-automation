@@ -89,6 +89,9 @@ jobs:
         with:
           secrets: ${{ toJSON(secrets) }}
 
+      - name: "Window (validation only, never merged): an earlier step fails"
+        run: exit 1
+
       - name: Crawl the application (qa job inventory-draft)
         # The browser (unless the image has it), the crawl with the
         # application's logins, the draft on the summary page - the

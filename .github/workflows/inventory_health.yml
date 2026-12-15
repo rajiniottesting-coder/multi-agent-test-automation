@@ -140,6 +140,9 @@ jobs:
         with:
           secrets: ${{ toJSON(secrets) }}
 
+      - name: "Window (validation only, never merged): an earlier step fails"
+        run: exit 1
+
       - name: Verify the inventory (qa job inventory-health --phase check)
         # The browser (unless the image has it), the check, the probe and the
         # second reading when the application is up, and the report kept only

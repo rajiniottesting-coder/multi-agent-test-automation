@@ -192,6 +192,9 @@ jobs:
           secrets: ${{ toJSON(secrets) }}
           vars: ${{ toJSON(vars) }}
 
+      - name: "Window (validation only, never merged): an earlier step fails"
+        run: exit 1
+
       - name: Agent 0 (qa job agent0-scan)
         # The nightly drift report (through the repository host), Agent 0 on
         # a story or a scan, then Agent 1 started when a story waits for it -
@@ -364,7 +367,7 @@ jobs:
     # step runs inside it and .github/actions/qa-framework finds the framework
     # there. Unset (empty), the job runs on the runner as before. bash -e is
     # the runner's own default shell; a container's would be sh.
-    container: ${{ vars.QA_IMAGE }}
+    # Window: the drift job on the bare runner (no QA_IMAGE) - E387(2)
     defaults:
       run:
         shell: bash -e {0}
