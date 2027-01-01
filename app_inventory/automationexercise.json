@@ -68,14 +68,28 @@
         "subscribe_button": "#subscribe",
         "subscribe_success": "text=You have been successfully subscribed!",
         "apis_list_practice_button": "role=button[name='APIs list for practice']",
-        "test_cases_button": "role=button[name='Test Cases']"
+        "test_cases_button": "role=button[name='Test Cases']",
+        "apis_list_practice_links": "a[href='/api_list']",
+        "category_products_links": "a[href^='/category_products/']",
+        "home_link": "a[href='/']",
+        "links": "a[href='#slider-carousel']",
+        "test_cases_links": "a[href='/test_cases']"
       },
       "elements_notes": {
         "subscribe_button": "Icon-only button - an arrow glyph, no text - so it has NO accessible name and role=button[name='Subscribe'] matches nothing (verified 1 Aug 2026). The id is the only handle it offers. This is the case where css is genuinely correct.",
         "subscribe_success": "Rendered in place after subscribing - there is no navigation and no toast.",
         "_naming": "No page object exists for this page yet. The subscribe control has no visible label, so name the method for what it does - subscribe_to_newsletter(email) - not a bare subscribe(): the generation gate rejects a bare verb because it does not say what it acts on, and a first attempt that uses one costs a repair call."
       },
-      "key_methods": []
+      "key_methods": [],
+      "multi_match": [
+        "apis_list_practice_links",
+        "category_products_links",
+        "links",
+        "test_cases_links"
+      ],
+      "conditional": [
+        "category_products_links"
+      ]
     },
     "login": {
       "url": "/login",
@@ -96,7 +110,8 @@
         "signup_button": "[data-qa='signup-button']",
         "login_error": "text=Your email or password is incorrect!",
         "signup_error": "text=Email Address already exist!",
-        "form_element": "#form"
+        "form_element": "#form",
+        "home_link": "a[href='/']"
       },
       "elements_notes": {
         "_two_forms": "THIS PAGE CARRIES TWO INDEPENDENT FORMS - 'Login to your account' and 'New User Signup!' - and BOTH have an email field. A selector loose enough to match 'the email input' matches both and is a strict-mode violation. Always use the form-specific key.",
@@ -142,13 +157,16 @@
         "category_heading": "text=\"Category\"",
         "kids_link": "a[href='#Kids']",
         "women_link": "a[href='#Women']",
-        "men_link": "a[href='#Men']"
+        "men_link": "a[href='#Men']",
+        "category_products_links": "a[href^='/category_products/']",
+        "home_link": "a[href='/']"
       },
       "multi_match": [
         "product_cards",
         "product_names",
         "add_to_cart_buttons",
-        "view_product_links"
+        "view_product_links",
+        "category_products_links"
       ],
       "multi_match_note": "Keys whose selector matches SEVERAL elements. Read them with get_all_texts / get_count / get_nth_text; to act on ONE member, scope to the row containing its text with click_in_row(); never click, fill or assert on the family as a whole. Enforced by validators/method_resolution_validator.py at generation time.",
       "elements_notes": {
@@ -189,7 +207,8 @@
         "proceed_to_checkout_button": "text=Proceed To Checkout",
         "empty_cart_message": "#empty_cart",
         "cart_quantities": ".cart_quantity",
-        "cart_section": "#cart_items"
+        "cart_section": "#cart_items",
+        "here_link": "a[href='/products']"
       },
       "multi_match": [
         "cart_rows",
@@ -214,7 +233,8 @@
         "cart_product_names",
         "cart_delete_buttons",
         "cart_quantities",
-        "proceed_to_checkout_button"
+        "proceed_to_checkout_button",
+        "here_link"
       ],
       "conditional_note": "Only rendered when the cart is empty, so it reads STALE whenever the sweep runs against a cart with items in it.",
       "persistent_state": true,
@@ -253,13 +273,16 @@
         "review_submit_button": "#button-review",
         "review_success": "text=Thank you for your review.",
         "review_form_element": "#review-form",
-        "reviews_element": "#reviews"
+        "reviews_element": "#reviews",
+        "category_products_links": "a[href^='/category_products/']",
+        "home_link": "a[href='/']"
       },
       "conditional": [
         "added_modal",
         "view_cart_link_in_modal",
         "continue_shopping_button",
-        "review_success"
+        "review_success",
+        "category_products_links"
       ],
       "conditional_note": "The add-to-cart modal does not exist until Add to cart is clicked, and review_success not until a review is submitted. A tool that only navigates always reads these as absent - that is its reach, not a broken selector.",
       "elements_notes": {
@@ -274,7 +297,10 @@
         "review_success": "Appears only after a review is submitted successfully. A review needs a name, an email and review text; submitting an incomplete form is blocked by the browser's own validation, so nothing app-authored appears and this element never renders."
       },
       "key_methods": [],
-      "errors": {}
+      "errors": {},
+      "multi_match": [
+        "category_products_links"
+      ]
     },
     "contact_us": {
       "url": "/contact_us",
@@ -294,7 +320,8 @@
         "contact_page_element": "#contact-page",
         "feedback_automationexercise_com_link": "role=link[name='feedback@automationexercise.com']",
         "form_section_element": "#form-section",
-        "upload_file_input": "input[name='upload_file']"
+        "upload_file_input": "input[name='upload_file']",
+        "home_link": "a[href='/']"
       },
       "planned": [
         "contact_home_button"
@@ -323,7 +350,9 @@
         "feedback_automationexercise_com_link": "role=link[name='feedback@automationexercise.com']",
         "feedback_element": "#feedback",
         "test_case_panels": ".panel-group .panel",
-        "test_case_panel_headings": ".panel-group .panel-heading"
+        "test_case_panel_headings": ".panel-group .panel-heading",
+        "home_link": "a[href='/']",
+        "http_automationexercise_com_links": "a[href='https://automationexercise.com']"
       },
       "planned": [
         "test_case_search_input"
@@ -332,9 +361,13 @@
         "test_case_titles",
         "test_case_steps",
         "test_case_panels",
-        "test_case_panel_headings"
+        "test_case_panel_headings",
+        "http_automationexercise_com_links"
       ],
-      "multi_match_note": "Lists: one panel, one panel heading and one title link per test case, one step item per step (inside collapsed panels until a title is clicked)."
+      "multi_match_note": "Lists: one panel, one panel heading and one title link per test case, one step item per step (inside collapsed panels until a title is clicked).",
+      "conditional": [
+        "http_automationexercise_com_links"
+      ]
     },
     "api_list": {
       "url": "/api_list",
@@ -357,8 +390,16 @@
         "api_8_post_verify_link": "a[href='#collapse8']",
         "api_9_delete_verify_link": "a[href='#collapse9']",
         "apis_list_for_practice_heading": "text=\"APIs List for practice\"",
-        "feedback_us_link": "a[href='#feedback']"
-      }
+        "feedback_us_link": "a[href='#feedback']",
+        "home_link": "a[href='/']",
+        "https_automationexercise_com_api_links": "a[href='https://automationexercise.com/api/productsList']"
+      },
+      "multi_match": [
+        "https_automationexercise_com_api_links"
+      ],
+      "conditional": [
+        "https_automationexercise_com_api_links"
+      ]
     }
   },
   "_starting_state": {
