@@ -14,6 +14,18 @@ project must do, or "Nothing to change".
 
 ### Fixed
 
+- Every nightly inventory update from 16 Dec 2026 failed its own Agent 4
+  self-test: framework examples and unit tests (#747, #752) were built from
+  the demo application's category links, and once the crawl coined an
+  inventory key from that path the golden-rule guard named them. The
+  examples are neutral now, and the guard also reads the URL paths the
+  application notes quote, so such an example fails the day it is written,
+  not when a nightly update happens to coin the same name.
+- The Security check was red from 22 Dec 2026 on a new pillow advisory
+  (CVE-2026-137940, no fixed release): accepted in SECURITY.md until a fixed
+  release - pillow comes only through the report charts and PDFs, and
+  nothing calls `ImageMath`.
+
 - Inventory Health's report said the verifier "crashed" when it never ran
   because an earlier step of the job failed. It now says the inventory was
   not checked and points at the failed step; the run stays red.
