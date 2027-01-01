@@ -666,7 +666,12 @@ def _page_object(body: str, inventory_page: str):
 
 
 def _a_family_key():
-    """(page name, a multi_match key on it) discovered from the inventory."""
+    """(page name, a multi_match key on it that is not `conditional`) discovered
+    from the inventory. A conditional key may be absent by design, so asking
+    once whether it shows is its legal form; the racy-read rule under test is
+    the one for a family that is always there. Taking the first family found
+    broke when a nightly update put a conditional family first (1 Jan 2027:
+    a family of links in a collapsed panel)."""
     import json
 
     import yaml
@@ -676,7 +681,8 @@ def _a_family_key():
     inventory = json.loads((_PROJECT / rel).read_text(encoding="utf-8"))
     for name, entry in (inventory.get("pages") or {}).items():
         for key in (entry.get("multi_match") or []):
-            return name, key
+            if key not in (entry.get("conditional") or []):
+                return name, key
     return None, None
 
 
