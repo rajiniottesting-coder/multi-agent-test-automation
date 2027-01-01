@@ -231,18 +231,19 @@ def main() -> int:
         return unquote(urlparse(u).path or "/").rstrip("/") or "/"
 
     def _read_again(page, url: str, selectors: dict, declared: dict,
-                    new: dict) -> dict:
-        """{name: selector} of the new elements a second load of `url` does
-        not show (introspect.gone_on_reread). Waits as the first reading did
-        for the page to render, and a little more for each missing element,
-        so a slow element is not taken for a gone one. A second load that
-        fails, lands elsewhere or never renders judges nothing: {}."""
+                    new: dict) -> tuple:
+        """({name: selector} of the new elements a second load of `url` does
+        not show (introspect.gone_on_reread), {selector: count} of that load).
+        Waits as the first reading did for the page to render, and a little
+        more for each missing element, so a slow element is not taken for a
+        gone one. A second load that fails, lands elsewhere or never renders
+        judges nothing: ({}, {})."""
         if not new:
-            return {}
+            return {}, {}
         wanted = list(selectors.values()) + list(new.values())
         counts, _ids, reachable = resolve_selectors(page, url, wanted, test_attrs)
         if not reachable or _path_of(page.url) != _path_of(url):
-            return {}
+            return {}, {}
         waited = 0
         while waited < RENDER_WAIT_MS and (
                 not introspect.rendered(selectors, counts, **declared)
@@ -251,8 +252,8 @@ def main() -> int:
             waited += RENDER_POLL_MS
             counts, _ids = count_on_page(page, wanted, test_attrs)
         if not introspect.rendered(selectors, counts, **declared):
-            return {}
-        return introspect.gone_on_reread(new, counts)
+            return {}, {}
+        return introspect.gone_on_reread(new, counts), counts
 
     def _measure(page, name: str, entry: dict, state: str = "") -> None:
         """Read one page into per_page (or one of the lists beside it)."""
@@ -350,10 +351,15 @@ def main() -> int:
                 base_url=base_url, test_attrs=test_attrs)
             # Seen once is not part of the page (L59): read it again and keep
             # only the new elements that are still there.
-            found["transient"] = _read_again(page, url, selectors, declared,
-                                             found["elements"])
+            found["transient"], reread = _read_again(page, url, selectors, declared,
+                                                     found["elements"])
             for ename in found["transient"]:
                 found["elements"].pop(ename, None)
+            # A bare selector that also matches a node another key covers (or
+            # a second copy) is no handle of its own: listed, never added.
+            found["unstable"] = sorted(set(found["unstable"]) | set(
+                introspect.matches_several(found["elements"], reread,
+                                           found["multi_match"])))
             new_by_page[name] = found["elements"]
             if args.headings:
                 texts = page_headings(page)

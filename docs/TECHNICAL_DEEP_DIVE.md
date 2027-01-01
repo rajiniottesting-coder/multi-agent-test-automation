@@ -1804,7 +1804,7 @@ so `conditional` is built from the final keys. Shared elements read on their
 own carry a `count`; `page_explore.template_content()` declares an added
 template item `multi_match` when it was read on several elements or is the
 covering family's own selector. `build_update(drift, inventory, used, allow_removal=...)`
-is pure: per measured page, `unstable` candidates are set aside (`fragile`); a
+is pure: per measured page, `unstable` candidates are set aside (`fragile`) - the generator's own, and under `--compare` every new element whose selector the second load counts on more than one node without a `multi_match` declaration (`introspect.matches_several`); a
 stale key whose name the crawl's `new_elements` also produced is **replaced**
 (same key, new selector, the generator's declarations carried by `_declare`)
 unless another key holds that selector (then `refused`); else kept when `used`
