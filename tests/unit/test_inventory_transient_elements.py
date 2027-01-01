@@ -142,7 +142,8 @@ def test_a_new_element_whose_selector_matches_several_nodes_is_listed_not_added(
     inv = {"pages": {"home": {"url": "/", "elements": {"save": SAVE}}}}
     upd = iu.build_update(report, inv, set())
     assert not any(_learn_more(s) for s in
-                   inv["pages"]["home"]["elements"].values())
+                   upd.inventory["pages"]["home"]["elements"].values())
+    assert not any(_learn_more(r["selector"]) for r in upd.added)
     assert any(_learn_more(f["selector"]) for f in upd.fragile)
 
 
