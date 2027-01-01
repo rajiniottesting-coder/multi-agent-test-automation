@@ -1534,7 +1534,7 @@ nothing is protected — a board id and a project key appear in every Jira URL.
 
 | Tab | Names |
 |---|---|
-| **Secrets** | `JIRA_API_TOKEN`, `JIRA_EMAIL`, `OPENAI_API_KEY`, `GH_APP_PRIVATE_KEY` (the agents' GitHub App), `GH_PAT` (only until the App is set up), and one `APP_USER_<ROLE>` per login role the features name with `APP_PASSWORD[_<ROLE>]` (here: `APP_USER_REGISTERED`, `APP_PASSWORD`) - handed to the browser runs by their names (`.github/actions/app-secrets`), no workflow lists them |
+| **Secrets** | `JIRA_API_TOKEN`, `JIRA_EMAIL`, `OPENAI_API_KEY`, `GH_APP_PRIVATE_KEY` (the agents' GitHub App), `GH_PAT` (only until the App is set up), and one `APP_USER_<ROLE>` per login role the features name with `APP_PASSWORD[_<ROLE>]` (for example `APP_USER_MEMBER`, `APP_PASSWORD`) - handed to the browser runs by their names (`.github/actions/app-secrets`), no workflow lists them |
 | **Variables** | `JIRA_URL`, `JIRA_PROJECT_KEY`, `JIRA_BOARD_ID`, `GH_REPO`, `GH_APP_CLIENT_ID` (the agents' GitHub App), `OPENAI_API_BASE`, `LLM_MODEL`, `LLM_MODEL_FALLBACK` (optional: the model a provider outage falls back to; unset - the light model for steps on the main model and the main model for the others, see *When something fails*), `LLM_MODEL_LIGHT` (optional: a cheaper model for Agents 1 and 5, and for single light calls: the exploration's link choice (PW1) and a selector heal (PW2), each proposed in a pull request a person reviews; the draft of a method a reserved page object lacks (E289, comment text, never committed); and the health check's probe), both `LLM_PRICE_*` |
 
 The workflows reference them as `${{ secrets.NAME }}` and `${{ vars.NAME }}`
@@ -1667,7 +1667,7 @@ very bottom of the left menu **Developer settings** → **GitHub Apps** →
     commit; GitHub holds it from now on.
 
 The names start with `GH_`, like `GH_PAT` and `GH_REPO`: they are GitHub's -
-not the application under test's `APP_USER_REGISTERED` and `APP_PASSWORD`,
+not the application under test's `APP_USER_<ROLE>` and `APP_PASSWORD[_<ROLE>]`,
 which sit in the same list.
 
 **Part E - Let the App create branches**
@@ -2356,7 +2356,7 @@ reads. `--stage` names the step; otherwise the story's labels choose it.
   adds and strips the folder, leaving a pull request's files outside the
   project out.
 - **Three places a project can live:** this repository's root (its own
-  Automation Exercise project), a folder of it (`examples/<app>/`), or its own
+  example project), a folder of it (`examples/<app>/`), or its own
   repository made from `templates/client/`, running a framework release from
   `.qa-framework/` on `PYTHONPATH` (its README).
 - **A project in a folder** (`examples/todomvc/` is the second application:

@@ -910,6 +910,10 @@ def test_the_image_names_no_application_of_this_repository():
     assert any(v.startswith("tracker key prefix") for v in ids.values())
     files = release.image_files()
     assert "core/version.py" in files and "docs/UPGRADING.md" in files
+    # ...and the manual a project consuming the image reads (no access to
+    # this repository needed - 1 Jan 2027: only the upgrade notes were in it)
+    assert {"docs/GUIDE.md", "docs/REUSE_FOR_NEW_PROJECT.md", "docs/INVENTORY.md"} <= set(files)
+    assert not {"docs/TEST_TRACK.md", "docs/DECISIONS.md", "docs/BACKLOG.md"} & set(files)
     assert not any(f.startswith(("features/", "app_inventory/", "tests/unit/")) for f in files)
     assert release.neutrality_problems(release.ROOT, ids, files) == []
 

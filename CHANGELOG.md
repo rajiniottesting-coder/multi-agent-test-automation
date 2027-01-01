@@ -12,6 +12,20 @@ project must do, or "Nothing to change".
 
 ## [Unreleased]
 
+### Changed
+
+- The container image now carries the framework's manual at
+  `/opt/qa-framework/docs/`: the guide, the quick start, the reuse guide, the
+  inventory reference, the user and admin guides, data handling, known
+  limits, the legal notes and the upgrade notes. Only the upgrade notes were
+  in it, so a project using the image alone - no access to this repository -
+  had no guide to the files it must provide; the client template's README
+  says where the manual is and how to copy it out. This repository's own
+  history and plans (the decisions log, the backlog, the validation track)
+  stay out, and the image's release check now requires the guide, the reuse
+  guide and the inventory reference. Four lines of the guide and the quick
+  start that named this repository's own application are neutral.
+
 ### Fixed
 
 - A unit test of the family-read rule took the inventory's first family; a

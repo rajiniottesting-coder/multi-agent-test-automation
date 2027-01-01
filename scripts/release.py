@@ -95,7 +95,8 @@ def archive(version: str, out_dir: Path, ref: str = "HEAD") -> tuple[Path, str]:
 # application project stays out (.gitattributes export-ignore).
 REQUIRED = ("core/version.py", "config/paths.py", "config/config.schema.yaml",
             "requirements.lock", "LICENSE", "THIRD_PARTY_NOTICES.md", "CHANGELOG.md",
-            "docs/UPGRADING.md", "templates/client/config/config.yaml",
+            "docs/UPGRADING.md", "docs/GUIDE.md", "docs/REUSE_FOR_NEW_PROJECT.md",
+            "docs/INVENTORY.md", "templates/client/config/config.yaml",
             "pages/__init__.py", "pages/base_page.py", "tests/__init__.py",
             "tests/conftest.py", "tests/step_defs/__init__.py", "tests/step_defs/conftest.py")
 LEFT_OUT = ("config/config.yaml", "app_inventory", "features", "prompts/app_context",

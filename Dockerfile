@@ -7,9 +7,10 @@
 #
 # The project (config, inventory, notes, features, page objects, step
 # definitions) is mounted at /project and is the working directory; the
-# framework is at /opt/qa-framework on PYTHONPATH (docs/UPGRADING.md). The
-# image holds none of this repository's own project (.dockerignore, the same
-# list as the release archive's export-ignore).
+# framework is at /opt/qa-framework on PYTHONPATH (docs/UPGRADING.md), with
+# the manual a project reads at /opt/qa-framework/docs/. The image holds none
+# of this repository's own project (.dockerignore, the same list as the
+# release archive's export-ignore).
 #
 # Built and checked by .github/workflows/container.yml; published to GHCR for
 # each release tag. The image is linux/amd64 (CI runners; the GitHub CLI below
