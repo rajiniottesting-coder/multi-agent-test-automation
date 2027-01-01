@@ -684,6 +684,10 @@ repository or its registry once a project has it:
 - **A new project** starts in an empty folder with
   `docker run --rm -v "<folder>:/project" <image> sync --new`: the client
   template, the runtime files, the pipeline and `.framework-version`.
+- **The manual** travels with it: this guide, the GUIDE, the inventory
+  reference and the user, admin, data-handling, known-limits, legal and
+  upgrade notes are at `/opt/qa-framework/docs/` (copy them out with
+  `docker run --rm -v "<folder>:/project" --entrypoint cp <image> -r /opt/qa-framework/docs /project/framework-docs`).
 - **GitHub Actions:** the repository variable `QA_IMAGE` (the image in the
   project's registry) makes every pipeline job run in it - nothing of the
   framework is checked out and `QA_FRAMEWORK_REPO` is not needed; the job

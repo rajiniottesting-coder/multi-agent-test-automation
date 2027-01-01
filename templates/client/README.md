@@ -9,7 +9,7 @@ or from a release checkout - pinned by `.framework-version` either way.
 
 ```
 config/config.yaml            the application's settings (checked against the framework's schema)
-app_inventory/app.json        pages, element keys and selectors (docs/INVENTORY.md in the framework)
+app_inventory/app.json        pages, element keys and selectors (the framework's docs/INVENTORY.md)
 prompts/app_context/core.md   the notes Agent 1 and Agent 2 read; one module per Component
 features/                     Gherkin features (Agent 2 writes them; one is your reference)
 pages/                        page objects; base_page.py is the framework's (synced, never edited)
@@ -17,6 +17,22 @@ tests/step_defs/              step definitions; conftest.py is the framework's (
 .github/                      the framework's pipeline: its workflows and actions (synced, never edited)
 .framework-version            the framework release and the hash of each synced file
 ```
+
+## The framework's manual
+
+The image holds it at `/opt/qa-framework/docs/` - the guide (`GUIDE.md`), the
+quick start, the reuse guide (`REUSE_FOR_NEW_PROJECT.md`: every file this
+project must provide, and why), the inventory reference (`INVENTORY.md`), the
+user and admin guides, data handling, known limits, the legal notes and the
+upgrade notes. Copy it out next to this project (the folder is yours to keep
+or ignore):
+
+```bash
+docker run --rm -v "$PWD:/project" --entrypoint cp qa-agents-framework:<version> -r /opt/qa-framework/docs /project/framework-docs
+```
+
+A release checkout has the same files in `.qa-framework/docs/`. Below, "the
+framework's GUIDE" and the like name those files.
 
 ## Set up from the container image (recommended)
 

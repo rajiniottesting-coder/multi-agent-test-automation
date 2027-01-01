@@ -34,11 +34,25 @@ tests/step_defs/*
 !tests/step_defs/__init__.py
 !tests/step_defs/conftest.py
 docs/TEST_TRACK.md
-# The image is a runtime: the framework's manual and its history (README,
-# docs/ - they describe this repository's own example projects) stay in the
-# repository; the upgrade notes a project reads to upgrade are kept.
+# The image is what a project consuming it has (no access to this repository
+# needed): the manual a project reads to set up, run and upgrade is kept -
+# the guide, the quick start, the reuse guide, the inventory reference, the
+# user and admin guides, data handling, known limits, the legal notes and the
+# upgrade notes. This repository's own history and plans stay out (the
+# decisions log, the backlog, the validation track, the deep dive, the AI
+# concepts and model notes that quote this repository's runs), as does its
+# README (its own example projects).
 README.md
 docs/*
+!docs/ADMIN_GUIDE.md
+!docs/DATA_HANDLING.md
+!docs/GUIDE.md
+!docs/INVENTORY.md
+!docs/KNOWN_LIMITATIONS.md
+!docs/LEGAL.md
+!docs/QUICK_START.md
+!docs/REUSE_FOR_NEW_PROJECT.md
 !docs/UPGRADING.md
+!docs/USER_GUIDE.md
 .gitattributes
 .gitignore
