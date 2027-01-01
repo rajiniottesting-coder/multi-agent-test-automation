@@ -59,7 +59,6 @@ AGENTS_DIR: Path = FRAMEWORK_ROOT / "agents"
 SCRIPTS_DIR: Path = FRAMEWORK_ROOT / "scripts"
 PROMPTS_DIR: Path = FRAMEWORK_ROOT / "prompts"          # the agents' prompt templates
 CONFIG_SCHEMA: Path = FRAMEWORK_ROOT / "config" / "config.schema.yaml"
-ORCHESTRATOR_DIR: Path = FRAMEWORK_ROOT / "orchestrator"
 
 # === The project's files ===
 CONFIG_DIR: Path = PROJECT_ROOT / "config"
