@@ -47,8 +47,8 @@ AGENT_NAME = "Agent 2 (Coder, page exploration)"
 # Each link with the label of the group it sits in (`under`): the element that
 # opens or names its container - a toggle pointing at the container's id
 # (href="#id", aria-controls, data-target), the container's aria-labelledby, or
-# a labelled landmark. Two links reading the same text in two groups ("Dress"
-# under "Women" and under "Kids") are then told apart (15 Dec 2026: the
+# a labelled landmark. Two links reading the same text in two groups ("Alpha"
+# under "North" and under "South") are then told apart (15 Dec 2026: the
 # explorer could not choose and proposed nothing).
 _LINKS_JS = r"""els => els.map(e => {
   const t = s => (s || '').replace(/\s+/g, ' ').trim();

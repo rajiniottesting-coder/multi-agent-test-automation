@@ -275,7 +275,7 @@ def candidate_links(found: dict, inventory: dict, base_url: str, limit: int = 40
             text = " ".join(str((link or {}).get("text") or "").split())[:80]
             if text and text not in row["texts"] and len(row["texts"]) < 3:
                 row["texts"].append(text)
-            # The group the link sits in ("Women" for its "Dress"): two links
+            # The group the link sits in ("North" for its "Alpha"): two links
             # reading the same text are told apart by it.
             under = " ".join(str((link or {}).get("under") or "").split())[:60]
             if under and under not in row.setdefault("under", []) and len(row["under"]) < 3:

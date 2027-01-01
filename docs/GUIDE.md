@@ -3124,8 +3124,8 @@ as before.
    its test cases and the refusal against the links - and may answer that
    none fits. Each link carries the group it sits under, when the page groups
    its links (the toggle that opens its container, the container's label, or a
-   labelled landmark): two links reading the same text, such as "Dress" under
-   "Women" and under "Kids", are told apart by the group the story names. A link that is one of at least `explore_family_min` (3) links
+   labelled landmark): two links reading the same text, such as "Alpha" under
+   "North" and under "South", are told apart by the group the story names. A link that is one of at least `explore_family_min` (3) links
    under the same parent path (`/brand/a`, `/brand/b`, ...) opens one page of
    a **template**: the page proposed is the template - `url:
    /brand/{brand_id}`, named after the parent segment, read at the chosen link

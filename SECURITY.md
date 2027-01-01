@@ -127,6 +127,7 @@ person removes it. A row that names no current finding is reported as stale.
 | PYSEC-2026-4404 (CVE-2026-111186, GHSA-gxwc-9pfr-x84p) | orjson 3.13.0 (no fixed release) | Heap buffer overflow in `orjson.dumps()` when strings are followed by numbers. Same reach as above: only LangSmith tracing, off | A fixed release |
 | PYSEC-2026-4405 (CVE-2026-111189, GHSA-xx49-6mph-j9xm) | orjson 3.13.0 (no fixed release) | Use-after-free in `orjson.loads()` on a released memoryview. Same reach as above | A fixed release |
 | PYSEC-2026-4406 (CVE-2026-120506, GHSA-x24x-6cph-g679) | orjson 3.13.0 (no fixed release; 3.10.6 to 3.13.0 affected) | Heap buffer overflow in `orjson.dumps()` when closing nested arrays. Same reach as above | A fixed release |
+| CVE-2026-137940 (GHSA-rr9w-vmjp-9cg9) | pillow 13.0.0 (no fixed release) | An integer division or modulo in `ImageMath` on crafted image data can crash the process (denial of service only; local vector). Pillow comes only through `matplotlib` and `reportlab`, which draw the framework's own report charts and PDFs; neither they nor the framework call `ImageMath`, and no run opens an image it did not make; each run is on a single-use runner. Accepted 1 Jan 2027 | A fixed release |
 
 ## Secrets
 

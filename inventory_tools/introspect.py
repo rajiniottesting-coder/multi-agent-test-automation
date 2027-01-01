@@ -1053,7 +1053,7 @@ def _css_part(selector: str) -> str | None:
 
 def _family_key(selector: str, members: list, elements: dict) -> str:
     """The name of the family a runtime-id link prefix stands for:
-    `a[href^='/category_products/']` -> `category_products_links`."""
+    `a[href^='/sample_group/']` -> `sample_group_links`."""
     m = re.search(r"\[href\^='([^']*)'\]", selector)
     stem = _slug_to_name((m.group(1) if m else "").strip("/").rsplit("/", 1)[-1]) or "record"
     key = f"{stem}_links"
@@ -1069,16 +1069,16 @@ def _own_handles(elements: dict[str, dict]) -> tuple[dict, list]:
     Several elements can rank to one selector. Pinning each by its position
     (`>> nth=N`) breaks as soon as the list changes order, so such members
     were never proposed for the inventory (15 Dec 2026: an exploration found
-    the category links it needed and proposed nothing). Instead:
+    the group links it needed and proposed nothing). Instead:
 
       1. Links whose destination ends in a record number rank to its prefix
-         (`a[href^='/category_products/']`, strategy `href-prefix`): that
+         (`a[href^='/sample_group/']`, strategy `href-prefix`): that
          prefix already matches them all, so they become ONE family key,
          declared multi_match - a test reaches a member by its text
          (click_in_row), as for any repeated widget.
       2. Any other shared plain-CSS selector (toggles all pointing at '#') is
          narrowed per member by its own visible text when no other member
-         shows it - `<css>:text-is("Men")`, strategy `text-scoped`.
+         shows it - `<css>:text-is("North")`, strategy `text-scoped`.
 
     A role=/text=/label= selector already names its text and is left alone.
     Volatile text (counts, dates, prices) and text holding a quote or a

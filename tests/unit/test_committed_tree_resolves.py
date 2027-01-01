@@ -330,6 +330,16 @@ def _coined_by_the_application() -> dict:
         for value in re.findall(r"`([A-Z][A-Za-z0-9]*(?: [A-Za-z0-9]+)+)`",
                                 md.read_text(encoding="utf-8")):
             add(value, "application data value")
+    # ...and the paths those modules quote (`/<segment>/<id>`): a framework
+    # example built from one of the application's URLs was only caught once a
+    # nightly inventory update coined a key from the same path (16-31 Dec 2026:
+    # every nightly update failed this guard, two weeks after the example
+    # went in). A placeholder segment (`<id>`, `{id}`) is not coined.
+    for md in sorted((_PROJECT / "prompts" / "app_context").glob("*.md")):
+        for quoted in re.findall(r"`(/[^`\s]+)`", md.read_text(encoding="utf-8")):
+            for segment in re.split(r"[/?#]", quoted):
+                if not re.search(r"[<>{}]", segment):
+                    add(segment, "application URL path")
 
     # ...and through its UI TEXT, its NAME and its TRACKER (9 Nov 2026: framework
     # comments and tests quoted a page heading, a link's email address and the

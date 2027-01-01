@@ -868,7 +868,7 @@ def test_headings_in_the_pages_chrome_or_already_covered_are_left_out():
 
 # ── pages built from one template; a link's own words (10 Dec 2026) ─────
 # Live: a story needing one record's page (/<records>/<name>) was proposed as a
-# page named after that record, `components: ["(6) POLO"]` (the link's count
+# page named after that record, `components: ["(6) ACME"]` (the link's count
 # badge and the letter case CSS shows), and two side-panel headings another
 # page already names were proposed again.
 
@@ -878,8 +878,8 @@ FAMILY_FOUND = {"(root)": [{"href": f"/catalog/{n}", "text": f"({i}) {n.upper()}
 
 
 def test_a_link_count_badge_and_css_capitals_are_not_part_of_a_name():
-    assert pe.link_words("(6) POLO") == "Polo"
-    assert pe.link_words("(6)Polo") == "Polo"
+    assert pe.link_words("(6) ACME") == "Acme"
+    assert pe.link_words("(6)Acme") == "Acme"
     assert pe.link_words("Inbox [12]") == "Inbox"
     assert pe.link_words("Test Cases") == "Test Cases"
     assert pe.link_words("H&M") == "H&M" and pe.link_words("API") == "API"   # short: kept
@@ -892,19 +892,19 @@ def test_links_are_read_by_their_text_content_not_the_case_css_shows():
 
 
 def test_two_links_with_one_text_are_told_apart_by_the_group_they_sit_under():
-    """15 Dec 2026: 'Dress' under 'Women' and under 'Kids' - the explorer could
+    """15 Dec 2026: 'Alpha' under 'North' and under 'South' - the explorer could
     not choose. Each candidate carries its group and the prompt shows it."""
-    found = {"products": [{"href": "/category_products/1", "text": "Dress", "under": "Women"},
-                          {"href": "/category_products/4", "text": "Dress", "under": "Kids"},
-                          {"href": "/brand", "text": "Polo", "under": ""}]}
+    found = {"products": [{"href": "/sample_group/1", "text": "Alpha", "under": "North"},
+                          {"href": "/sample_group/4", "text": "Alpha", "under": "South"},
+                          {"href": "/brand", "text": "Acme", "under": ""}]}
     cands, _ = pe.candidate_links(found, INV, BASE)
     by_path = {c["path"]: c for c in cands}
-    assert by_path["/category_products/1"]["under"] == ["Women"]
-    assert by_path["/category_products/4"]["under"] == ["Kids"]
+    assert by_path["/sample_group/1"]["under"] == ["North"]
+    assert by_path["/sample_group/4"]["under"] == ["South"]
     assert "under" not in by_path["/brand"]
     text = pe.link_prompt("{links}", {}, [], [], [], cands)
-    assert "/category_products/1 - link text: 'Dress' (under 'Women') - on: products" in text
-    assert "/brand - link text: 'Polo' - on: products" in text
+    assert "/sample_group/1 - link text: 'Alpha' (under 'North') - on: products" in text
+    assert "/brand - link text: 'Acme' - on: products" in text
     for marker in ("aria-controls", "aria-labelledby", "under:"):
         assert marker in em._LINKS_JS
 
