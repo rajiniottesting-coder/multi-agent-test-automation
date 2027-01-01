@@ -42,7 +42,8 @@ WHAT IT CHANGES (each rule errs toward leaving the inventory alone)
              page. Elements the generator flags for review (no durable
              handle: a css fallback, an index-pinned `>> nth=` member, an
              element hidden when crawled, a selector that matches several
-             nodes and is not a declared family) are listed, never added.
+             nodes and is not a declared family, a link selector that also
+             matches a covered link) are listed, never added.
   * HOLD     a page where more than `hold_ratio` of the selectors are stale is
              not changed at all: that is a page that did not render as itself
              (an error page, an outage, a redesign) - a person decides.
