@@ -1674,6 +1674,39 @@ def matches_several(elements: dict[str, str], counts: dict[str, int],
                   if name not in family and (counts.get(sel) or 0) > 1)
 
 
+_LINK_SELECTOR = re.compile(
+    r"^a\[href(\^?)='((?:[^'\\]|\\.)*)'\](?::text-is\(\"((?:[^\"\\]|\\.)*)\"\))?$")
+
+
+def overlaps_a_key(elements: dict[str, str], descriptors: list[dict]) -> list[str]:
+    """The new elements whose link selector (`a[href='..']`, `a[href^='..']`,
+    either narrowed by `:text-is("..")`) also matches a link a key already covers - this page's own (COVER_ATTR),
+    an `always` page's, or another page's (SHARED_ATTR).
+
+    Pure: the marks are in the descriptors' attributes. A selector that is not
+    a plain link selector is judged by matches_several on the second load.
+    1 Jan 2027: a family of links to a listing, declared multi_match, held the
+    menu's own link (a key pinned `>> nth=0`) and its footer copy besides the
+    page's button - a page object taking it would not know which it got."""
+    covered = [(((d.get("attrs") or {}).get("href") or "").strip(),
+                " ".join((d.get("text") or "").split()))
+               for d in descriptors
+               if (d.get("tag") or "").lower() == "a"
+               and (COVER_ATTR in (d.get("attrs") or {})
+                    or SHARED_ATTR in (d.get("attrs") or {}))]
+    out = []
+    for name, sel in elements.items():
+        m = _LINK_SELECTOR.match(sel or "")
+        if not m:
+            continue
+        value = re.sub(r"\\(.)", r"\1", m.group(2))
+        text = None if m.group(3) is None else re.sub(r"\\(.)", r"\1", m.group(3))
+        if any((h == value or (m.group(1) and h.startswith(value)))
+               and (text is None or t == text) for h, t in covered if h):
+            out.append(name)
+    return sorted(out)
+
+
 def uncovered_entry(url: str, title: str, descriptors: list[dict],
                     base_url: str = "", test_attrs: tuple = TEST_ID_ATTRS) -> dict:
     """The uncovered elements with the generator's declarations about them:
@@ -1682,9 +1715,10 @@ def uncovered_entry(url: str, title: str, descriptors: list[dict],
          "multi_match": [names the generator declared a family],
          "conditional": [names it captured hidden],
          "unstable": [names with no durable handle: a css fallback
-                      (`_unstable_selectors`) or one member of a selector
+                      (`_unstable_selectors`), one member of a selector
                       several elements share, pinned `>> nth=`
-                      (`_ambiguous_selectors`)]}
+                      (`_ambiguous_selectors`), or a link selector that
+                      also matches a link a key covers (overlaps_a_key)]}
 
     Built with build_page_entry - the generator's own rules - so a reported
     element is exactly what a fresh crawl would have drafted: the same
@@ -1703,6 +1737,7 @@ def uncovered_entry(url: str, title: str, descriptors: list[dict],
     unstable = set((entry.get("_unstable_selectors") or {}).get("elements") or [])
     for names in ((entry.get("_ambiguous_selectors") or {}).get("selectors") or {}).values():
         unstable |= set(names or [])
+    unstable |= set(overlaps_a_key(elements, descriptors))
     # Covered by another page's key (G14): named as the generator would name
     # it, so the reader recognises it, and never added. Each is read on its
     # own, so the members of a list (every item's details link)

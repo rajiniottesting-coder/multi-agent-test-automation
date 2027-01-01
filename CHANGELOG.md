@@ -20,6 +20,12 @@ project must do, or "Nothing to change".
   header's link also matches). The crawl counts every new element's selector
   on its second load of the page: more than one node, and not a declared
   family, is listed as having no durable selector, never added.
+- A declared family of links was still added when its selector also matched
+  a link a key already covers (Agent 3 on nightly update #779: the links to
+  two listings held the menu's own links, pinned `>> nth=0`, and their footer
+  copies besides the page's buttons). A link selector - family or not,
+  narrowed by its text or not - that also matches a covered link is listed,
+  never added; read from the marks the crawl already leaves on covered nodes.
 
 - Every nightly inventory update from 16 Dec 2026 failed its own Agent 4
   self-test: framework examples and unit tests (#747, #752) were built from

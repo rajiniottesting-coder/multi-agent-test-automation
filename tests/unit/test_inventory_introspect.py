@@ -1278,6 +1278,46 @@ def test_the_one_member_left_shared_is_still_pinned_and_reported():
                            "https://x.com")["unstable"] == pinned
 
 
+def test_a_link_selector_that_also_matches_a_covered_link_is_never_added():
+    """A menu key pinned `>> nth=0` covers one link to a listing; the page's
+    own button and a footer copy to the same place are uncovered. Their
+    selector matches the menu's link too: no handle of their own, family or
+    not - listed (unstable), never added. A family no key touches still is."""
+    from inventory_tools.introspect import COVER_ATTR, SHARED_ATTR, uncovered_entry
+    menu = {**_link("/listing", "Listing"), "attrs": {"href": "/listing", COVER_ATTR: ""}}
+    other = {**_link("/other", "Other"), "attrs": {"href": "/other", SHARED_ATTR: "p.other_link"}}
+    descriptors = [menu, _link("/listing", "Open the listing"), _link("/listing", "Listing"),
+                   other, _link("/other", "More"),
+                   _link("/sample_group/1", "Alpha"), _link("/sample_group/2", "Beta")]
+    found = uncovered_entry("https://x.com/", "P", descriptors, "https://x.com")
+    by_sel = {}
+    for name, sel in found["elements"].items():
+        by_sel.setdefault(sel.split(":text-is")[0].split(" >> ")[0], []).append(name)
+    # the copy reading like the menu's link matches it too; the page's own
+    # button, narrowed by a text of its own, does not
+    same = [n for n in by_sel["a[href='/listing']"]
+            if found["elements"][n].endswith(':text-is("Listing")')]
+    own = [n for n in by_sel["a[href='/listing']"] if n not in same]
+    assert same and own
+    assert set(same + by_sel["a[href='/other']"]) <= set(found["unstable"])
+    assert not set(own) & set(found["unstable"])
+    assert "sample_group_links" in found["elements"]
+    assert "sample_group_links" not in found["unstable"]
+
+
+def test_overlaps_a_key_reads_exact_and_prefix_link_selectors_only():
+    from inventory_tools.introspect import COVER_ATTR, SHARED_ATTR, overlaps_a_key
+    descriptors = [{"tag": "a", "attrs": {"href": "/a", COVER_ATTR: ""}},
+                   {"tag": "a", "attrs": {"href": "/it's", SHARED_ATTR: "p.k"}},
+                   {"tag": "a", "attrs": {"href": "/b"}},
+                   {"tag": "button", "attrs": {"href": "/c", COVER_ATTR: ""}}]
+    elements = {"exact": "a[href='/a']", "prefix": "a[href^='/']", "quoted": "a[href='/it\\'s']",
+                "uncovered": "a[href='/b']", "not_a_link": "#a", "button": "a[href='/c']",
+                "same_text": "a[href='/a']:text-is(\"Go\")", "own_text": "a[href='/a']:text-is(\"Other\")"}
+    descriptors[0]["text"] = " Go "
+    assert overlaps_a_key(elements, descriptors) == ["exact", "prefix", "quoted", "same_text"]
+
+
 def test_a_family_of_links_in_a_collapsed_panel_is_declared_conditional():
     """Group links inside a closed accordion are hidden at capture: the
     family they collapse into is declared `conditional`, and the member names
