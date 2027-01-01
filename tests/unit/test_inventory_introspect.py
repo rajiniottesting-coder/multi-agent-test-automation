@@ -1244,32 +1244,32 @@ def test_members_of_a_shared_selector_get_a_handle_of_their_own_not_a_position()
     text; only members whose text is not their own are pinned by position and
     reported ambiguous."""
     from inventory_tools.introspect import uncovered_entry
-    descriptors = [_link("/category_products/1", "Dress"), _link("/category_products/2", "Tops"),
-                   _link("/category_products/4", "Dress"), _link("#", "Men"),
-                   _link("#", "Women"), _link("#", "Kids"), _link("#", "Kids")]
+    descriptors = [_link("/sample_group/1", "Alpha"), _link("/sample_group/2", "Beta"),
+                   _link("/sample_group/4", "Alpha"), _link("#", "North"),
+                   _link("#", "South"), _link("#", "East"), _link("#", "East")]
     page = build_page_entry("https://x.com/products", "P", descriptors, "https://x.com")
     els = page["elements"]
-    assert els["category_products_links"] == "a[href^='/category_products/']"
-    assert "category_products_links" in page["multi_match"]
+    assert els["sample_group_links"] == "a[href^='/sample_group/']"
+    assert "sample_group_links" in page["multi_match"]
     sels = sorted(els.values())
-    assert "a[href='#']:text-is(\"Men\")" in sels and "a[href='#']:text-is(\"Women\")" in sels
+    assert "a[href='#']:text-is(\"North\")" in sels and "a[href='#']:text-is(\"South\")" in sels
     pinned = [s for s in sels if ">> nth=" in s]
-    # pinned by their place among ALL four '#' links (Men, Women, Kids, Kids):
-    # the bare selector still matches Men and Women in a browser.
+    # pinned by their place among ALL four '#' links (North, South, East, East):
+    # the bare selector still matches North and South in a browser.
     assert pinned == ["a[href='#'] >> nth=2", "a[href='#'] >> nth=3"]
     assert list(page["_ambiguous_selectors"]["selectors"]) == ["a[href='#']"]
     declared = uncovered_entry("https://x.com/products", "P", descriptors, "https://x.com")
     by_sel = {v: k for k, v in els.items()}
     assert set(declared["unstable"]) == {by_sel[s] for s in pinned}
-    assert "category_products_links" in declared["multi_match"]
+    assert "sample_group_links" in declared["multi_match"]
 
 
 def test_the_one_member_left_shared_is_still_pinned_and_reported():
-    """Men and Women are narrowed by their text; '3 items' (volatile) is not.
+    """North and South are narrowed by their text; '3 items' (volatile) is not.
     Left alone with the bare selector, it still matches all three links in a
     browser: pinned by its place among them and reported ambiguous."""
     from inventory_tools.introspect import uncovered_entry
-    descriptors = [_link("#", "Men"), _link("#", "Women"), _link("#", "3 items")]
+    descriptors = [_link("#", "North"), _link("#", "South"), _link("#", "3 items")]
     page = build_page_entry("https://x.com/p", "P", descriptors, "https://x.com")
     pinned = [k for k, v in page["elements"].items() if v == "a[href='#'] >> nth=2"]
     assert len(pinned) == 1
@@ -1279,15 +1279,15 @@ def test_the_one_member_left_shared_is_still_pinned_and_reported():
 
 
 def test_a_family_of_links_in_a_collapsed_panel_is_declared_conditional():
-    """Category links inside a closed accordion are hidden at capture: the
+    """Group links inside a closed accordion are hidden at capture: the
     family they collapse into is declared `conditional`, and the member names
     it replaced are not (Agent 3 on #747: the family read as stale)."""
-    hidden = [{**_link(f"/category_products/{i}", t), "visible": False}
-              for i, t in ((1, "Dress"), (2, "Tops"))]
+    hidden = [{**_link(f"/sample_group/{i}", t), "visible": False}
+              for i, t in ((1, "Alpha"), (2, "Beta"))]
     page = build_page_entry("https://x.com/products", "P",
                             hidden + [_link("/products", "Products")], "https://x.com")
-    assert page["conditional"] == ["category_products_links"]
-    assert "category_products_links" in page["multi_match"]
+    assert page["conditional"] == ["sample_group_links"]
+    assert "sample_group_links" in page["multi_match"]
 
 
 def test_a_role_selector_shared_by_two_elements_is_still_pinned_by_position():
