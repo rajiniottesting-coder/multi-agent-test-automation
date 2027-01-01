@@ -131,6 +131,29 @@ def test_gone_on_reread_counts_only_a_zero_as_gone():
     assert introspect.gone_on_reread(elements, counts) == {"a": "#a"}
 
 
+def test_a_new_element_whose_selector_matches_several_nodes_is_listed_not_added(crawl):
+    """1 Jan 2027: a key pinned `>> nth=0` covers one node; a second node with
+    the same selector was proposed under the bare selector, which matched
+    both. Counted on the second load: more than one is no handle of its own."""
+    report, _ = crawl(lambda s, polls: 2 if _learn_more(s) else 1)
+    unstable = report["new_element_declarations"]["home"]["unstable"]
+    new = report["new_elements"]["home"]
+    assert [n for n in unstable if _learn_more(new[n])] and "cancel_button" not in unstable
+    inv = {"pages": {"home": {"url": "/", "elements": {"save": SAVE}}}}
+    upd = iu.build_update(report, inv, set())
+    assert not any(_learn_more(s) for s in
+                   upd.inventory["pages"]["home"]["elements"].values())
+    assert not any(_learn_more(r["selector"]) for r in upd.added)
+    assert any(_learn_more(f["selector"]) for f in upd.fragile)
+
+
+def test_matches_several_spares_a_declared_family_and_an_uncounted_selector():
+    elements = {"a": "#a", "b": "#b", "c": "#c", "d": "#d", "e": "#e"}
+    counts = {"#a": 2, "#b": 1, "#c": 3, "#d": INVALID}
+    assert introspect.matches_several(elements, counts, ["c"]) == ["a"]
+    assert introspect.matches_several(elements, {}, []) == []
+
+
 def test_the_update_never_adds_a_transient_element_and_lists_it():
     inv = {"pages": {"home": {"url": "/", "elements": {"save": SAVE}}}}
     drift = {"pages_checked": 1, "unreachable_pages": [], "checked_at": "2026-12-01T00:00:00+00:00",

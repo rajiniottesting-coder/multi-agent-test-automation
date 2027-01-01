@@ -1657,6 +1657,23 @@ def gone_on_reread(elements: dict[str, str], counts: dict[str, int]) -> dict[str
     return {name: sel for name, sel in elements.items() if counts.get(sel) == 0}
 
 
+def matches_several(elements: dict[str, str], counts: dict[str, int],
+                    multi_match) -> list[str]:
+    """The new elements whose selector matches more than one node on the page
+    and that are not declared a family (multi_match).
+
+    Coverage is by DOM identity: a key pinned `>> nth=0` marks one node, so a
+    second node with the same selector reads as uncovered and was proposed
+    under the bare selector - which then matched both (1 Jan 2027: a link to
+    the start page beside the pinned menu key, on seven pages, and a link in
+    an empty-cart note that the header's link also matches). Such an element
+    has no handle of its own: it is listed for a person, never added. A count
+    not taken (the page not read again) judges nothing."""
+    family = set(multi_match or [])
+    return sorted(name for name, sel in elements.items()
+                  if name not in family and (counts.get(sel) or 0) > 1)
+
+
 def uncovered_entry(url: str, title: str, descriptors: list[dict],
                     base_url: str = "", test_attrs: tuple = TEST_ID_ATTRS) -> dict:
     """The uncovered elements with the generator's declarations about them:

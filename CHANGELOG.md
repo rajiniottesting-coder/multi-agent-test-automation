@@ -14,6 +14,13 @@ project must do, or "Nothing to change".
 
 ### Fixed
 
+- The nightly inventory update proposed a second node of a key pinned
+  `>> nth=0` under the bare selector, which then matched both (a link to the
+  start page on seven pages beside the menu's key; a link in a note that the
+  header's link also matches). The crawl counts every new element's selector
+  on its second load of the page: more than one node, and not a declared
+  family, is listed as having no durable selector, never added.
+
 - Every nightly inventory update from 16 Dec 2026 failed its own Agent 4
   self-test: framework examples and unit tests (#747, #752) were built from
   the demo application's category links, and once the crawl coined an

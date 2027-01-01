@@ -41,7 +41,8 @@ WHAT IT CHANGES (each rule errs toward leaving the inventory alone)
              the manual proposals file, at most `max_additions_per_page` per
              page. Elements the generator flags for review (no durable
              handle: a css fallback, an index-pinned `>> nth=` member, an
-             element hidden when crawled) are listed, never added.
+             element hidden when crawled, a selector that matches several
+             nodes and is not a declared family) are listed, never added.
   * HOLD     a page where more than `hold_ratio` of the selectors are stale is
              not changed at all: that is a page that did not render as itself
              (an error page, an outage, a redesign) - a person decides.
@@ -629,8 +630,9 @@ def render_body(upd: InventoryUpdate, inventory_path: str, digest: str,
                     "is never edited automatically.")
     lines += _table("Not added - no durable selector", upd.fragile, [el, sel],
                     "The generator flagged each for review: only a fragile handle (a css "
-                    "fallback), one member of a repeated widget pinned by `>> nth=`, or "
-                    "an element hidden when crawled. Add a test-id in the application, "
+                    "fallback), one member of a repeated widget pinned by `>> nth=`, "
+                    "an element hidden when crawled, or a selector that also matches "
+                    "another node (one another key covers). Add a test-id in the application, "
                     "declare a family, or write the entry by hand.")
     lines += _table("Not added - gone when the page was read again", upd.transient, [el, sel],
                     "Each was on the page once and not on a second load of it a moment "
