@@ -14,6 +14,11 @@ project must do, or "Nothing to change".
 
 ### Fixed
 
+- A unit test of the family-read rule took the inventory's first family; a
+  nightly update put a conditional family first, whose one-time read is
+  legal, and the test failed every update's self-test. It takes a family
+  that is always there.
+
 - The nightly inventory update proposed a second node of a key pinned
   `>> nth=0` under the bare selector, which then matched both (a link to the
   start page on seven pages beside the menu's key; a link in a note that the
