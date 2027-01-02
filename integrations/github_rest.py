@@ -223,6 +223,9 @@ _SETTINGS_ACTIONS = dict(zip(("tracker-settings", "model-settings", "app-secrets
 _USES = re.compile(r"^\s*(?:- )?uses:\s*\./(?:[\w.-]+/)*?\.github/actions/([\w-]+)\s*(?:#.*)?$")
 _ALL_SECRETS = re.compile(r"^(\s*)secrets:\s*\$\{\{\s*toJSON\(secrets\)\s*\}\}\s*$")
 _NEW_STEP = re.compile(r"^\s*- ")
+# GitHub refuses a workflow with an expression over 21,000 characters; a value
+# written with several counts as one.
+_LONGEST_INPUT = 18_000
 
 
 def name_the_secrets(text: str, names: dict) -> str:
@@ -236,8 +239,9 @@ def name_the_secrets(text: str, names: dict) -> str:
     nothing else, and GitHub does not hold the workflow as possibly malicious:
     it held every schedule of four client workflows, the owner's included,
     from 15 Dec 2026 until each was approved by hand. A group whose names are
-    not known (None, or absent) keeps the whole object. A secret that is not
-    set reads as null, as absent to the script that gets it."""
+    not known (None, or absent) keeps the whole object, and so does one with
+    more names than GitHub takes in one input. A secret that is not set reads
+    as null, as absent to the script that gets it."""
     out, action = [], ""
     for line in text.splitlines(keepends=True):
         bare = line.rstrip("\r\n")
@@ -259,6 +263,7 @@ def name_the_secrets(text: str, names: dict) -> str:
             out.append(f'{pad}secrets: "{{}}"{end}')
             continue
         pairs = [f'"{n}": ${{{{ toJSON(secrets.{n}) }}}}' for n in wanted]
-        out.append(f"{pad}secrets: >-{end}{pad}  {{" + f",{end}{pad}  ".join(pairs)
-                   + f"{end}{pad}  }}{end}")
+        named = (f"{pad}secrets: >-{end}{pad}  {{" + f",{end}{pad}  ".join(pairs)
+                 + f"{end}{pad}  }}{end}")
+        out.append(named if len(named) <= _LONGEST_INPUT else line)
     return "".join(out)

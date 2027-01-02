@@ -588,6 +588,8 @@ def derive_element_name(tag: str, attrs: dict, text: str = "",
     # 7. A link's destination.
     if not base and tag == "a":
         base = _href_name(a.get("href") or "")
+    if not base and _URL_TEXT.match(text or ""):   # a button or `#` link reading a URL
+        base = _href_name(text if "//" in text else f"//{text.strip()}")
 
     # 8. Last resort: let the input type say something.
     if not base:

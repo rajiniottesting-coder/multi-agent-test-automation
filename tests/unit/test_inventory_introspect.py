@@ -233,6 +233,9 @@ def test_a_link_with_no_name_or_a_url_for_text_is_named_by_where_it_goes():
     from inventory_tools.introspect import _href_name
     assert _href_name("/") == "home"          # the start page
     assert derive_element_name("a", {"href": "https://www.example.co.uk/"}) == "example_link"
+    # the address it shows names it when it goes nowhere itself
+    assert derive_element_name("a", {"href": "#"}, url) == "products_list_link"
+    assert derive_element_name("button", {}, "www.shop.example/api/orders") == "orders_button"
     # a record id, a hash or a script is no name - the kind stays
     for href in ("/p/8812734", "/c/a1b2c3d4e5f6", "javascript:void(0)", "", "#", "#!", "#1"):
         assert derive_element_name("a", {"href": href}) == "link"

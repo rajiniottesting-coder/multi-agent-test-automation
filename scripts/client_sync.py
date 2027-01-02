@@ -107,9 +107,30 @@ def _digest(path: Path) -> str:
 def _names_here() -> dict:
     """{"repo_host": type, "tracker": [...], "model_provider": [...],
     "application": [...]} of THIS process's project (QA_PROJECT_ROOT); a group
-    nothing declares is None: its secrets stay as the framework hands them."""
+    nothing declares is None: its secrets stay as the framework hands them.
+    Raises ValueError when they cannot be told (the config cannot be read, an
+    adapter module does not load, a role makes no variable name): workflows
+    written from a guess would leave a job without its settings."""
+    try:
+        from core import yaml_io
+    except ImportError:
+        raise ValueError("no YAML parser: install the framework's locked dependencies "
+                         "(requirements.lock) before the sync") from None
+    from config.paths import CONFIG_YAML
     from core.test_run import credential_names
-    from integrations import model_provider, repo_host, tracker
+    from integrations import model_provider, project_adapters, repo_host, tracker
+    if Path(CONFIG_YAML).is_file():
+        try:
+            yaml_io.load_file(CONFIG_YAML)
+        except Exception as exc:                                   # noqa: BLE001
+            raise ValueError(f"config/config.yaml cannot be read: {str(exc).splitlines()[0]}") from None
+    problems = [p for p in map(project_adapters.ensure, project_adapters.SECTIONS) if p]
+    bad = [n for n in credential_names() or [] if not n.isidentifier() or not n.isascii()]
+    if bad:
+        problems.append(f"test_run.login_roles or an environment's credentials_suffix makes no "
+                        f"variable name: {bad[0]}")
+    if problems:
+        raise ValueError("; ".join(problems))
     def declared(adapter):
         return list(dict.fromkeys(adapter.required_env() + adapter.optional_env())) or None
     return {"repo_host": repo_host.configured_type(), "tracker": declared(tracker),
@@ -131,8 +152,8 @@ def secret_names(project: Path) -> dict:
     try:
         return json.loads(done.stdout.strip().splitlines()[-1])
     except (ValueError, IndexError):
-        raise RuntimeError(f"the secrets {project} needs could not be read from its config: "
-                           f"{(done.stderr or done.stdout).strip()[-400:]}") from None
+        why = (done.stderr or done.stdout).strip().splitlines() or ["no answer"]
+        raise ValueError(why[-1][:400]) from None
 
 
 def _roles_declared(project: Path) -> bool:
@@ -252,7 +273,11 @@ def main(argv=None) -> int:
                          "(QA_PROJECT_ROOT), no value, and stop")
     args = ap.parse_args(argv)
     if args.secret_names:
-        print(json.dumps(_names_here()))
+        try:
+            print(json.dumps(_names_here()))
+        except ValueError as exc:
+            print(exc, file=sys.stderr)
+            return 1
         return 0
     if args.new:
         if args.root.resolve() == FRAMEWORK_ROOT.resolve():
@@ -268,8 +293,15 @@ def main(argv=None) -> int:
         print(f"the framework at {FRAMEWORK_ROOT} has no {', '.join(missing)} - "
               "take its release archive, image or tag checkout whole", file=sys.stderr)
         return 1
+    try:
+        if not args.check:
+            copied = sync(args.root, FRAMEWORK_ROOT, __version__, args.pipeline)
+        else:
+            stale = differences(args.root, FRAMEWORK_ROOT, args.pipeline)
+    except ValueError as exc:
+        print(f"the project's workflows cannot be written: {exc}", file=sys.stderr)
+        return 1
     if args.check:
-        stale = differences(args.root, FRAMEWORK_ROOT, args.pipeline)
         for rel in stale:
             print(f"differs from framework {__version__}: {rel}")
         if stale:
@@ -280,7 +312,6 @@ def main(argv=None) -> int:
         print(f"framework {'runtime and pipeline' if with_pipeline(args.root, args.pipeline) else 'runtime'}"
               f" files match framework {__version__}")
         return 0
-    copied = sync(args.root, FRAMEWORK_ROOT, __version__, args.pipeline)
     print(f"framework {__version__}: {len(copied)} file(s) copied"
           + (": " + ", ".join(copied) if copied else ""))
     if with_pipeline(args.root, args.pipeline) and args.root.resolve() != FRAMEWORK_ROOT.resolve() \

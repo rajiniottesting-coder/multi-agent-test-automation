@@ -1557,7 +1557,10 @@ repository's secrets as one object. After a change of `tracker.type`,
 `model_provider.type`, `test_run` or `environments`, run `sync` again and
 commit the result; `sync --check` (Agent 4, on every pull request) fails until
 then, and the Setup check fails on a login secret whose role is not declared.
-Without `test_run.login_roles` the login steps are still handed every secret.
+Without `test_run.login_roles` the login steps are still handed every secret;
+so is a step with more names than GitHub takes in one input (over some 200: twenty
+roles on ten workers). The sync writes nothing when it cannot tell the names -
+the config cannot be read, or an adapter module does not load - and says why.
 
 ### Agent identity: the agents' GitHub App (F-30)
 

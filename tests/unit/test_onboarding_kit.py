@@ -594,6 +594,34 @@ def test_a_projects_own_adapter_names_its_own_secrets(tmp_path):
     assert "OTHER_TOKEN" in given["tracker-settings"] and "JIRA" not in given["tracker-settings"]
 
 
+def test_a_sync_that_cannot_tell_the_secrets_writes_nothing(tmp_path, capsys):
+    """A config that cannot be read, an adapter that does not load, a role that
+    makes no variable name: one line saying so, never workflows from a guess."""
+    from integrations.github_rest import name_the_secrets
+    from scripts import client_sync as cs
+    client = tmp_path / "client"
+    assert cs.main(["--root", str(client), "--new"]) == 0
+    config, workflow = client / "config" / "config.yaml", client / ".github/workflows/setup.yml"
+    good, before = config.read_text(), workflow.read_bytes()
+    for broken, said in ((good.replace("login_roles: []", "login_roles: [a.b]"), "APP_USER_A.B"),
+                         (good + "\nx: [unclosed\n", "cannot be read"),
+                         (good.replace("\ntracker:\n", "\ntracker:\n  adapter_module: a/none.py\n"),
+                          "did not load")):
+        assert broken != good
+        config.write_text(broken)
+        for check in ([], ["--check"]):
+            capsys.readouterr()
+            assert cs.main(["--root", str(client), *check]) == 1
+            err = capsys.readouterr().err
+            assert said in err and "Traceback" not in err and len(err.splitlines()) == 1
+        assert workflow.read_bytes() == before
+    # more names than the host takes in one input: the whole object stays
+    step = ("      - uses: ./.github/actions/app-secrets\n        with:\n"
+            "          secrets: ${{ toJSON(secrets) }}\n")
+    assert name_the_secrets(step, {"application": [f"APP_USER_R{i}" for i in range(900)]}) == step
+    assert "toJSON(secrets)" not in name_the_secrets(step, {"application": ["APP_PASSWORD"]})
+
+
 def test_the_login_secrets_of_a_role_cover_every_environment_and_worker(monkeypatch):
     from core import test_run
     cfg = {"test_run": {"login_roles": ["member"], "test_data": "per_worker", "workers": 2},
