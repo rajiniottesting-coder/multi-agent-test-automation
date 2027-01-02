@@ -135,6 +135,17 @@ def secret_names(project: Path) -> dict:
                            f"{(done.stderr or done.stdout).strip()[-400:]}") from None
 
 
+def _roles_declared(project: Path) -> bool:
+    """Does the project's config.yaml say which login roles its features use?"""
+    from core import yaml_io
+    from core.test_run import declared_roles
+    try:
+        config = yaml_io.load_file(project / "config" / "config.yaml")
+    except Exception:                                              # noqa: BLE001
+        return False
+    return isinstance(config, dict) and declared_roles(config) is not None
+
+
 def _contents(framework: Path, files: tuple, names: dict) -> dict:
     """{file: the bytes a project's copy holds}: the framework's, with the
     secrets named in a pipeline file when the host's adapter can."""
@@ -273,7 +284,7 @@ def main(argv=None) -> int:
     print(f"framework {__version__}: {len(copied)} file(s) copied"
           + (": " + ", ".join(copied) if copied else ""))
     if with_pipeline(args.root, args.pipeline) and args.root.resolve() != FRAMEWORK_ROOT.resolve() \
-            and secret_names(args.root).get("application") is None:
+            and not _roles_declared(args.root):
         print("note: config.yaml has no test_run.login_roles - the workflows that sign in are "
               "handed every secret of the repository, and the repository host may hold them until "
               "each is approved. List the login roles ([] for none) and sync again.")

@@ -594,15 +594,19 @@ def test_a_projects_own_adapter_names_its_own_secrets(tmp_path):
     assert "OTHER_TOKEN" in given["tracker-settings"] and "JIRA" not in given["tracker-settings"]
 
 
-def test_the_login_secrets_of_a_role_cover_every_environment_and_worker():
+def test_the_login_secrets_of_a_role_cover_every_environment_and_worker(monkeypatch):
     from core import test_run
     cfg = {"test_run": {"login_roles": ["member"], "test_data": "per_worker", "workers": 2},
            "environments": {"staging": {"credentials_suffix": "stg"}}}
     names = test_run.credential_names(cfg)
     assert {"APP_USER_MEMBER", "APP_USER_MEMBER_W2", "APP_USER_MEMBER_STG", "APP_USER_MEMBER_STG_W1",
             "APP_PASSWORD", "APP_PASSWORD_MEMBER", "APP_PASSWORD_STG_W2"} <= set(names)
-    for user, passwords in test_run.credential_variables("member", cfg):
-        assert {user, *passwords} <= set(names)
+    for env in ("", "staging"):                     # the project's workers, not this suite's
+        for worker in ("", "gw0", "gw1"):
+            monkeypatch.setenv("QA_ENV", env)
+            monkeypatch.setenv("PYTEST_XDIST_WORKER", worker)
+            for user, passwords in test_run.credential_variables("member", cfg):
+                assert {user, *passwords} <= set(names), (env, worker)
     assert test_run.credential_names({"test_run": {"login_roles": []}}) == []
     assert test_run.credential_names({}) is None
     with pytest.raises(RuntimeError, match="test_run.login_roles"):
