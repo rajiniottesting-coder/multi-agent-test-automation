@@ -258,7 +258,8 @@ def page(browser, config, request) -> Page:
 
     # Decide outcome from the hook-attached report (see makereport below).
     failed = getattr(request.node, "rep_call", None) is not None and request.node.rep_call.failed
-    safe_name = request.node.name.replace("/", "_").replace("::", "_").replace(" ", "_")
+    from core.allure_steps import evidence_stem
+    safe_name = evidence_stem(request.node.name)
 
     try:
         if failed:

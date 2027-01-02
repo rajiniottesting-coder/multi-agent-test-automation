@@ -373,3 +373,28 @@ def test_a_test_with_no_evidence_still_gets_its_explanation(tmp_path):
         nodeid="tests/unit/test_x.py::test_no_browser",
         sections=[("Why this failed", "CAUSE: ...")])
     assert attach_failure_evidence(report, tmp_path / "does-not-exist") == 1
+
+
+def test_evidence_of_a_test_with_parameters_is_uploadable_and_attached(tmp_path):
+    """2 Jan 2027: a blank-value scenario's screenshot was named
+    `test_x[chromium-""-""].png`; the artifact store refused the name and with
+    it the run's whole report. And `[...]` read as a glob's character class,
+    so no parametrized test ever had its evidence attached."""
+    import re
+    from types import SimpleNamespace
+    from core.allure_steps import attach_failure_evidence, evidence_stem
+
+    names = ['test_x[chromium-""-""]', 'test_x[chromium-" "-""]', "test_x[a::b/c?*<>|:]",
+             "test_x[" + "y" * 400 + "]", "test_x", "test_x_more"]
+    stems = [evidence_stem(n) for n in names]
+    assert len(set(stems)) == len(names), "two tests never share a file"
+    assert all(re.fullmatch(r"[A-Za-z0-9_.-]{1,140}", x) for x in stems)
+    assert stems[-2:] == names[-2:], "a plain name stays readable as it is"
+    for stem in stems:
+        for suffix in (".png", ".trace.zip"):
+            (tmp_path / f"{stem}{suffix}").write_bytes(b"x")
+    for name in names:
+        report = SimpleNamespace(nodeid=f"tests/step_defs/test_f.py::{name}", sections=[])
+        assert attach_failure_evidence(report, tmp_path, files_only=True) == 2, name
+    conftest = (Path(__file__).resolve().parents[1] / "conftest.py").read_text(encoding="utf-8")
+    assert "safe_name = evidence_stem(request.node.name)" in conftest

@@ -21,7 +21,9 @@ Both are wiring, not new behaviour. Everything attached here already exists.
 """
 from __future__ import annotations
 
+import hashlib
 import logging
+import re
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
@@ -105,6 +107,30 @@ _ATTACHMENTS = (
 )
 
 
+def evidence_stem(test_name: str) -> str:
+    """The name of a failed test's evidence files, without their suffix.
+
+    A test's name carries its parameters, and those are data: an empty string
+    is `""`, others hold quotes, colons or question marks. An artifact store
+    refuses such a file name and with it the whole upload (2 Jan 2027: one
+    blank-field scenario's screenshot, and the run's entire test report was
+    lost to Agent 5). Only letters, digits, `_`, `.` and `-` are kept; a name
+    that had to change, or is too long for a file system, ends in a short hash
+    of the original, so two tests never share one file."""
+    safe = re.sub(r"[^\w.-]+", "_", test_name, flags=re.ASCII).strip("_.") or "test"
+    if safe == test_name and len(safe) <= 120:
+        return safe
+    digest = hashlib.sha256(test_name.encode("utf-8", "surrogatepass")).hexdigest()[:8]
+    return f"{safe[:120]}-{digest}"
+
+
+def _test_name(nodeid: str) -> str:
+    """The test's own name in a node id, its parameters whole: they may hold
+    `::` themselves."""
+    path, bracket, parameters = nodeid.partition("[")
+    return path.split("::")[-1] + bracket + parameters
+
+
 def attach_failure_evidence(report, evidence_dir, files_only: bool = False) -> int:
     """Attach whatever the run captured for this failed test.
 
@@ -144,9 +170,12 @@ def attach_failure_evidence(report, evidence_dir, files_only: bool = False) -> i
         if not directory.is_dir():
             return attached
 
-        stem = str(getattr(report, "nodeid", "")).split("::")[-1]
+        stem = evidence_stem(_test_name(str(getattr(report, "nodeid", ""))))
         for suffix, title, kind in _ATTACHMENTS:
-            for path in sorted(directory.glob(f"*{stem}*{suffix}")):
+            # exactly this test's: `test_a*` would also take test_a_b's
+            for path in (directory / f"{stem}{suffix}", directory / f"{stem}.trace{suffix}"):
+                if not path.is_file():
+                    continue
                 allure.attach.file(str(path), name=title,
                                    attachment_type=getattr(
                                        allure.attachment_type, kind, None))
