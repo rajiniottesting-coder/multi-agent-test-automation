@@ -37,6 +37,11 @@ when its check never ran.
 
 ### Fixed
 
+- A failed scenario with a blank or quoted example value lost the run's whole
+  test report: its screenshot's file name carried the value (`""`), the
+  artifact store refused the upload, and Agent 5 had nothing to report. File
+  names keep letters, digits, `_`, `.` and `-`. The evidence of a test with
+  parameters is now also attached to the Allure report; it never was.
 - GitHub held a client project's scheduled runs as possibly malicious until a
   person approved each workflow, the owner's own included: every settings step
   was handed all of the repository's secrets. `sync` now writes a project's

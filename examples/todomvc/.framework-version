@@ -1,10 +1,10 @@
 {
-  "framework_version": "1.0.0-rc.2",
+  "framework_version": "1.0.0-rc.5.2",
   "files": {
     "pages/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "pages/base_page.py": "b1f92a10cd8fda69384cf2a43ee7cd97a1d56ae653dff441e74764e062820b91",
     "tests/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-    "tests/conftest.py": "ea56672a114802a6e68f0a0c7d3d9a1675f80e70648e7432b4d55f8d62ec392b",
+    "tests/conftest.py": "75a7617955daccf5c4d2c53e5b8f66ba59fc5a17f2164faae1307240d8911d98",
     "tests/step_defs/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "tests/step_defs/conftest.py": "3df5cc824af9e4f03d74bf8b4280fcd0675e46b503607a4e6777a490fac695f9"
   }

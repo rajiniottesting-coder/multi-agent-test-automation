@@ -49,7 +49,12 @@ A pre-release (`1.0.0-rc.1`) promises nothing between its own candidates.
    is an error naming the key (and the closest known one), an unused key a
    warning. Every agent runs the same check when it starts.
 6. Run the project's suite against the new release before merging the
-   upgrade.
+   upgrade. In image mode the two checks of the upgrade pull request read two
+   versions: Agent 4 runs the pull request's `.framework-version`, Agent 3 the
+   base branch's (it runs no code of the pull request). One image holds one
+   version, so one of them stops with "The image holds framework ...". With
+   `QA_IMAGE` already on the new image that is Agent 3: Agent 4's result is
+   the check to read, and Agent 3 works again after the merge.
 
 ## Releasing the framework (maintainers)
 
