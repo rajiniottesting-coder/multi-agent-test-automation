@@ -519,6 +519,147 @@ def test_client_sync_copies_the_runtime_files_and_check_fails_on_an_edited_copy(
     assert json.loads((new / client_sync.RECORD).read_text())["pipeline"] is True
 
 
+def _settings_steps(root):
+    """(workflow, action, its `secrets` input) of every settings step."""
+    import yaml
+    for wf in sorted((root / ".github" / "workflows").glob("*.yml")):
+        for job in yaml.safe_load(wf.read_text())["jobs"].values():
+            for step in job.get("steps") or []:
+                given = (step.get("with") or {}).get("secrets")
+                if given is not None:
+                    yield wf.name, str(step["uses"]).rsplit("/", 1)[-1], str(given)
+
+
+def test_a_projects_pipeline_is_handed_its_secrets_by_name(tmp_path, monkeypatch):
+    """15 Dec 2026: the repository host held every schedule of four client
+    workflows as possibly malicious - each handed a step every secret of the
+    repository - until a person approved them. A project's copy names what
+    its adapters declare and its login roles use, and nothing else; the input
+    is still the JSON object the actions' scripts read."""
+    from scripts import client_sync as cs
+    from scripts.tracker_settings import settings
+    from scripts.app_secrets import app_credentials
+    client = tmp_path / "client"
+    assert cs.main(["--root", str(client), "--new"]) == 0
+    config = client / "config" / "config.yaml"
+    config.write_text(config.read_text().replace("login_roles: []", "login_roles: [member]"))
+    assert cs.differences(client, REPO), "a new login role: the workflows are out of date"
+    cs.sync(client, REPO, "9.9.9")
+    assert cs.differences(client, REPO) == []
+
+    store = {"JIRA_URL": "https://t.test", "JIRA_API_TOKEN": 'a"b\\c\nd', "APP_USER_MEMBER": "m",
+             "APP_PASSWORD": "p", "APP_USER_OTHER": "o", "UNRELATED": "never"}
+    def as_the_host_does(given):
+        """`${{ toJSON(secrets.X) }}` evaluated: an unset secret is null."""
+        return json.loads(re.sub(r"\$\{\{ toJSON\(secrets\.(\w+)\) \}\}",
+                                 lambda m: json.dumps(store.get(m.group(1))), given))
+    steps = list(_settings_steps(client))
+    assert len(steps) == len(list(_settings_steps(REPO))) - sum(
+        1 for name, *_ in _settings_steps(REPO) if name[:-4] in FRAMEWORK_ONLY_WORKFLOWS)
+    for name, action, given in steps:
+        assert "toJSON(secrets)" not in given, (name, action)
+        got = as_the_host_does(given)
+        assert not {"UNRELATED", "APP_USER_OTHER"} & set(got), (name, action)
+        if action == "app-secrets":
+            assert app_credentials(got) == {"APP_USER_MEMBER": "m", "APP_PASSWORD": "p"}
+        elif action == "tracker-settings":
+            secret, _ = settings(["JIRA_URL", "JIRA_API_TOKEN", "JIRA_BOARD_ID"], got, {})
+            assert secret == {k: store[k] for k in ("JIRA_URL", "JIRA_API_TOKEN")}
+
+    # a project that declares no roles keeps its logins (a project from before
+    # the setting), and the sync says what that means
+    config.write_text(config.read_text().replace("  login_roles: [member]", ""))
+    cs.sync(client, REPO, "9.9.9")
+    by = {a: g for _, a, g in _settings_steps(client)}
+    assert "toJSON(secrets)" in by["app-secrets"] and "toJSON(secrets)" not in by["model-settings"]
+
+
+def test_a_projects_own_adapter_names_its_own_secrets(tmp_path):
+    """The names come from the adapter the project configures, not from the
+    framework's: another tracker's variables, from the project's module."""
+    from scripts import client_sync as cs
+    client = tmp_path / "client"
+    (client / "config").mkdir(parents=True)
+    (client / "adapters").mkdir()
+    (client / "adapters" / "t.py").write_text(
+        "from integrations import tracker\n"
+        "tracker.register_adapter('othertool', lambda: None, required_env=['OTHER_TOKEN'])\n")
+    (client / "config" / "config.yaml").write_text(
+        "tracker:\n  type: othertool\n  adapter_module: adapters/t.py\n"
+        "test_run:\n  login_roles: []\n")
+    names = cs.secret_names(client)
+    assert names["tracker"] == ["OTHER_TOKEN"] and names["application"] == []
+    cs.sync(client, REPO, "9.9.9", pipeline=True)
+    given = {a: g for _, a, g in _settings_steps(client)}
+    assert "OTHER_TOKEN" in given["tracker-settings"] and "JIRA" not in given["tracker-settings"]
+
+
+def test_a_sync_that_cannot_tell_the_secrets_writes_nothing(tmp_path, capsys, monkeypatch):
+    """A config that cannot be read, an adapter that does not load, a role that
+    makes no variable name: one line saying so, never workflows from a guess."""
+    from integrations.github_rest import name_the_secrets
+    from scripts import client_sync as cs
+    client = tmp_path / "client"
+    assert cs.main(["--root", str(client), "--new"]) == 0
+    config, workflow = client / "config" / "config.yaml", client / ".github/workflows/setup.yml"
+    good, before = config.read_text(), workflow.read_bytes()
+    for broken, said in ((good.replace("login_roles: []", "login_roles: [a.b]"), "APP_USER_A.B"),
+                         (good + "\nx: [unclosed\n", "cannot be read"),
+                         (good.replace("\ntracker:\n", "\ntracker:\n  adapter_module: a/none.py\n"),
+                          "did not load")):
+        assert broken != good
+        config.write_text(broken)
+        for check in ([], ["--check"]):
+            capsys.readouterr()
+            assert cs.main(["--root", str(client), *check]) == 1
+            err = capsys.readouterr().err
+            assert said in err and "Traceback" not in err and len(err.splitlines()) == 1
+        assert workflow.read_bytes() == before
+    config.write_text(good)                                     # an adapter that hangs
+    monkeypatch.setattr(cs, "_ANSWER_WITHIN_S", 0.01)
+    assert cs.main(["--root", str(client)]) == 1
+    assert "did not load within" in capsys.readouterr().err
+    # more names than the host takes in one input: the whole object stays
+    step = ("      - uses: ./.github/actions/app-secrets\n        with:\n"
+            "          secrets: ${{ toJSON(secrets) }}\n")
+    assert name_the_secrets(step, {"application": [f"APP_USER_R{i}" for i in range(900)]}) == step
+    assert "toJSON(secrets)" not in name_the_secrets(step, {"application": ["APP_PASSWORD"]})
+
+
+def test_the_login_secrets_of_a_role_cover_every_environment_and_worker(monkeypatch):
+    from core import test_run
+    cfg = {"test_run": {"login_roles": ["member"], "test_data": "per_worker", "workers": 2},
+           "environments": {"staging": {"credentials_suffix": "stg"}}}
+    names = test_run.credential_names(cfg)
+    assert {"APP_USER_MEMBER", "APP_USER_MEMBER_W2", "APP_USER_MEMBER_STG", "APP_USER_MEMBER_STG_W1",
+            "APP_PASSWORD", "APP_PASSWORD_MEMBER", "APP_PASSWORD_STG_W2"} <= set(names)
+    for env in ("", "staging"):                     # the project's workers, not this suite's
+        for worker in ("", "gw0", "gw1"):
+            monkeypatch.setenv("QA_ENV", env)
+            monkeypatch.setenv("PYTEST_XDIST_WORKER", worker)
+            for user, passwords in test_run.credential_variables("member", cfg):
+                assert {user, *passwords} <= set(names), (env, worker)
+    assert test_run.credential_names({"test_run": {"login_roles": []}}) == []
+    assert test_run.credential_names({}) is None
+    with pytest.raises(RuntimeError, match="test_run.login_roles"):
+        test_run.credentials("nobody", cfg)
+
+
+def test_the_setup_check_reads_named_secrets_and_declared_roles_right():
+    """A secret a project's workflow names for a settings action may be on
+    either tab, and a login role is right only when declared and set."""
+    from scripts import setup
+    refs = {("secrets", "JIRA_URL"): ["a.yml"], ("secrets", "APP_USER_MEMBER"): ["a.yml"],
+            ("secrets", "GH_PAT"): ["a.yml"], ("vars", "LLM_MODEL"): ["a.yml"]}
+    assert set(setup.handed_by_name(refs)) == {("secrets", "GH_PAT"), ("vars", "LLM_MODEL")}
+    def status(roles, secrets):
+        cfg = {"test_run": {} if roles is None else {"login_roles": roles}}
+        return setup.login_roles_check(cfg, {"secrets": secrets, "variables": []}).status
+    assert status(None, []) == setup.WARN
+    assert status([], []) == status(["member"], ["APP_USER_MEMBER", "APP_PASSWORD"]) == setup.OK
+    assert status(["member"], []) == status([], ["APP_USER_MEMBER"]) == setup.FAIL
+
+
 def test_a_release_tag_must_match_the_code_and_the_changelog():
     from scripts import release
     log = "# Changelog\n\n## [Unreleased]\n\n## [1.2.0] - 2027-01-01\n\n### Fixed\n- x\n\n## [1.1.0] - 2026-12-01\n- y\n"

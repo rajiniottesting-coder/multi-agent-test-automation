@@ -211,3 +211,59 @@ def identity_status(secrets, variables) -> tuple[str, str, str]:
 
 # The settings identity_status() reads: the setup check leaves them to it.
 IDENTITY_SETTINGS = ("GH_APP_CLIENT_ID", "GH_APP_PRIVATE_KEY", "GH_PAT")
+
+
+# ─────────────────────────────────────────────────────────────
+# A project's copy of the pipeline: its secrets by name
+# ─────────────────────────────────────────────────────────────
+
+# The settings actions (.github/actions/) and the group of names each needs.
+_SETTINGS_ACTIONS = dict(zip(("tracker-settings", "model-settings", "app-secrets"),
+                             ("tracker", "model_provider", "application")))
+_USES = re.compile(r"^\s*(?:- )?uses:\s*\./(?:[\w.-]+/)*?\.github/actions/([\w-]+)\s*(?:#.*)?$")
+_ALL_SECRETS = re.compile(r"^(\s*)secrets:\s*\$\{\{\s*toJSON\(secrets\)\s*\}\}\s*$")
+_NEW_STEP = re.compile(r"^\s*- ")
+# GitHub refuses a workflow with an expression over 21,000 characters; a value
+# written with several counts as one.
+_LONGEST_INPUT = 18_000
+
+
+def name_the_secrets(text: str, names: dict) -> str:
+    """A workflow with the settings actions handed the secrets in `names`
+    ({"tracker": [...], "model_provider": [...], "application": [...]}), one by
+    one, in place of every secret of the repository (`toJSON(secrets)`).
+
+    The framework's own workflows cannot name them - another project's adapter
+    declares others - but a project's copy is written for that project
+    (scripts/client_sync.py). Each action then gets what its adapter reads and
+    nothing else, and GitHub does not hold the workflow as possibly malicious:
+    it held every schedule of four client workflows, the owner's included,
+    from 15 Dec 2026 until each was approved by hand. A group whose names are
+    not known (None, or absent) keeps the whole object, and so does one with
+    more names than GitHub takes in one input. A secret that is not set reads
+    as null, as absent to the script that gets it."""
+    out, action = [], ""
+    for line in text.splitlines(keepends=True):
+        bare = line.rstrip("\r\n")
+        if _NEW_STEP.match(bare):
+            action = ""
+        used = _USES.match(bare)
+        if used:
+            action = used.group(1)
+        whole = _ALL_SECRETS.match(bare)
+        wanted = names.get(_SETTINGS_ACTIONS.get(action, "")) if whole else None
+        if wanted is None:
+            out.append(line)
+            continue
+        bad = [n for n in wanted if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", n)]
+        if bad:
+            raise ValueError(f"not a secret's name: {', '.join(bad)}")
+        pad, end = whole.group(1), line[len(bare):]
+        if not wanted:
+            out.append(f'{pad}secrets: "{{}}"{end}')
+            continue
+        pairs = [f'"{n}": ${{{{ toJSON(secrets.{n}) }}}}' for n in wanted]
+        named = (f"{pad}secrets: >-{end}{pad}  {{" + f",{end}{pad}  ".join(pairs)
+                 + f"{end}{pad}  }}{end}")
+        out.append(named if len(named) <= _LONGEST_INPUT else line)
+    return "".join(out)

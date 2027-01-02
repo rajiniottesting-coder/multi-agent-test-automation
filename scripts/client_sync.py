@@ -26,6 +26,13 @@ framework's repository (examples/<app>) runs the framework's own workflows
 and gets none. The release-only workflows (release, container image,
 security scans, prompt regression) stay the framework's.
 
+One thing differs in a project's copy of a workflow: where the framework's own
+hands a settings action every secret of the repository, the project's names
+the secrets its adapters declare and its login roles use (`secret_names`, from
+its config.yaml; written by the repository-host adapter's `name_the_secrets`).
+Changing the tracker, the model provider or `test_run.login_roles` therefore
+needs a sync, and `--check` says so.
+
 This copies them from the framework (FRAMEWORK_ROOT) into the project
 (--root, else QA_PROJECT_ROOT) and records the framework version and each
 file's hash in `.framework-version`. `--check` fails when a copy differs from
@@ -46,6 +53,8 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -66,6 +75,7 @@ def pipeline_files() -> tuple:
 
 
 RECORD = ".framework-version"
+_ANSWER_WITHIN_S = 120        # another project's adapters, asked in a process of their own
 
 
 def _recorded(project: Path) -> dict:
@@ -95,6 +105,95 @@ def _digest(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else ""
 
 
+def _names_here() -> dict:
+    """{"repo_host": type, "tracker": [...], "model_provider": [...],
+    "application": [...]} of THIS process's project (QA_PROJECT_ROOT); a group
+    nothing declares is None: its secrets stay as the framework hands them.
+    Raises ValueError when they cannot be told (the config cannot be read, an
+    adapter module does not load, a role makes no variable name): workflows
+    written from a guess would leave a job without its settings."""
+    try:
+        from core import yaml_io
+    except ImportError:
+        raise ValueError("no YAML parser: install the framework's locked dependencies "
+                         "(requirements.lock) before the sync") from None
+    from config.paths import CONFIG_YAML
+    from core.test_run import credential_names
+    from integrations import model_provider, project_adapters, repo_host, tracker
+    if Path(CONFIG_YAML).is_file():
+        try:
+            yaml_io.load_file(CONFIG_YAML)
+        except Exception as exc:                                   # noqa: BLE001
+            raise ValueError(f"config/config.yaml cannot be read: {str(exc).splitlines()[0]}") from None
+    problems = [p for p in map(project_adapters.ensure, project_adapters.SECTIONS) if p]
+    bad = [n for n in credential_names() or [] if not n.isidentifier() or not n.isascii()]
+    if bad:
+        problems.append(f"test_run.login_roles or an environment's credentials_suffix makes no "
+                        f"variable name: {bad[0]}")
+    if problems:
+        raise ValueError("; ".join(problems))
+    def declared(adapter):
+        return list(dict.fromkeys(adapter.required_env() + adapter.optional_env())) or None
+    return {"repo_host": repo_host.configured_type(), "tracker": declared(tracker),
+            "model_provider": declared(model_provider), "application": credential_names()}
+
+
+def secret_names(project: Path) -> dict:
+    """_names_here() for `project`. Another project than this process's is
+    asked in a process of its own: its config and its adapter modules are
+    found from QA_PROJECT_ROOT, once per process."""
+    from config.paths import FRAMEWORK_ROOT, PROJECT_ROOT
+    if project.resolve() == Path(PROJECT_ROOT).resolve():
+        return _names_here()
+    env = {**os.environ, "QA_PROJECT_ROOT": str(project.resolve()),
+           "PYTHONPATH": os.pathsep.join(
+               p for p in (str(FRAMEWORK_ROOT), os.environ.get("PYTHONPATH", "")) if p)}
+    try:
+        done = subprocess.run([sys.executable, "-m", "scripts.client_sync", "--secret-names"],
+                              cwd=FRAMEWORK_ROOT, env=env, capture_output=True, text=True,
+                              timeout=_ANSWER_WITHIN_S)
+    except subprocess.TimeoutExpired:
+        raise ValueError("the project's adapters did not load within "
+                         f"{_ANSWER_WITHIN_S} s") from None
+    try:
+        return json.loads(done.stdout.strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        why = (done.stderr or done.stdout).strip().splitlines() or ["no answer"]
+        raise ValueError(why[-1][:400]) from None
+
+
+def _roles_declared(project: Path) -> bool:
+    """Does the project's config.yaml say which login roles its features use?"""
+    from core import yaml_io
+    from core.test_run import declared_roles
+    try:
+        config = yaml_io.load_file(project / "config" / "config.yaml")
+    except Exception:                                              # noqa: BLE001
+        return False
+    return isinstance(config, dict) and declared_roles(config) is not None
+
+
+def _contents(framework: Path, files: tuple, names: dict) -> dict:
+    """{file: the bytes a project's copy holds}: the framework's, with the
+    secrets named in a pipeline file when the host's adapter can."""
+    from integrations.repo_host import light
+    render = getattr(light(names.get("repo_host")), "name_the_secrets", None) if names else None
+    out = {}
+    for rel in files:
+        data = (framework / rel).read_bytes() if (framework / rel).is_file() else b""
+        if callable(render) and rel not in RUNTIME_FILES:
+            data = render(data.decode("utf-8"), names).encode("utf-8")
+        out[rel] = data
+    return out
+
+
+def project_contents(project: Path, framework: Path, pipeline: bool | None = None) -> dict:
+    """{synced file: the bytes `project`'s copy should hold}."""
+    carries = with_pipeline(project, pipeline)
+    return _contents(framework, synced_files(project, pipeline),
+                     secret_names(project) if carries else {})
+
+
 def missing_in_framework(project: Path, framework: Path, pipeline: bool | None = None) -> list[str]:
     """Files to sync that the framework itself does not have - a release
     archive or image built without them. Never skipped quietly: a project
@@ -102,12 +201,16 @@ def missing_in_framework(project: Path, framework: Path, pipeline: bool | None =
     return [rel for rel in synced_files(project, pipeline) if not (framework / rel).is_file()]
 
 
+def _differing(project: Path, contents: dict) -> list[str]:
+    return [rel for rel, data in contents.items()
+            if not (project / rel).is_file() or (project / rel).read_bytes() != data]
+
+
 def differences(project: Path, framework: Path, pipeline: bool | None = None) -> list[str]:
-    """The synced files whose copy in `project` is not the framework's."""
+    """The synced files whose copy in `project` is not what a sync writes."""
     if project.resolve() == framework.resolve():
         return []
-    return [rel for rel in synced_files(project, pipeline)
-            if _digest(project / rel) != _digest(framework / rel)]
+    return _differing(project, project_contents(project, framework, pipeline))
 
 
 def sync(project: Path, framework: Path, version: str,
@@ -120,19 +223,19 @@ def sync(project: Path, framework: Path, version: str,
     missing = missing_in_framework(project, framework, pipeline)
     if missing:
         raise FileNotFoundError("the framework at " f"{framework} has no {', '.join(missing)}")
-    copied = []
-    for rel in differences(project, framework, pipeline):
+    contents = project_contents(project, framework, pipeline)
+    copied = _differing(project, contents)
+    for rel in copied:
         target = project / rel
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes((framework / rel).read_bytes())
-        copied.append(rel)
+        target.write_bytes(contents[rel])
     record = {"framework_version": version}
     ref = _recorded(project).get("framework_ref")
     if ref:                                 # a commit or tag tried before a release: kept
         record["framework_ref"] = ref
     if pipeline:
         record["pipeline"] = True
-    record["files"] = {rel: _digest(framework / rel) for rel in synced_files(project, pipeline)}
+    record["files"] = {rel: _digest(project / rel) for rel in contents}
     (project / RECORD).write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
     return copied
 
@@ -171,7 +274,17 @@ def main(argv=None) -> int:
     ap.add_argument("--new", action="store_true",
                     help="start a project: copy the client template first (files the folder "
                          "has are kept), then the runtime files and the pipeline")
+    ap.add_argument("--secret-names", action="store_true",
+                    help="print the names of the secrets the project's pipeline is handed "
+                         "(QA_PROJECT_ROOT), no value, and stop")
     args = ap.parse_args(argv)
+    if args.secret_names:
+        try:
+            print(json.dumps(_names_here()))
+        except ValueError as exc:
+            print(exc, file=sys.stderr)
+            return 1
+        return 0
     if args.new:
         if args.root.resolve() == FRAMEWORK_ROOT.resolve():
             print("--new starts a project in a folder of its own, not in the framework", file=sys.stderr)
@@ -186,20 +299,32 @@ def main(argv=None) -> int:
         print(f"the framework at {FRAMEWORK_ROOT} has no {', '.join(missing)} - "
               "take its release archive, image or tag checkout whole", file=sys.stderr)
         return 1
+    try:
+        if not args.check:
+            copied = sync(args.root, FRAMEWORK_ROOT, __version__, args.pipeline)
+        else:
+            stale = differences(args.root, FRAMEWORK_ROOT, args.pipeline)
+    except ValueError as exc:
+        print(f"the project's workflows cannot be written: {exc}", file=sys.stderr)
+        return 1
     if args.check:
-        stale = differences(args.root, FRAMEWORK_ROOT, args.pipeline)
         for rel in stale:
             print(f"differs from framework {__version__}: {rel}")
         if stale:
             print("Run: python -m scripts.client_sync --root <project>  (an edit to a "
-                  "framework file belongs in the framework, not in the copy)")
+                  "framework file belongs in the framework, not in the copy; a workflow also "
+                  "changes with the project's tracker, model provider or test_run.login_roles)")
             return 1
         print(f"framework {'runtime and pipeline' if with_pipeline(args.root, args.pipeline) else 'runtime'}"
               f" files match framework {__version__}")
         return 0
-    copied = sync(args.root, FRAMEWORK_ROOT, __version__, args.pipeline)
     print(f"framework {__version__}: {len(copied)} file(s) copied"
           + (": " + ", ".join(copied) if copied else ""))
+    if with_pipeline(args.root, args.pipeline) and args.root.resolve() != FRAMEWORK_ROOT.resolve() \
+            and not _roles_declared(args.root):
+        print("note: config.yaml has no test_run.login_roles - the workflows that sign in are "
+              "handed every secret of the repository, and the repository host may hold them until "
+              "each is approved. List the login roles ([] for none) and sync again.")
     return 0
 
 

@@ -12,6 +12,15 @@ project must do, or "Nothing to change".
 
 ## [Unreleased]
 
+## [1.0.0-rc.5.2] - 2027-01-02
+
+Fixes found by running rc.5.1 for two weeks and auditing the image for a
+project that has nothing but the image: the image carries the framework's
+manual, the nightly inventory update passes its own self-test again and adds
+only elements with a handle of their own and a name that says what they are,
+a phase is handed only the tokens its steps name, and Inventory Health says
+when its check never ran.
+
 ### Changed
 
 - The container image now carries the framework's manual at
@@ -27,6 +36,22 @@ project must do, or "Nothing to change".
   start that named this repository's own application are neutral.
 
 ### Fixed
+
+- GitHub held a client project's scheduled runs as possibly malicious until a
+  person approved each workflow, the owner's own included: every settings step
+  was handed all of the repository's secrets. `sync` now writes a project's
+  workflows with the secrets named one by one - what its tracker and model
+  adapters declare and the logins of `test_run.login_roles` (new, in
+  config.yaml) - and nothing else. The framework's own workflows still name no
+  tracker, provider or role. The Setup check reports a role without its
+  secret and a login secret without its role.
+- A link with no name, label or text was named by its kind alone, so the
+  nightly update proposed carousel controls as the family `links`; a link
+  whose visible text was its own URL was named from the URL
+  (`https_<host>_api_links`) - Agent 3 on nightly updates #781 and #784. Such
+  a link is now named by where it goes: its fragment, else its last wordy
+  path segment, else the start page (or, for an absolute link to a site's
+  root, that site). A record id, a hash or a script makes no name.
 
 - A unit test of the family-read rule took the inventory's first family; a
   nightly update put a conditional family first, whose one-time read is
@@ -79,7 +104,15 @@ project must do, or "Nothing to change".
 
 ### Upgrade notes
 
-- A client repository re-syncs (agent2_coder.yml and agent4_runner.yml).
+- A client repository re-syncs (`sync`, or the sync pull request): its
+  `.framework-version` names 1.0.0-rc.5.2 and the workflows from
+  #758 and with their secrets named. Before the sync, list the login roles
+  the features use in config.yaml `test_run.login_roles` (`[]` for none);
+  without it nothing breaks, but the workflows that sign in are still handed
+  every secret and GitHub may hold them. A
+  `QA_IMAGE` project takes the 1.0.0-rc.5.2 image, which refuses a project
+  still pinned to 1.0.0-rc.5.1. The manual is in the image at
+  `/opt/qa-framework/docs/`.
 
 ## [1.0.0-rc.5.1] - 2026-12-15
 

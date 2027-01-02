@@ -175,7 +175,7 @@ app_inventory/<app>.json                         — APP-SPECIFIC (pages, select
 config/config.yaml                               — app config, agent selection rules, Agent 0, board
 config/paths.py, config/config.schema.yaml        — FRAMEWORK_ROOT vs PROJECT_ROOT (QA_PROJECT_ROOT, QA_PROJECT_PATH); the config's schema
 templates/client/                                — a project in its own repository: config, notes, pytest.ini
-scripts/client_sync.py, scripts/release.py       — runtime files and (a repository of its own) the pipeline into a project; release checks, archive, smoke test
+scripts/client_sync.py, scripts/release.py       — runtime files and (a repository of its own) the pipeline into a project, its secrets named from the project's adapters and `test_run.login_roles` (`secret_names`, `integrations/github_rest.name_the_secrets`); release checks, archive, smoke test
 .github/actions/qa-framework, app-secrets        — a job's framework code (this repository or the pinned release); the app's login secrets by name
 CHANGELOG.md, core/version.py                    — the semantic version and every release's notes
 examples/todomvc/                                — the second application's project (TodoMVC demo, no login, scope label app-todomvc)

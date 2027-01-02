@@ -141,7 +141,7 @@ setting below that is missing, and what each one is for.
 | `QA_FRAMEWORK_REPO` | variable | every job: the framework repository (`owner/name`); the release-checkout route only |
 | `QA_FRAMEWORK_TOKEN` | secret | every job: reads it (a private framework repository); the release-checkout route only |
 | `QA_ENV` | variable, optional | Agent 4: the `environments` profile to test |
-| `APP_USER_<ROLE>`, `APP_PASSWORD[_<ROLE>]` | secret | the browser runs, the inventory checks, Agent 2: one per login role the features name (`_W<n>` per worker with `per_worker`); handed on by their names, no workflow lists them |
+| `APP_USER_<ROLE>`, `APP_PASSWORD[_<ROLE>]` | secret | the browser runs, the inventory checks, Agent 2: one per login role the features name (`_W<n>` per worker with `per_worker`). List the roles in `test_run.login_roles` (config.yaml) and run `sync`: it names their secrets in this project's workflows; a role not listed is handed to no run |
 | `GH_APP_CLIENT_ID` (variable), `GH_APP_PRIVATE_KEY` (secret) | both | the agents' identity on the repository (the framework's GUIDE, "The agents' GitHub App") |
 | `JIRA_URL`, `JIRA_PROJECT_KEY`, `JIRA_BOARD_ID`, `OPENAI_API_BASE`, `LLM_MODEL`, `LLM_MODEL_LIGHT` | variable | the agents |
 | `JIRA_EMAIL`, `JIRA_API_TOKEN`, `OPENAI_API_KEY` | secret | the agents |

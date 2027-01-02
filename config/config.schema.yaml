@@ -205,6 +205,7 @@ test_run:
   test_data: str
   workers: number
   browsers: list
+  login_roles: list
 environments:
   '*':
     base_url: str

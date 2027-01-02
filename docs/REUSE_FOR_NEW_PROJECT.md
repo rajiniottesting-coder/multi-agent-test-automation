@@ -324,7 +324,9 @@ rewrite it. It holds fixtures only:
 So the per-app work is in the environment, not in Python: define one
 `APP_USER_<ROLE>` per role (and `APP_PASSWORD` or `APP_PASSWORD_<ROLE>`) in
 `.env` locally and in GitHub Secrets for CI, and describe what each role can do
-in `prompts/app_context/`.
+in `prompts/app_context/`. A project in its own repository also lists the roles
+in `test_run.login_roles` (config.yaml) and runs `sync`: its workflows are
+handed the secrets of those roles by name, and no other secret.
 
 #### Step definitions are self-contained
 

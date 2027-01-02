@@ -1381,8 +1381,9 @@ browser:               # Playwright settings (headless, viewport, timeout, slow_
 # The base URL is app_under_test.base_url only (tests, agents and the
 # application check read it; BASE_URL in the environment overrides it).
 
-# Login roles are not configured here: APP_USER_<ROLE> / APP_PASSWORD[_<ROLE>]
-# in .env and GitHub Secrets, resolved by the `credentials` fixture.
+# Logins are not kept here: APP_USER_<ROLE> / APP_PASSWORD[_<ROLE>] in .env and
+# GitHub Secrets, resolved by the `credentials` fixture. Only the roles' names
+# are (test_run.login_roles), for a project's copy of the pipeline.
 
 test_run:              # how the browser tests run (P1-11, P1-12; core/test_run.py)
   test_data: shared    # shared: one test at a time, pull requests take turns (default)
@@ -1390,6 +1391,7 @@ test_run:              # how the browser tests run (P1-11, P1-12; core/test_run.
                        # per_worker: parallel, worker n signs in as APP_USER_<ROLE>_W<n>
   workers: 1           # pytest-xdist workers; 1 whenever test_data is shared
   browsers: [chromium] # chromium, firefox, webkit: every test once per browser
+  login_roles: [member] # the roles whose logins `sync` names in a project's workflows; [] = no login
 
 environments: {}       # profiles QA_ENV selects: {<name>: {base_url, credentials_suffix}}
 
@@ -1546,6 +1548,19 @@ provider's (`OPENAI_*` here) likewise by `.github/actions/model-settings`; and
 the login secrets (`APP_USER_<ROLE>`, `APP_PASSWORD...`) are handed to the
 browser runs by their names (`.github/actions/app-secrets`). Another tracker,
 model provider or login role therefore needs no workflow edit.
+
+A project in its own repository gets workflows written for it: `sync` names, in
+each of these steps, only the secrets its adapters declare and the logins of
+the roles in `test_run.login_roles` (every environment's and worker's
+variables of each), where the framework's own workflows hand the step the
+repository's secrets as one object. After a change of `tracker.type`,
+`model_provider.type`, `test_run` or `environments`, run `sync` again and
+commit the result; `sync --check` (Agent 4, on every pull request) fails until
+then, and the Setup check fails on a login secret whose role is not declared.
+Without `test_run.login_roles` the login steps are still handed every secret;
+so is a step with more names than GitHub takes in one input (over some 200: twenty
+roles on ten workers). The sync writes nothing when it cannot tell the names -
+the config cannot be read, or an adapter module does not load - and says why.
 
 ### Agent identity: the agents' GitHub App (F-30)
 
@@ -3295,6 +3310,18 @@ never ran: the report says nothing about the inventory, the probe and the
 second reading are skipped, and the run stays red. Open the first failed step
 of the job and fix that; then run the workflow again. Before #760 the same run
 read "crashed" (#759 also stopped the probe and retry from running after it).
+
+### A run waits on "GitHub detected that this workflow file may be malicious"
+
+GitHub's own check, not a setting of the repository: it holds the run for
+everyone, the owner included, until someone with write access opens it and
+chooses *Approve and run* (the API cannot; the run has no jobs and its
+conclusion is `action_required`). GitHub does not publish what it looks for;
+the pattern known to set it off is a step handed every secret of the
+repository (`toJSON(secrets)`), which a project's workflows had until
+1.0.0-rc.5.2. Look for it in the workflow: if it is there, set
+`test_run.login_roles`, run `sync` with the current framework and commit the
+workflows. If it is not, read the file as GitHub asks before you approve it.
 
 ### Inventory Health says "Some pages were not read — not drift"
 
