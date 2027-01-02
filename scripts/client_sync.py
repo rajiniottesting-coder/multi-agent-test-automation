@@ -75,6 +75,7 @@ def pipeline_files() -> tuple:
 
 
 RECORD = ".framework-version"
+_ANSWER_WITHIN_S = 120        # another project's adapters, asked in a process of their own
 
 
 def _recorded(project: Path) -> dict:
@@ -147,8 +148,13 @@ def secret_names(project: Path) -> dict:
     env = {**os.environ, "QA_PROJECT_ROOT": str(project.resolve()),
            "PYTHONPATH": os.pathsep.join(
                p for p in (str(FRAMEWORK_ROOT), os.environ.get("PYTHONPATH", "")) if p)}
-    done = subprocess.run([sys.executable, "-m", "scripts.client_sync", "--secret-names"],
-                          cwd=FRAMEWORK_ROOT, env=env, capture_output=True, text=True, timeout=120)
+    try:
+        done = subprocess.run([sys.executable, "-m", "scripts.client_sync", "--secret-names"],
+                              cwd=FRAMEWORK_ROOT, env=env, capture_output=True, text=True,
+                              timeout=_ANSWER_WITHIN_S)
+    except subprocess.TimeoutExpired:
+        raise ValueError("the project's adapters did not load within "
+                         f"{_ANSWER_WITHIN_S} s") from None
     try:
         return json.loads(done.stdout.strip().splitlines()[-1])
     except (ValueError, IndexError):

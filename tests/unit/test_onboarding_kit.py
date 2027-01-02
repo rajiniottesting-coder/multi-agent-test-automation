@@ -594,7 +594,7 @@ def test_a_projects_own_adapter_names_its_own_secrets(tmp_path):
     assert "OTHER_TOKEN" in given["tracker-settings"] and "JIRA" not in given["tracker-settings"]
 
 
-def test_a_sync_that_cannot_tell_the_secrets_writes_nothing(tmp_path, capsys):
+def test_a_sync_that_cannot_tell_the_secrets_writes_nothing(tmp_path, capsys, monkeypatch):
     """A config that cannot be read, an adapter that does not load, a role that
     makes no variable name: one line saying so, never workflows from a guess."""
     from integrations.github_rest import name_the_secrets
@@ -615,6 +615,10 @@ def test_a_sync_that_cannot_tell_the_secrets_writes_nothing(tmp_path, capsys):
             err = capsys.readouterr().err
             assert said in err and "Traceback" not in err and len(err.splitlines()) == 1
         assert workflow.read_bytes() == before
+    config.write_text(good)                                     # an adapter that hangs
+    monkeypatch.setattr(cs, "_ANSWER_WITHIN_S", 0.01)
+    assert cs.main(["--root", str(client)]) == 1
+    assert "did not load within" in capsys.readouterr().err
     # more names than the host takes in one input: the whole object stays
     step = ("      - uses: ./.github/actions/app-secrets\n        with:\n"
             "          secrets: ${{ toJSON(secrets) }}\n")
