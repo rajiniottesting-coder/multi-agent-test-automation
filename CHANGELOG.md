@@ -37,6 +37,14 @@ when its check never ran.
 
 ### Fixed
 
+- GitHub held a client project's scheduled runs as possibly malicious until a
+  person approved each workflow, the owner's own included: every settings step
+  was handed all of the repository's secrets. `sync` now writes a project's
+  workflows with the secrets named one by one - what its tracker and model
+  adapters declare and the logins of `test_run.login_roles` (new, in
+  config.yaml) - and nothing else. The framework's own workflows still name no
+  tracker, provider or role. The Setup check reports a role without its
+  secret and a login secret without its role.
 - A link with no name, label or text was named by its kind alone, so the
   nightly update proposed carousel controls as the family `links`; a link
   whose visible text was its own URL was named from the URL
@@ -97,8 +105,11 @@ when its check never ran.
 ### Upgrade notes
 
 - A client repository re-syncs (`sync`, or the sync pull request): its
-  `.framework-version` names 1.0.0-rc.5.2 and the workflows' wording from
-  #758 (agent2_coder.yml, agent4_runner.yml); no setting changes. A
+  `.framework-version` names 1.0.0-rc.5.2 and the workflows from
+  #758 and with their secrets named. Before the sync, list the login roles
+  the features use in config.yaml `test_run.login_roles` (`[]` for none);
+  without it nothing breaks, but the workflows that sign in are still handed
+  every secret and GitHub may hold them. A
   `QA_IMAGE` project takes the 1.0.0-rc.5.2 image, which refuses a project
   still pinned to 1.0.0-rc.5.1. The manual is in the image at
   `/opt/qa-framework/docs/`.

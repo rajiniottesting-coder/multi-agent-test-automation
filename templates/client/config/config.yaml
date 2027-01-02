@@ -471,11 +471,16 @@ usage_ledger:
 #                           every run is the same account)
 #   workers    parallel workers; more than 1 only with test_owned or per_worker
 #   browsers   chromium, firefox, webkit - each test runs once per browser
+#   login_roles  the login roles the features sign in as ([] when there is no
+#              login). The project's copy of the pipeline is handed the
+#              secrets of these roles (APP_USER_<ROLE>, APP_PASSWORD...) by
+#              name and no other secret, so run `sync` again after a change
 # ────────────────────────────────────────────────────────────
 test_run:
   test_data: "shared"
   workers: 1
   browsers: [chromium]
+  login_roles: []               # for example [member, admin]
 
 # Environment profiles (P1-12). QA_ENV=<name> (a CI variable, or the shell)
 # runs the tests, the application check and the inventory tools against that

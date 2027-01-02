@@ -63,7 +63,8 @@ def _config(config=None) -> dict:
     try:
         from core import yaml_io
         from config.paths import CONFIG_YAML
-        return yaml_io.load_file(CONFIG_YAML) or {}
+        data = yaml_io.load_file(CONFIG_YAML)
+        return data if isinstance(data, dict) else {}
     except Exception:                                              # noqa: BLE001
         return {}
 
@@ -160,6 +161,36 @@ def credential_variables(role: str, config=None) -> list:
     return out
 
 
+def declared_roles(config=None):
+    """`test_run.login_roles` from config.yaml: the login roles this project's
+    pipeline is handed the secrets of. None when the project does not say."""
+    roles = (_config(config).get("test_run") or {}).get("login_roles")
+    if not isinstance(roles, list):
+        return None
+    return list(dict.fromkeys(str(r).strip() for r in roles if str(r or "").strip()))
+
+
+def credential_names(config=None):
+    """Every secret a login of a declared role may read, in any environment
+    and by any worker (credential_variables): what a project's pipeline names
+    when it names its secrets. None when the roles are not declared."""
+    roles = declared_roles(config)
+    if roles is None:
+        return None
+    cfg, run = _config(config), settings(config)
+    envs = [""] + [f"_{str(p.get('credentials_suffix')).strip().upper()}"
+                   for p in (cfg.get("environments") or {}).values()
+                   if isinstance(p, dict) and p.get("credentials_suffix")]
+    workers = [""] + ([f"_W{n}" for n in range(1, run["workers"] + 1)]
+                      if run["test_data"] == "per_worker" else [])
+    suffixes = list(dict.fromkeys(e + w for e in envs for w in workers))
+    keys = [r.upper().replace("-", "_").replace(" ", "_") for r in roles]
+    names = [f"APP_USER_{k}{s}" for k in keys for s in suffixes]
+    names += [f"APP_PASSWORD_{k}{s}" for k in keys for s in suffixes]
+    names += [f"APP_PASSWORD{s}" for s in suffixes] if keys else []
+    return list(dict.fromkeys(names))
+
+
 def credentials(role: str, config=None) -> tuple:
     """(user, password) for a login role, by credential_variables(); raises
     RuntimeError naming the variables it looked for."""
@@ -172,8 +203,12 @@ def credentials(role: str, config=None) -> tuple:
                 raise RuntimeError(f"Missing password for role '{role}': set one of "
                                    f"{', '.join(password_vars)}.")
             return user, password
+    declared = declared_roles(config)
+    hint = ("" if declared is None or role.strip().lower() in {r.lower() for r in declared} else
+            " The role is not in config.yaml test_run.login_roles, so the pipeline is not "
+            "handed its secrets: add it there and run `sync` again.")
     raise RuntimeError(f"No credential for login role '{role}': looked for "
-                       f"{', '.join(u for u, _ in tried)}.")
+                       f"{', '.join(u for u, _ in tried)}.{hint}")
 
 
 _WORKER_SUFFIX = re.compile(r"_W\d+$")

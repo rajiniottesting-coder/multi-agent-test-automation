@@ -197,13 +197,56 @@ def login_check(present: dict | None, environ=os.environ, from_environment: bool
         return Check("settings: application login", WARN,
                      "no APP_USER_<ROLE> secret is set - a test that signs in cannot",
                      "Add APP_USER_<ROLE> and APP_PASSWORD (or APP_PASSWORD_<ROLE>) secrets "
-                     "for each login role the features name; an application without a "
-                     "login needs none (GUIDE.md 'CI secrets').")
+                     "for each login role the features name (a project in its own repository "
+                     "also lists the role in test_run.login_roles and syncs); an application "
+                     "without a login needs none (GUIDE.md 'CI secrets').")
     if not any(n.startswith("APP_PASSWORD") for n in names):
         return Check("settings: application login", FAIL,
                      f"{', '.join(users)} set, but no APP_PASSWORD secret",
                      "Add APP_PASSWORD (or APP_PASSWORD_<ROLE>) on the secrets tab.")
     return Check("settings: application login", OK, f"set: {', '.join(sorted(names))}")
+
+
+def handed_by_name(refs: dict) -> dict:
+    """`refs` without the secrets a project's copy of the pipeline names for a
+    settings action (scripts/client_sync.py): an adapter takes its value from
+    either tab, so "the workflow reads it from the secrets" would be a false
+    alarm. The tracker's, the model provider's and the login checks say
+    whether each is set."""
+    from integrations import model_provider, tracker
+    from scripts.app_secrets import APP_CREDENTIAL
+    declared = {n for a in (tracker, model_provider) for n in a.required_env() + a.optional_env()}
+    return {(kind, name): files for (kind, name), files in refs.items()
+            if kind != "secrets" or not (name in declared or APP_CREDENTIAL.match(name))}
+
+
+def login_roles_check(config: dict, present: dict | None, environ=os.environ,
+                      from_environment: bool = False) -> Check:
+    """A client project's pipeline is handed the logins of the roles in
+    test_run.login_roles, by name: a declared role needs its secret, and a
+    login secret of a role not declared never reaches a run."""
+    from core.test_run import declared_roles, login_roles
+    label, declared = "settings: login roles", declared_roles(config)
+    if declared is None:
+        return Check(label, WARN, "test_run.login_roles is not in config.yaml - the workflows that "
+                     "sign in are handed every secret of the repository, and the repository host "
+                     "may hold them until each is approved",
+                     "List the login roles the features use ([] for none) and run `sync`.")
+    names = ((environ.get("APP_SECRET_NAMES") or "").split(",") if from_environment
+             else None if present is None else present.get("secrets", []))
+    if names is None:
+        return Check(label, WARN, "the repository's secrets could not be listed",
+                     f"Check by hand that APP_USER_<ROLE> is set for: {', '.join(declared) or 'none'}.")
+    have = set(login_roles({n.strip(): "set" for n in names}, config))
+    want = {r.lower().replace("-", "_").replace(" ", "_") for r in declared}
+    if want - have:
+        return Check(label, FAIL, f"no APP_USER_<ROLE> secret for: {', '.join(sorted(want - have))}",
+                     "Add the secret, or take the role out of test_run.login_roles and run `sync`.")
+    if have - want:
+        return Check(label, FAIL, f"not in test_run.login_roles: {', '.join(sorted(have - want))} - "
+                     "no run is handed its login",
+                     "Add the role to test_run.login_roles in config.yaml and run `sync`.")
+    return Check(label, OK, f"{', '.join(sorted(want)) or 'none'} (test_run.login_roles)")
 
 
 def tracker_settings_check(present: dict | None, environ=os.environ,
@@ -463,10 +506,13 @@ def run(root: Path, *, apply: bool = False, crawl: bool = False,
     else:
         present, why = (None, host_why) if host is None else _call(host, "actions_setting_names")
     client = (Path(root) / ".framework-version").is_file() and (Path(root) / ".github").is_dir()
-    sections.append(("2. Secrets and variables", settings_checks(refs, env, present, why, client)
+    sections.append(("2. Secrets and variables",
+                     settings_checks(handed_by_name(refs), env, present, why, client)
                      + tracker_settings_check(present, from_environment=from_environment)
                      + model_settings_check(present, from_environment=from_environment)
-                     + [login_check(present, from_environment=from_environment)]))
+                     + [login_check(present, from_environment=from_environment)]
+                     + ([login_roles_check(config, present, from_environment=from_environment)]
+                        if client else [])))
     sections.append(("3. Agent identity", [identity_check(present)]))
 
     existing, lwhy = (None, host_why) if host is None else _call(host, "label_names")
