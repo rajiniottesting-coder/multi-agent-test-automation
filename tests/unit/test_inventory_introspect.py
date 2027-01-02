@@ -223,6 +223,22 @@ def test_derive_name_avoids_double_suffix():
     assert derive_element_name("button", {"data-test": "signin-button"}) == "signin_button"
 
 
+def test_a_link_with_no_name_or_a_url_for_text_is_named_by_where_it_goes():
+    """1 Jan 2027: nameless carousel controls became the family `links`, and
+    links reading their own URL became `https_<host>_api_links`."""
+    assert derive_element_name("a", {"href": "#slider-carousel"}) == "slider_carousel_link"
+    url = "https://shop.example/api/productsList"
+    assert derive_element_name("a", {"href": url}, url) == "products_list_link"
+    from inventory_tools.introspect import _href_name
+    assert _href_name("/") == "home"          # the start page
+    assert derive_element_name("a", {"href": "https://www.example.co.uk/"}) == "example_link"
+    # a record id, a hash or a script is no name - the kind stays
+    for href in ("/p/8812734", "/c/a1b2c3d4e5f6", "javascript:void(0)", ""):
+        assert derive_element_name("a", {"href": href}) == "link"
+    # a real text or label still wins over the destination
+    assert derive_element_name("a", {"href": "/basket"}, "Open Basket") == "open_basket_link"
+
+
 def test_element_kind_by_input_type():
     assert element_kind("input", {"type": "submit"}) == "button"
     assert element_kind("input", {"type": "password"}) == "input"

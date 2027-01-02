@@ -489,6 +489,48 @@ def _disambiguate(name: str, used: set, tag: str, attrs: dict,
     return name
 
 
+_URL_TEXT = re.compile(r"^\s*(https?://|www\.)\S+\s*$", re.I)
+# A path segment that names something: letters, at most a short number - not
+# a record id, a hash or a date (`/p/8812734`, `/a1b2c3d4e5`).
+_WORDY_SEGMENT = re.compile(r"^(?=.*[A-Za-z]{3})[A-Za-z0-9_-]{3,40}$")
+
+
+def _href_name(href: str) -> str:
+    """A name from where a link goes, for a link with no other identifier
+    or whose visible text is its own URL: the fragment (`#slider-carousel`
+    -> `slider_carousel`), else the last wordy path segment (`/api/productsList`
+    -> `products_list`), else `home` for the start page - or, for an absolute
+    link to a site's root, that site (`https://www.example.com/` -> `example`).
+    A segment that is a record id, a hash or a date makes no name (no name is
+    better than a misleading one).
+
+    1 Jan 2027: nameless carousel controls became the family `links`, and
+    links whose text was their URL became `https_<host>_api_links` (Agent 3 on
+    nightly updates #781 and #784)."""
+    href = (href or "").strip()
+    if not href or re.match(r"^(javascript|mailto|tel|data):", href, re.I):
+        return ""
+    p = urlparse(href)
+    if p.fragment and not p.path.strip("/"):
+        frag = p.fragment.strip()
+        return _slug_to_name(frag) if _WORDY_SEGMENT.match(frag) else ""
+    segments = [seg for seg in p.path.split("/") if seg]
+    for seg in reversed(segments):
+        seg = re.sub(r"\.[a-z0-9]{2,5}$", "", seg, flags=re.I)
+        if _WORDY_SEGMENT.match(seg) and not re.fullmatch(r"[0-9a-f-]{8,}", seg, re.I):
+            return _slug_to_name(seg)
+    if segments or p.query:
+        return ""
+    if p.netloc:
+        # an absolute link to a site's root is named by the site (a social
+        # icon to facebook.com is no "home" link)
+        labels = [x for x in p.hostname.split(".") if x not in ("www", "m")] if p.hostname else []
+        if len(labels) >= 3 and labels[-2] in ("co", "com", "org", "net", "gov", "ac", "edu"):
+            labels = labels[:-1]          # example.co.uk -> example
+        return _slug_to_name(labels[-2] if len(labels) >= 2 else (labels[0] if labels else ""))
+    return "home"
+
+
 def derive_element_name(tag: str, attrs: dict, text: str = "",
                         test_attrs: tuple = TEST_ID_ATTRS,
                         label: str = "") -> str:
@@ -501,8 +543,10 @@ def derive_element_name(tag: str, attrs: dict, text: str = "",
         3. the field's LABEL   - what a human calls this control on screen
         4. placeholder
         5. a non-generated id
-        6. visible text
-        7. the input `type`    - "email input" beats an anonymous "input"
+        6. visible text, unless it is a URL
+        7. a link's destination (`_href_name`) - "slider carousel link"
+           beats an anonymous "link", and its path beats its URL as text
+        8. the input `type`    - "email input" beats an anonymous "input"
 
     The label was already collected for selector ranking and then thrown away
     for naming, which is why anonymous form fields fell through to bare kinds
@@ -529,13 +573,17 @@ def derive_element_name(tag: str, attrs: dict, text: str = "",
     if not base and a.get("id") and not _looks_generated_id(a["id"]):
         base = _slug_to_name(a["id"])
 
-    # 6. Visible text (buttons, links).
-    if not base and text.strip():
+    # 6. Visible text (buttons, links) - a URL shown as text is no name.
+    if not base and text.strip() and not _URL_TEXT.match(text):
         base = _clean_prose_name(text.strip()[:60])
 
     kind = element_kind(tag, a)
 
-    # 7. Last resort: let the input type say something.
+    # 7. A link's destination.
+    if not base and tag == "a":
+        base = _href_name(a.get("href") or "")
+
+    # 8. Last resort: let the input type say something.
     if not base:
         itype = (a.get("type") or "").lower()
         if tag == "input" and itype in _TYPE_HINTS:
