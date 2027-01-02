@@ -511,9 +511,15 @@ def _href_name(href: str) -> str:
     if not href or re.match(r"^(javascript|mailto|tel|data):", href, re.I):
         return ""
     p = urlparse(href)
-    if p.fragment and not p.path.strip("/"):
-        frag = p.fragment.strip()
-        return _slug_to_name(frag) if _WORDY_SEGMENT.match(frag) else ""
+    if href.startswith("#") or (p.fragment and not p.path.strip("/")):
+        # an in-page link: named by its fragment, or nothing - a bare `#`
+        # (a carousel dot, a script toggle) goes nowhere, least of all home
+        # a hash route (`#/shop`, `#!/shop/cart`) by its last wordy segment
+        for seg in reversed([x for x in p.fragment.strip().split("/") if x.strip("!")]):
+            seg = seg.strip("!")
+            if _WORDY_SEGMENT.match(seg):
+                return _slug_to_name(seg)
+        return ""
     segments = [seg for seg in p.path.split("/") if seg]
     for seg in reversed(segments):
         seg = re.sub(r"\.[a-z0-9]{2,5}$", "", seg, flags=re.I)
